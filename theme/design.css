@@ -831,10 +831,20 @@ html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-tit
   text-underline-offset: 3px !important;
   text-decoration-color: currentColor !important;
 }
-/* 看过的帖子：sb.sb 的列表不分看没看过（2026-10-24 起不再按浏览器的 :visited 调灰，浅色下一片灰标题像配色错了）；
-   .nspp-read 是 NodeSeek++ 的已读标记（阅读历史模块，默认不启动） */
+/* 看过的帖子（2026-11-28 加回，开关「浏览 → 看过的帖子变灰」，标记见 ui-runtime nsmaxMarkReadRow）：标题换成 --text-muted。
+   以前按浏览器的 :visited 调成弱化色（2026-10-24 关掉）：浅色下一页灰标题像配色错了。现在深一档——浅色 6.9:1、深色 8.0:1，
+   和正文色差得开、又像有意的次一级文字；只换字色（字重、行高、折行不变，标上去行不会变高）。
+   标题前后的小标（已回复、抽奖、页码……）各有自己的颜色，不跟着变。.nspp-read 是单独装 NodeSeek++ 时它的阅读历史标记，同样处理 */
+html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item[data-nsmax-read] .post-title > a,
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-title > a.nspp-read {
-  color: var(--text-subtle) !important;
+  color: var(--text-muted) !important;
+}
+/* 鼠标移上去照常是悬停色。只给能悬停的设备：触屏上点过的链接会一直算 :hover，从帖子返回时刚看的那篇反而不变灰 */
+@media (hover: hover) {
+  html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item[data-nsmax-read] .post-title > a:hover,
+  html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-title > a.nspp-read:hover {
+    color: var(--link-hover) !important;
+  }
 }
 /* 等级限制（原站在标题后放一个行内粉色 span：锁图标 + 最低等级）：紧跟标题的 12px 小字；
    sb.sb 没有对应元素，颜色换成它的 --danger，保留「受限」的红色含义、对比度也够 */
