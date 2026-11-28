@@ -1098,6 +1098,8 @@
 	var nsmaxSpecialYoungBudget = 6;
 	var nsmaxSpecialQueued = new Set();
 	function nsmaxOnListAppended() {
+		// 自动接上的这一批行画出来之前就按看过的记录标好（主循环要等下一轮扫描，那时已经画过一帧了）
+		if (nsmaxReadEnabled()) nsmaxMarkReadRows();
 		nsmaxSpecialBudget = Math.max(nsmaxSpecialBudget, 50);
 		if (nsmaxSpecialCtx && !nsmaxSpecialCtx.signal.aborted) {
 			nsmaxWhenIdle("special-posts", () => {
@@ -3394,6 +3396,8 @@
 			if (!info || !nsmaxParsedPast(row)) continue;
 			nsmaxProcessedRows.add(row);
 			nsmaxTopicPages(row);
+			// 看过的帖子：和行里其他整理同一时机标上（首帧前就是灰的，见 nsmaxMarkReadRow）
+			nsmaxMarkReadRow(row);
 			if (row.hasAttribute("data-nsmax-meta-ordered")) continue;
 			let author, time, views, count, last, category, siteCategory;
 			for (const child of info.children) {
@@ -8764,6 +8768,102 @@ function nsmaxTagStructure() {
 				for (const stale of document.querySelectorAll(".nsmax-recent-panel")) stale.remove();
 			}, { signal: ctx.signal });
 			return () => { stop(); panel?.remove(); };
+		}
+	};
+
+	// 看过的帖子变灰（2026-11-28 加回，用户：「已读之后帖子变成灰色」「不要用以前的问题让我彻底忧虑」）：列表里打开看过的帖子，
+	// 标题换成次一级的字色（主题 design.css「看过的帖子」）。以前两回的问题都避开：
+	// - 浏览器的 :visited（v1.8.38 关掉）：按完整网址算，帖子第 2 页、带 #楼号 的地址各算各的，别的设备同步来的、浏览器预渲染过的也算，
+	//   永远不过期；颜色是更浅的弱化色，浅色下一页灰标题像配色错了。现在按帖子编号记，只记这台设备上真看过的
+	//   （中键在后台打开、预渲染的页面不可见，切过去看了才算），字色比弱化色深一档，鼠标移上去照常是悬停色；
+	// - NodeSeek++ 的阅读历史：`.post-title a` 一律标，帖子页自己的标题也灰了；记录写在油猴存储里，看一篇写一次，
+	//   返回上一页就得整页重新加载（v1.8.43）。现在只标列表行，记录只写站点的 localStorage，而且是页面空闲时才写；
+	// - 和行里其他整理同一时机标（nsmaxProcessPostListRows：页面解析阶段、自动接上的下一页画出来之前），不会先黑后灰闪一下；
+	//   只换字色，行高、折行都不变。从帖子返回（往返缓存）、别的标签页里看了，回到这一页时按新记录重标。
+	// 记录：帖子编号用逗号连起来，最早看的在前，最多 5000 篇（约 40KB），再看一次挪到最后
+	var NSMAX_READ_KEY = "nsmax:read-posts";
+	var NSMAX_READ_LIMIT = 5000;
+	var nsmaxReadRaw = null;
+	var nsmaxReadIds = null;
+	var nsmaxReadOn;
+	function nsmaxReadEnabled() {
+		if (nsmaxReadOn === undefined) {
+			try { nsmaxReadOn = GM_getValue$1(SETTINGS_KEY, {})?.["sb-read-posts"]?.enabled !== false; } catch { nsmaxReadOn = true; }
+		}
+		return nsmaxReadOn;
+	}
+	// 读一遍存着的记录，和上次读到的一样就不重新拆；返回记录有没有变
+	function nsmaxReadLoad() {
+		let raw = "";
+		try { raw = localStorage.getItem(NSMAX_READ_KEY) || ""; } catch {}
+		if (nsmaxReadIds && raw === nsmaxReadRaw) return false;
+		nsmaxReadRaw = raw;
+		nsmaxReadIds = new Set(raw ? raw.split(",") : []);
+		return true;
+	}
+	function nsmaxMarkReadRow(row) {
+		if (!nsmaxReadEnabled()) return;
+		if (!nsmaxReadIds) nsmaxReadLoad();
+		const id = /\/post-(\d+)/.exec(row.querySelector(".post-title a[href*='/post-']")?.getAttribute("href") || "")?.[1];
+		nsmaxFlag(row, "data-nsmax-read", !!id && nsmaxReadIds.has(id));
+	}
+	function nsmaxMarkReadRows() {
+		for (const row of document.querySelectorAll("ul.post-list:not(.topic-carousel-panel)>li.post-list-item")) nsmaxMarkReadRow(row);
+	}
+	// 帖子页：记下这一篇。页面不可见（中键在后台打开、浏览器预渲染）时先不记，切到这个标签页才算看过
+	var nsmaxReadRecorded = false;
+	var nsmaxReadWaiting = false;
+	function nsmaxRecordReadPost() {
+		if (nsmaxReadRecorded || !nsmaxReadEnabled()) return;
+		const id = location.pathname.match(/^\/post-(\d+)/)?.[1];
+		if (!id) return;
+		if (document.visibilityState !== "visible") {
+			if (nsmaxReadWaiting) return;
+			nsmaxReadWaiting = true;
+			document.addEventListener("visibilitychange", function shown() {
+				if (document.visibilityState !== "visible") return;
+				document.removeEventListener("visibilitychange", shown);
+				nsmaxReadWaiting = false;
+				nsmaxRecordReadPost();
+			});
+			return;
+		}
+		nsmaxReadRecorded = true;
+		let raw;
+		try { raw = localStorage.getItem(NSMAX_READ_KEY) || ""; } catch { return; }
+		// 本来就是最近看的那篇：不用再写
+		if (raw === id || raw.endsWith("," + id)) return;
+		const ids = raw ? raw.split(",").filter((item) => item !== id && /^\d+$/.test(item)) : [];
+		ids.push(id);
+		if (ids.length > NSMAX_READ_LIMIT) ids.splice(0, ids.length - NSMAX_READ_LIMIT);
+		// 站点的存储满了：丢掉最早的一半再写
+		for (let attempt = 0; attempt < 3; attempt++) {
+			try {
+				localStorage.setItem(NSMAX_READ_KEY, ids.join(","));
+				return;
+			} catch {
+				ids.splice(0, Math.ceil((ids.length - 1) / 2));
+			}
+		}
+	}
+	var readPostsFeature = {
+		id: "sb-read-posts", defaults: { enabled: true }, mount(ctx) {
+			// 帖子页空闲时记（写一次 40KB 的记录不放在首帧前）；还没记上就离开（马上点了返回）时离页前补记
+			if (/^\/post-\d+/.test(location.pathname)) {
+				nsmaxWhenIdle("read-posts", nsmaxRecordReadPost);
+				window.addEventListener("pagehide", nsmaxRecordReadPost, { signal: ctx.signal });
+			}
+			// 别的标签页里看了（storage）、从帖子返回（往返缓存恢复，pageshow）、切回这个标签页：记录变了就把这一页的行重标一遍
+			const refresh = () => {
+				if (document.getElementsByClassName("post-list-item").length && nsmaxReadLoad()) nsmaxMarkReadRows();
+			};
+			window.addEventListener("storage", (event) => { if (event.key === NSMAX_READ_KEY || event.key === null) refresh(); }, { signal: ctx.signal });
+			window.addEventListener("pageshow", (event) => { if (event.persisted) refresh(); }, { signal: ctx.signal });
+			document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); }, { signal: ctx.signal });
+			return () => {
+				nsmaxReadOn = false;
+				for (const row of document.querySelectorAll("li.post-list-item[data-nsmax-read]")) row.removeAttribute("data-nsmax-read");
+			};
 		}
 	};
 
