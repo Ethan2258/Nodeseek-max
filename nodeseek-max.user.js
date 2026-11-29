@@ -28409,7 +28409,14 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 				btns.forEach(b => { b.disabled = true; });
 				try {
 					const res = await fetch(`/api/attendance?random=${random}`, { method: "POST" });
-					const data = await res.json();
+					const data = await res.json().catch(() => null);
+					// 没签上（断网、限流页、验证页这些回的不是数据的）：按钮留着、说清原因，可以再点（以前一律写「已尝试签到，请刷新页面查看」，
+					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧
+					if (!data) {
+						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
+						btns.forEach(b => { b.disabled = false; });
+						return;
+					}
 					if (data && data.success) {
 						banner.querySelector(".nsmax-board-banner-text").textContent = "今日已签到，";
 						banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">获得 ${data.gain ?? 5} 鸡腿</span>`;
@@ -28417,9 +28424,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 						banner.querySelector(".nsmax-board-banner-text").textContent = (data && data.message) || "今日已签到";
 						banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">今日已完成签到</span>`;
 					}
-				} catch {
-					banner.querySelector(".nsmax-board-banner-text").textContent = "已尝试签到";
-					banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">请刷新页面查看</span>`;
+				} catch (error) {
+					banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${nsmaxErrorText(error)}），可以再点一次，`;
+					btns.forEach(b => { b.disabled = false; });
 				}
 			};
 

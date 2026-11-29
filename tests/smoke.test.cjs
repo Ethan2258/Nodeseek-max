@@ -8128,3 +8128,28 @@ test("2026-11-28 「抽奖」分类在页面最顶上时，上面新查出来的
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
+
+test("签到页横幅：没签上（断网、回了验证页）时按钮留着、说中文原因，再点一次能签上", async () => {
+	let mode = "abort";
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/board", { html: boardPage(), beforeNavigate: (p) => p.route(/\/api\/attendance/, (route) => {
+		if (mode === "abort") return route.abort();
+		if (mode === "html") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Just a moment...</title>" });
+		return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, gain: 7 }) });
+	}) });
+	try {
+		await page.waitForSelector(".nsmax-board-banner .nsmax-board-btn-fixed");
+		const text = () => page.locator(".nsmax-board-banner-text").innerText();
+		for (const [next, reason] of [["abort", "网络连接失败"], ["html", "站点返回的不是数据"]]) {
+			mode = next;
+			await page.locator(".nsmax-board-btn-fixed").click();
+			await page.waitForFunction((reason) => (document.querySelector(".nsmax-board-banner-text")?.textContent || "").includes(reason), reason);
+			assert.match(await text(), /^签到没成功/);
+			assert.equal(await page.locator(".nsmax-board-btn-fixed").isEnabled(), true, "按钮留着，可以再点");
+		}
+		mode = "ok";
+		await page.locator(".nsmax-board-btn-fixed").click();
+		await page.waitForSelector(".nsmax-board-badge-done");
+		assert.match(await page.locator(".nsmax-board-banner-actions").innerText(), /获得 7 鸡腿/);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
