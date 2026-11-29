@@ -7420,7 +7420,16 @@ var nsmaxRedirecting = false;
 					}
 				};
 				stopReady = ctx.watch(start);
-				if (!cleanup) ready = setInterval(start, 1e3);
+				// 页面一变 ctx.watch 就会再试；每秒这一下只兜「页面没变、登录信息晚到」的那几秒（2026-11-29：以前没登录时一直每秒试、标签页在后台也试，
+				// 每次没找到都要把整页查两遍）。在前台试满 30 秒后不再每秒试（后台时不试、也不算次数）
+				let tries = 0;
+				if (!cleanup) ready = setInterval(() => {
+					if (document.hidden) return;
+					if (++tries > 30) {
+						clearInterval(ready);
+						ready = void 0;
+					} else start();
+				}, 1e3);
 				return () => {
 					stopReady?.();
 					clearInterval(ready);
@@ -7979,7 +7988,15 @@ var nsmaxRedirecting = false;
 					}
 				};
 				stop = ctx.watch(start);
-				if (!cleanup) readyTimer = setInterval(start, 1e3);
+				// 同签到：每秒再试只兜前 30 秒，后台时不试（页面一变 ctx.watch 照样会试）
+				let tries = 0;
+				if (!cleanup) readyTimer = setInterval(() => {
+					if (document.hidden) return;
+					if (++tries > 30) {
+						clearInterval(readyTimer);
+						readyTimer = void 0;
+					} else start();
+				}, 1e3);
 				return () => {
 					stop?.();
 					clearInterval(readyTimer);
