@@ -941,6 +941,12 @@ var nsmaxRedirecting = false;
 	// 4 倍降速实测从列表点帖子再后退，以前每次都整页重载（约 0.8 秒、还要再跑一遍脚本），现在从缓存瞬间回来。
 	// 被取消的请求照常走各自的失败分支（缓存里删掉、下次用到再取）；提交类请求（POST 等）不取消
 	var nsmaxLeaveController = null;
+	// 离页了几次、页面现在是不是正藏着（进了往返缓存还没回来）：request 用它认出「是离页时被取消的」，等页面回来再发一次
+	var nsmaxLeaves = 0;
+	var nsmaxPageHidden = false;
+	function nsmaxPageBack() {
+		return nsmaxPageHidden ? new Promise((resolve) => window.addEventListener("pageshow", resolve, { once: true })) : Promise.resolve();
+	}
 	function nsmaxFetch(input, init = {}) {
 		const method = String(init.method || "GET").toUpperCase();
 		if (method !== "GET" && method !== "HEAD" || typeof AbortController !== "function") return fetch(input, init);
@@ -948,10 +954,13 @@ var nsmaxRedirecting = false;
 			if (!nsmaxFetch.bound) {
 				nsmaxFetch.bound = true;
 				window.addEventListener("pagehide", () => {
+					nsmaxLeaves++;
+					nsmaxPageHidden = true;
 					const controller = nsmaxLeaveController;
 					nsmaxLeaveController = null;
 					try { controller?.abort(new DOMException("page hidden", "AbortError")); } catch {}
 				});
+				window.addEventListener("pageshow", () => { nsmaxPageHidden = false; });
 			}
 			nsmaxLeaveController = new AbortController();
 		}
@@ -1875,9 +1884,29 @@ var nsmaxRedirecting = false;
 			background = false;
 			init.priority = "auto";
 		};
+		const reads = !init.method || /^(?:GET|HEAD)$/i.test(init.method);
 		const execute = async (attempt = 0) => {
 			init.signal?.throwIfAborted();
 			const timeout = nsmaxSignalTimeout(2e4);
+			const leaves = nsmaxLeaves;
+			let responded = false;
+			try {
+				return await send(attempt, timeout, leaves, () => { responded = true; });
+			} catch (error) {
+				if (init.signal?.aborted) throw error;
+				// 离页（进往返缓存）时被 nsmaxFetch 取消的读取请求：不算失败，等页面回来再发一次（2026-11-29：以前通知 / 私信列表
+				// 回来以后写着「page hidden」、自动加载也停了，预览卡写「可能要登录」，翻页写「加载失败」）
+				if (reads && leaves !== nsmaxLeaves) {
+					await nsmaxPageBack();
+					return execute(attempt);
+				}
+				// 浏览器自己的英文报错（signal timed out、Failed to fetch、Load failed）换成说得清的中文，界面上直接显示的是这句
+				if (error?.name === "TimeoutError" || timeout.aborted && error?.name === "AbortError") throw new Error("请求超时，请稍后重试");
+				if (!responded && error instanceof TypeError) throw new Error("网络连接失败，请检查网络后重试");
+				throw error;
+			}
+		};
+		const send = async (attempt, timeout, leaves, onResponse) => {
 			// 前台取页面（预览卡、翻页）：不排后台的配额，但记一次账（见 NSMAX_BG_TAT_KEY）
 			if (sameOrigin && !background && !target.pathname.startsWith("/api/")) nsmaxBgSlot(requestSettings()?.pace, true);
 			const askedAt = performance.now();
@@ -1886,6 +1915,7 @@ var nsmaxRedirecting = false;
 				credentials: sameOrigin ? "same-origin" : "omit",
 				signal: init.signal ? nsmaxSignalAny([init.signal, timeout]) : timeout
 			});
+			onResponse();
 			if (background && performance.now() - askedAt > 1500) enqueue.slow?.();
 			if (sameOrigin && isRateLimited(response)) {
 				const challenge = response.status === 403;
@@ -1908,7 +1938,9 @@ var nsmaxRedirecting = false;
 			if (response.status === 204) return null;
 			try {
 				return await response.json();
-			} catch {
+			} catch (error) {
+				// 读到一半超时、离页被取消的不是「返回的不是数据」
+				if (timeout.aborted || leaves !== nsmaxLeaves || init.signal?.aborted) throw error;
 				throw new Error("服务器未返回有效数据，请检查登录状态或站点验证页面");
 			}
 		};

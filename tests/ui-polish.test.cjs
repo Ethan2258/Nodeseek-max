@@ -1505,6 +1505,26 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
+ test(`${engine} 离页取消的读取不算失败：通知列表从往返缓存回来后接着读完，不写「page hidden」；断网说中文`,async()=>{
+  // 通知列表接口 2.5 秒才回；这时离页（进往返缓存）又回来
+  const {context,page,errors,calls}=await open(browser,"https://www.nodeseek.com/notification",{...desk,html:P.notificationPage(),api:{"/api/notification/at-me/list":[{delay:2500,status:200,body:{success:true,atList:[]}}]}});
+  try{
+   const status=()=>page.evaluate(()=>document.querySelector(".nspp-notice-workspace .nspp-messages-list-status")?.textContent||"");
+   await page.waitForFunction(()=>/正在加载/.test(document.querySelector(".nspp-notice-workspace .nspp-messages-list-status")?.textContent||""));
+   await page.evaluate(()=>{window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));});
+   await page.waitForTimeout(150);
+   await page.evaluate(()=>{window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));});
+   await page.waitForFunction(()=>document.querySelectorAll(".nspp-notice-workspace .nsmax-notice-main").length>0,null,{timeout:8000});
+   assert.equal(await status(),"","回来以后重新读一次、读到了就不留状态字");
+   assert.equal(calls["/api/notification/at-me/list"],2,"被取消的那次回来后补发一次");
+   // 断网时点「刷新」：浏览器的英文报错（Failed to fetch）不直接给人看
+   await page.route(/\/api\/notification\/at-me\/list/,(route)=>route.abort());
+   await page.locator(".nsmax-notice-tools button",{hasText:"刷新"}).click();
+   await page.waitForFunction(()=>!/正在/.test(document.querySelector(".nspp-notice-workspace .nspp-messages-list-status")?.textContent||"正在"));
+   assert.equal(await status(),"网络连接失败，请检查网络后重试");
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
  test(`${engine} 滚动跟手（2026-11-20）：电脑上长帖第 9 层以后的楼层空闲时提前排好；右栏滚到头以后接着滚页面`,async()=>{
   const base=P.postPage(),third=base.match(/<li class="content-item" id="3">[\s\S]*?<\/li>/)[0];
   const extra=Array.from({length:21},(_,i)=>third.replace('id="3"',`id="${i+4}"`).replace(/#3\b/g,"#"+(i+4))).join("");
