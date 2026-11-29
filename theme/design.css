@@ -18837,7 +18837,9 @@ html[data-nsmax-theme][data-nsmax-motion] #nsk-body-left :is(ul.post-list > li.p
    2. 档外字号：私信里日期分隔「2026-11-29」11.5px → 12px；通知「还没有……」、私信「选择左侧会话，开始聊天」13.5px → 13px（和别处空状态一样）
    3. 搜索没有结果的「换个关键词」32px / 13px → 卡片里的细线小胶囊一档 28px / 12px
    4. 能点的数字格（右栏「鸡腿 / 星辰 / 主题帖 / 评论数」、个人主页九格）：悬停变 --link-hover，浅色主题下它和正文同色，悬停一点变化都没有 →
-      数字加下划线（和右栏、元信息链接的悬停一样） */
+      数字加下划线（和右栏、元信息链接的悬停一样）
+   5. 投票「查看投票人」字 13px（「投票」主按钮的 13px 规则把它也带上了）→ 卡片里的细线小胶囊一档 12px。
+      抽奖卡片没查成时的「查看开奖」「重新核对」照旧 26px：和查成时那一行一样高，核验失败那一下卡片不跳（tests/lottery-card.test.cjs） */
 @media (min-width: 801px) {
   html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-lottery-view] #nsk-body-left ul.post-list[data-nsmax-lottery-empty]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     border-bottom: 0 !important;
@@ -18860,6 +18862,9 @@ html[data-nsmax-theme][data-nsmax-motion] #nsk-body-left :is(ul.post-list > li.p
   html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left > .nsmax-search-empty .nsmax-search-empty-actions > :is(button, a):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     height: 28px !important;
     padding: 0 12px !important;
+    font-size: 12px !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left .vote-panel .op-buttons button.nsmax-poll-voters-toggle:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     font-size: 12px !important;
   }
   html[data-nsmax-theme]:not([data-nsmax-touch]) :is(.nsmax-sb-account .nsmax-account-stat:hover dd, [data-nsmax-page="space"] .head-container > .card-block > a.nsmax-user-stat:hover > .nsmax-user-stat-value):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
