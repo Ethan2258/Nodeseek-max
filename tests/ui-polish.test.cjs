@@ -1807,11 +1807,10 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    }finally{await context.close();}
   }
  });
-}
-// 在 Node 这边把 rgb() 字符串换成「r,g,b」（和页面里 __rgb 的输出一样）
-function __rgbNode(s){const m=s.match(/[\d.]+/g)||[];return m.slice(0,3).map(Number).join(",");
  test(`${engine} 精华帖：不画站点左上角的黄色三角，标题前一枚 18px「精华」小标，和标题同一条中线`,async()=>{
   // 2026-11-23 Yiheng：「精华帖子左上角这个三角形太突兀，不好看」
+  // 这条以前误写在 __rgbNode 函数体里（return 之后），从来没跑过；挪回循环里，先只在 Chromium 上跑（本机没有 WebKit 验证伪元素的量法）
+  if(engine!=="chromium")return;
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...desk,html:P.postPage({award:true})});
   try{
    await ready(page);
@@ -1830,4 +1829,79 @@ function __rgbNode(s){const m=s.match(/[\d.]+/g)||[];return m.slice(0,3).map(Num
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
+ test(`${engine} 电脑端第十四轮：抽奖页一条都不显示时状态行当卡片下半截；档外字号（私信日期 12、空状态 13）；卡片里的胶囊 28px / 12px（搜索空状态、投票人）；数字格悬停有下划线；设置面板版本号 18px`,async()=>{
+  // 2026-11-29 第十四轮逐页走查（1280 / 1440 / 1767、浅色深色、雅黑 UI 度量）找到的几类问题，每类在所有同类元素上量
+  if(engine!=="chromium")return;
+  // 1. 抽奖页（搜索「抽奖」）这一页没有能显示的行：以前列表收成 2px 的一条、状态行落在卡片外面，标签栏像没有下半截的卡片
+  for(const dark of [false,true]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/search?q=%E6%8A%BD%E5%A5%96",{...desk,viewport:{width:1440,height:900},colorScheme:dark?"dark":"light",html:P.searchPage({count:3,dark})});
+   try{
+    await ready(page);
+    await page.waitForSelector("#nsk-body-left ul.post-list[data-nsmax-lottery-empty] + .nsmax-lottery-status:not([hidden])",{timeout:5000});
+    const r=await page.evaluate(()=>{const c=document.querySelector("#nsk-body-left > .post-list-controler").getBoundingClientRect(),l=document.querySelector("#nsk-body-left ul.post-list"),s=l.nextElementSibling,cs=getComputedStyle(s),lc=getComputedStyle(l),sr=s.getBoundingClientRect(),panel=getComputedStyle(document.querySelector("#nsk-body-left > .post-list-controler")).backgroundColor;
+     return{gap:sr.top-l.getBoundingClientRect().bottom,listBottom:lc.borderBottomWidth,left:[c.left,sr.left],right:[c.right,sr.right],side:[cs.borderLeftWidth,cs.borderRightWidth,cs.borderBottomWidth,cs.borderTopWidth],radius:cs.borderBottomLeftRadius,bg:cs.backgroundColor,panel,h:sr.height};});
+    assert.ok(near(r.gap,0,0.5)&&r.listBottom==="0px",JSON.stringify(r));
+    assert.ok(near(r.left[0],r.left[1],0.5)&&near(r.right[0],r.right[1],0.5),`状态行和标签栏一样宽 ${JSON.stringify(r)}`);
+    assert.deepEqual(r.side,["1px","1px","1px","0px"],JSON.stringify(r));
+    assert.equal(r.radius,"12px");
+    assert.equal(r.bg,r.panel,"卡片底色");
+    assert.ok(r.h>=120,JSON.stringify(r));
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+  // 2. 档外字号：私信日期分隔 11.5 → 12；通知 / 私信空状态 13.5 → 13
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification#/message?mode=talk&to=7",{...desk,html:P.nativeTalkPage()});
+  try{
+   await ready(page);
+   await page.waitForSelector(".nspp-messages-stamp");
+   assert.deepEqual(await page.evaluate(()=>[...new Set([...document.querySelectorAll(".nspp-messages-stamp")].map(e=>getComputedStyle(e).fontSize))]),["12px"]);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}}
+  for(const [url,html,sel] of [["/notification#/message?mode=list",P.messageCenterPage({}),".nspp-messages-chat .nspp-messages-empty"],["/notification#/reply",P.notificationPage({}),".nspp-notice-workspace .nsmax-notice-empty"]]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...desk,html});
+   try{
+    await ready(page);
+    await page.waitForSelector(sel,{timeout:5000});
+    assert.equal(await page.evaluate((sel)=>getComputedStyle(document.querySelector(sel)).fontSize,sel),"13px",url);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+  // 3. 卡片里的细线小胶囊 28px / 12px：搜索没结果的「换个关键词」（以前 32 / 13）；投票「查看投票人」（以前字 13）
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/search?q=zzz",{...desk,html:P.searchPage({count:0})});
+  try{
+   await ready(page);
+   await page.waitForSelector(".nsmax-search-empty-actions > :is(button, a)");
+   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll(".nsmax-search-empty-actions > :is(button, a)")].map(e=>e.getBoundingClientRect().height+"/"+getComputedStyle(e).fontSize)),["28/12px"]);
+   // 4. 能点的数字格：浅色主题 --link-hover 和正文同色，悬停以前一点变化都没有 → 数字加下划线
+   await page.hover(".nsmax-sb-account .nsmax-account-stat");
+   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector(".nsmax-sb-account .nsmax-account-stat:hover dd")).textDecorationLine),"underline");
+   // 5. 设置面板：版本号是小标 18px（以前 22）；「关于」页的链接胶囊 28px / 12px（以前 29.25 / 12.5）
+   await page.getByRole("button",{name:"NodeSeek Max 设置",exact:true}).click();
+   await page.getByRole("tab",{name:"关于",exact:true}).click();
+   await page.waitForTimeout(300);
+   const set=await page.evaluate(()=>{const root=[...document.querySelectorAll("*")].find(e=>e.shadowRoot?.querySelector(".version")).shadowRoot;return{version:root.querySelector(".version").getBoundingClientRect().height,links:[...new Set([...root.querySelectorAll(".about-links a")].map(a=>a.getBoundingClientRect().height+"/"+getComputedStyle(a).fontSize))]};});
+   assert.deepEqual(set,{version:18,links:["28/12px"]});
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/space/10#/discussions",{...desk,html:P.spaceTopicsPage()});
+  try{
+   await ready(page);
+   await page.waitForSelector(".head-container > .card-block > a.nsmax-user-stat");
+   await page.hover(".head-container > .card-block > a.nsmax-user-stat");
+   assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector("a.nsmax-user-stat:hover > .nsmax-user-stat-value")).textDecorationLine),"underline");
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...desk,html:P.specialPostPage()});
+  try{
+   await ready(page);
+   await page.waitForSelector(".nsmax-poll-voters-toggle");
+   // 抽奖卡片没查成时的「查看开奖」「重新核对」照旧 26px（和查成时那一行一样高，卡片不跳），这里只量投票
+   const pills=await page.evaluate(()=>[...document.querySelectorAll('.vote-panel button.nsmax-poll-voters-toggle')].filter(e=>e.offsetWidth).map(e=>e.className.split(" ").pop()+" "+e.getBoundingClientRect().height+"/"+getComputedStyle(e).fontSize));
+   assert.ok(pills.length>=1,JSON.stringify(pills));
+   assert.deepEqual(pills.filter(p=>!/ 28\/12px$/.test(p)),[],JSON.stringify(pills));
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}}
+ });
 }
+// 在 Node 这边把 rgb() 字符串换成「r,g,b」（和页面里 __rgb 的输出一样）
+function __rgbNode(s){const m=s.match(/[\d.]+/g)||[];return m.slice(0,3).map(Number).join(",");}

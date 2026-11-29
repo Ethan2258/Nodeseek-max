@@ -1614,6 +1614,8 @@
 				status.replaceChildren(...parts);
 			}
 			nsmaxFlag(status, "data-nsmax-busy", (pending > 0 || crawling) && !paused);
+			// 这一页一条都不显示（识别中、没识别成、没有抽奖帖）：列表收成一条线，状态行接上去当卡片的下半截（见 design.css 第十四轮）
+			nsmaxFlag(list, "data-nsmax-lottery-empty", (activeOnly ? visibleActive : shown) === 0);
 			nsmaxFlag(status, "hidden", !pending && !failed.length && !crawling && !filteredEmpty && shown > 0);
 		}
 		return pending;
