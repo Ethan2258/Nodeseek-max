@@ -5998,6 +5998,7 @@ var nsmaxRedirecting = false;
 					if (target && target !== location.href && new URL(target).pathname !== "/jump") location.replace(target);
 				}
 				const processed = new WeakSet();
+				const skipped = new WeakMap();
 				const undo = [];
 				let lastNewTab = null;
 				// 帖子在不在新标签页打开：跟随 NodeSeek 自己的「设置 → 常用偏好 → 新标签页打开主题帖」（存在 IndexedDB 里，读到之前不动链接）。
@@ -6068,7 +6069,16 @@ var nsmaxRedirecting = false;
 						const jump = href.includes("jump");
 						let boxed = null;
 						const inBox = () => boxed ??= a.classList.contains("post-title-link") || !!a.parentElement?.closest(postLinkBoxes);
-						if (!jump && !href.includes("post-") && !inBox()) continue;
+						if (!jump && !href.includes("post-")) {
+							// 不用管的链接（用户名、版块、楼号……一页上千个）记下来，地址和位置都没变就不再往上找那几个框（2026-11-29：
+							// 以前每轮整理都对每个这种链接 closest 一遍，帖子页 100 层时每轮约 900 次、4 倍降速下 5–6ms）
+							const last = skipped.get(a);
+							if (last && last.href === href && last.parent === a.parentElement) continue;
+							if (!inBox()) {
+								skipped.set(a, { href, parent: a.parentElement });
+								continue;
+							}
+						}
 						processed.add(a);
 						const old = [
 							href,
@@ -6242,11 +6252,12 @@ var nsmaxRedirecting = false;
 		mount(ctx) {
 			const marked = new Set();
 			const stop = ctx.watch(() => {
-				document.querySelectorAll(".post-title span, .post-title small, .post-title em").forEach((node) => {
-					if (node.children.length || node.textContent?.trim() !== "只读" || node.closest("a[href*=\"/post-\"]")) return;
+				// 先找标题再在里面找（2026-11-29）：整页查「.post-title span」要拿页面上每个 span 往上找一遍标题，帖子页 100 层时 4 倍降速下约 1.8ms，这样不到 0.1ms
+				for (const title of document.getElementsByClassName("post-title")) for (const node of title.querySelectorAll("span, small, em")) {
+					if (node.children.length || node.textContent?.trim() !== "只读" || node.closest("a[href*=\"/post-\"]")) continue;
 					node.classList.add("nspp-readonly");
 					marked.add(node);
-				});
+				}
 				document.querySelectorAll(".post-title use").forEach((use) => {
 					const href = use.getAttribute("href") || use.getAttribute("xlink:href") || "";
 					if (!/^#(?:pin|pushpin|push-pin|top)(?:-|$)/i.test(href)) return;
@@ -6564,7 +6575,8 @@ var nsmaxRedirecting = false;
 					added.splice(0).forEach((el) => el.remove());
 					seen = new WeakSet();
 				};
-				const process = () => document.querySelectorAll(authorSelector).forEach((author) => {
+				// 一条备注都没有时不用每轮整理都把整页作者名查一遍（2026-11-29：帖子页 100 层时每轮 4 倍降速下约 2ms）
+				const process = () => notes.size && document.querySelectorAll(authorSelector).forEach((author) => {
 					if (seen.has(author)) return;
 					seen.add(author);
 					const note = notes.get(author.textContent?.trim() || "");
@@ -7484,7 +7496,16 @@ var nsmaxRedirecting = false;
 					}
 				};
 				stopReady = ctx.watch(start);
-				if (!cleanup) ready = setInterval(start, 1e3);
+				// 页面一变 ctx.watch 就会再试；每秒这一下只兜「页面没变、登录信息晚到」的那几秒（2026-11-29：以前没登录时一直每秒试、标签页在后台也试，
+				// 每次没找到都要把整页查两遍）。在前台试满 30 秒后不再每秒试（后台时不试、也不算次数）
+				let tries = 0;
+				if (!cleanup) ready = setInterval(() => {
+					if (document.hidden) return;
+					if (++tries > 30) {
+						clearInterval(ready);
+						ready = void 0;
+					} else start();
+				}, 1e3);
 				return () => {
 					stopReady?.();
 					clearInterval(ready);
@@ -8048,7 +8069,15 @@ var nsmaxRedirecting = false;
 					}
 				};
 				stop = ctx.watch(start);
-				if (!cleanup) readyTimer = setInterval(start, 1e3);
+				// 同签到：每秒再试只兜前 30 秒，后台时不试（页面一变 ctx.watch 照样会试）
+				let tries = 0;
+				if (!cleanup) readyTimer = setInterval(() => {
+					if (document.hidden) return;
+					if (++tries > 30) {
+						clearInterval(readyTimer);
+						readyTimer = void 0;
+					} else start();
+				}, 1e3);
 				return () => {
 					stop?.();
 					clearInterval(readyTimer);
@@ -13298,11 +13327,16 @@ var nsmaxRedirecting = false;
 				if (queue.length && !stopped) pending = idle(drain);
 			};
 			const stop = ctx.watch(() => {
-				document.querySelectorAll(".post-content pre code, .comment-content pre code, .nsk-content pre code, .markdown-body pre code").forEach((code) => {
-					if (processed.has(code) || code.dataset.highlighted) return;
-					processed.add(code);
-					queue.push(code);
-				});
+				// 从 pre 找起（2026-11-29）：整页查「.post-content pre code, …」要拿每个 code 往上找两层，帖子页 100 层时每轮整理 4 倍降速下约 1.2ms；
+				// 一页 pre 没几个，先取 pre、看在不在正文里，再取里面的 code，找到的还是同一批
+				for (const pre of document.getElementsByTagName("pre")) {
+					if (!pre.parentElement?.closest(".post-content, .comment-content, .nsk-content, .markdown-body")) continue;
+					for (const code of pre.getElementsByTagName("code")) {
+						if (processed.has(code) || code.dataset.highlighted) continue;
+						processed.add(code);
+						queue.push(code);
+					}
+				}
 				if (queue.length && !pending) pending = idle(drain);
 			});
 			const style = document.createElement("style");
@@ -21862,7 +21896,8 @@ var nsmaxRedirecting = false;
 		const marked = [];
 		const markCard = () => {
 			// 只认右侧栏里的资料卡：关注 / 粉丝页整页都是同样结构的 .user-card，不能把第一张成员卡当成自己的资料卡
-			const stat = document.querySelector("#nsk-right-panel-container .user-card .user-stat, #nsk-right-panel-container .user-stat");
+			// 两段都限在右栏里，合起来就是右栏里第一个 .user-stat：先按 id 取右栏再找，不用整页每个元素都试一遍（2026-11-29）
+			const stat = document.getElementById("nsk-right-panel-container")?.querySelector(":scope .user-stat");
 			if (stat && !stat.hasAttribute("data-nsmax-stat")) {
 				stat.setAttribute("data-nsmax-stat", "");
 				const card = stat.closest(".user-card, .nsk-panel") || stat.parentElement;
@@ -23523,8 +23558,13 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 	}
 	// 资料卡（sb.sb .user-card）：右栏那张；手机上没有右栏，侧滑菜单（≡）里站点那张原版资料卡（一列图标 + 文字）也换成同一张，
 	// 手机上也有「我的主页 / 我的通知 / 每日签到……」这些入口和发帖按钮
+	// 先按 id 取到右栏、侧滑菜单再在里面找（2026-11-29）：整页查「#右栏 .user-card, #侧滑菜单 … > .user-card」这样两段的选择器浏览器
+	// 不会只看那两块，要把整页每个元素都试一遍（每轮整理调两次，帖子页 100 层时 4 倍降速下共约 1.2ms；首帧前也要调好几次）。两块都有时按文档顺序处理，和以前一样
 	function nsmaxBuildAccountCard() {
-		for (const card of document.querySelectorAll("#nsk-right-panel-container .user-card, #left-slide-panel .user-card-container > .user-card")) nsmaxBuildAccountCardIn(card);
+		const side = document.getElementById("nsk-right-panel-container"), drawer = document.getElementById("left-slide-panel");
+		const cards = [...(side ? side.querySelectorAll(":scope .user-card") : []), ...(drawer ? drawer.querySelectorAll(":scope .user-card-container > .user-card") : [])];
+		if (side && drawer && drawer.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING) cards.sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+		for (const card of new Set(cards)) nsmaxBuildAccountCardIn(card);
 	}
 	function nsmaxBuildAccountCardIn(card) {
 		const panel = card.closest("#nsk-right-panel-container, #left-slide-panel") || document;
