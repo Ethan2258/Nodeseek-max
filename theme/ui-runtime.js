@@ -3042,7 +3042,7 @@
 			nsmaxToast("开奖链接已补进帖子");
 			setTimeout(() => location.reload(), 600);
 		}).catch((error) => {
-			nsmaxToast(`开奖链接没补上（${error?.message || "请稍后再试"}），已复制链接，编辑帖子贴进去就行`, { error: true });
+			nsmaxToast(`开奖链接没补上（${nsmaxErrorText(error)}），已复制链接，编辑帖子贴进去就行`, { error: true });
 			try { navigator.clipboard?.writeText(url); } catch {}
 		});
 	}
@@ -9345,7 +9345,7 @@ function nsmaxTagStructure() {
 					if (finished) break;
 				}
 			} catch (error) {
-				status.textContent = `读取失败：${error?.message || "请稍后再试"}`;
+				status.textContent = `读取失败：${nsmaxErrorText(error)}`;
 			} finally {
 				more.disabled = false;
 				more.hidden = finished || stopped;
@@ -9360,7 +9360,7 @@ function nsmaxTagStructure() {
 				status.textContent = `找到 ${found} 条（站点按用户名搜索的第一页）`;
 				empty.hidden = !!found;
 				empty.textContent = "没有和 TA 有关的管理记录。";
-			}).catch((error) => { status.textContent = `读取失败：${error?.message || "请稍后再试"}`; });
+			}).catch((error) => { status.textContent = `读取失败：${nsmaxErrorText(error)}`; });
 		} else scan(10);
 		more.addEventListener("click", () => scan(10));
 		if (typeof dialog.showModal === "function") nsmaxShowDialog(dialog);
@@ -9488,13 +9488,14 @@ function nsmaxTagStructure() {
 					follow.disabled = true;
 					try {
 						const res = await fetch(on ? "/api/fans/del" : "/api/fans/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ followed_member_id: Number(id) }) });
-						const json = await res.json().catch(() => ({}));
-						if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+						// 回的不是数据（验证页、登录页）不算关注上了：以前 res.json() 失败当成 {}，卡片照样改成「已关注」
+						const json = await res.json().catch(() => null);
+						if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 						setFollowed(!on);
 						cache.delete(id);
 						nsmaxPersonForget(id);
 					} catch (error) {
-						status.textContent = (on ? "取消关注" : "关注") + "失败：" + (error?.message || "请稍后再试");
+						status.textContent = (on ? "取消关注" : "关注") + "失败：" + nsmaxErrorText(error);
 						if (!status.isConnected) pop?.append(status);
 					} finally { follow.disabled = false; }
 				}, { signal: ctx.signal });
@@ -9564,8 +9565,8 @@ function nsmaxTagStructure() {
 						block.disabled = true;
 						try {
 							const res = await fetch(on ? "/api/block-list/del" : "/api/block-list/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(on ? { block_member_id: Number(id) } : { block_member_name: target }) });
-							const json = await res.json().catch(() => ({}));
-							if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+							const json = await res.json().catch(() => null);
+							if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 							nsmaxOfficialBlocksCache = null;
 							const filter = nsmaxContentFilter;
 							if (filter?.setUsers) {
@@ -9576,7 +9577,7 @@ function nsmaxTagStructure() {
 							setBlocked(!on);
 							nsmaxToast(on ? `已取消屏蔽 ${target}` : `已屏蔽 ${target}`);
 						} catch (error) {
-							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + (error?.message || "请稍后再试"), { error: true });
+							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + nsmaxErrorText(error), { error: true });
 						} finally { block.disabled = false; }
 					};
 					const confirm = unsafeWindow$1.mscConfirm;

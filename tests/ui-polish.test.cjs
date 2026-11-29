@@ -1505,7 +1505,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
- test(`${engine} 离页取消的读取不算失败：通知列表从往返缓存回来后接着读完，不写「page hidden」；断网说中文`,async()=>{
+ test(`${engine} 离页取消的读取不算失败：通知列表从往返缓存回来后接着读完，不写「page hidden」；断网、验证页说中文，关注没成不显示已关注`,async()=>{
   // 通知列表接口 2.5 秒才回；这时离页（进往返缓存）又回来
   const {context,page,errors,calls}=await open(browser,"https://www.nodeseek.com/notification",{...desk,html:P.notificationPage(),api:{"/api/notification/at-me/list":[{delay:2500,status:200,body:{success:true,atList:[]}}]}});
   try{
@@ -1524,6 +1524,26 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.equal(await status(),"网络连接失败，请检查网络后重试");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
+  // 资料卡「关注」直接发的请求：断网时说中文，站点回了网页（验证页）时也不露出 res.json() 的英文报错
+  const post=await open(browser,"https://www.nodeseek.com/post-1000-1",{...desk,html:P.postPage()});
+  try{
+   await ready(post.page);
+   await post.page.locator(".nsmax-author-col .nsmax-author-name").first().hover();
+   await post.page.waitForSelector(".nsmax-person-pop .nsmax-person-follow:not([disabled])",{timeout:5000});
+   const fail=async(handler)=>{
+    await post.page.unroute(/\/api\/fans\/add/);
+    await post.page.route(/\/api\/fans\/add/,handler);
+    await post.page.locator(".nsmax-person-pop .nsmax-person-follow").click();
+    await post.page.waitForFunction(()=>/失败/.test(document.querySelector(".nsmax-person-pop .nsmax-person-status")?.textContent||""));
+    const text=await post.page.evaluate(()=>document.querySelector(".nsmax-person-pop .nsmax-person-status").textContent);
+    await post.page.evaluate(()=>{document.querySelector(".nsmax-person-pop .nsmax-person-status").textContent="";});
+    return text;
+   };
+   assert.equal(await fail((route)=>route.abort()),"关注失败：网络连接失败，请检查网络后重试");
+   assert.equal(await fail((route)=>route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Just a moment...</title>"})),"关注失败：站点返回的不是数据，可能要重新登录或完成站点验证");
+   assert.equal(await post.page.locator(".nsmax-person-pop .nsmax-person-follow").textContent(),"关注","没关注上就不改成「已关注」");
+   assert.deepEqual(post.errors,[]);
+  }finally{await post.context.close();}
  });
  test(`${engine} 滚动跟手（2026-11-20）：电脑上长帖第 9 层以后的楼层空闲时提前排好；右栏滚到头以后接着滚页面`,async()=>{
   const base=P.postPage(),third=base.match(/<li class="content-item" id="3">[\s\S]*?<\/li>/)[0];

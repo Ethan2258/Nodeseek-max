@@ -2089,6 +2089,15 @@ var nsmaxRedirecting = false;
 		}
 	}
 	// 运行中出错的位置与信息（最多 20 条），写进诊断信息，方便定位真实站点上才出现的问题。
+	// 写给人看的失败原因：浏览器自己的英文报错（Failed to fetch、Load failed、signal timed out，
+	// 站点返回网页时 res.json() 的 Unexpected token '<'……）换成中文；本来就是中文的（站点给的 message、脚本自己的提示）照用
+	function nsmaxErrorText(error, fallback = "请稍后再试") {
+		const message = String(error?.message || "");
+		if (error?.name === "TimeoutError") return "请求超时，请稍后重试";
+		if (error instanceof TypeError && /fetch|load failed|network/i.test(message)) return "网络连接失败，请检查网络后重试";
+		if (error instanceof SyntaxError) return "站点返回的不是数据，可能要重新登录或完成站点验证";
+		return /[\u4e00-\u9fff]/.test(message) ? message : fallback;
+	}
 	var nsmaxErrors = [];
 	function nsmaxRecordError(where, error) {
 		if (nsmaxErrors.length < 20) nsmaxErrors.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
@@ -3533,7 +3542,7 @@ var nsmaxRedirecting = false;
 				render();
 				notify("已导入配置，刷新页面后全部生效。", "success");
 			} catch (error) {
-				notify(error instanceof Error ? error.message : "导入失败", "error");
+				notify(nsmaxErrorText(error, "导入失败"), "error");
 			} finally {
 				file.value = "";
 				importButton.disabled = false;
@@ -17173,7 +17182,7 @@ var nsmaxRedirecting = false;
 			} catch (error) {
 				if (current() && !requestSignal.aborted) {
 					autoPaused = true;
-					info.textContent = error instanceof Error ? error.message : "通知读取失败";
+					info.textContent = nsmaxErrorText(error, "通知读取失败");
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -19420,7 +19429,7 @@ var nsmaxRedirecting = false;
 				if (!ctx.signal.aborted) options.insert(peer, text);
 				flashStatus(peer, "Markdown 文件已导入草稿");
 			} catch (error) {
-				statuses.set(peer, error instanceof Error ? error.message : "文件读取失败");
+				statuses.set(peer, nsmaxErrorText(error, "文件读取失败"));
 			} finally {
 				uploads.delete(peer);
 				if (!ctx.signal.aborted) updateStatus();
@@ -19871,7 +19880,7 @@ var nsmaxRedirecting = false;
 		archive.contacts().then((contacts) => {
 			if (!ctx.signal.aborted && owner() === account) restoreContacts(contacts);
 		}).catch((error) => {
-			if (!ctx.signal.aborted && !listBusy) listStatus.textContent = error instanceof Error ? error.message : "本地存档读取失败";
+			if (!ctx.signal.aborted && !listBusy) listStatus.textContent = nsmaxErrorText(error, "本地存档读取失败");
 		});
 		async function loadList(next = false) {
 			if (!panelValid() || listBusy) return;
@@ -19911,12 +19920,12 @@ var nsmaxRedirecting = false;
 					const contacts = await archive.mergeList(messages);
 					if (panelValid() && !requestSignal.aborted) restoreContacts(contacts);
 				} catch (error) {
-					if (panelValid() && !requestSignal.aborted) listStatus.textContent = error instanceof Error ? error.message : "本地存档保存失败";
+					if (panelValid() && !requestSignal.aborted) listStatus.textContent = nsmaxErrorText(error, "本地存档保存失败");
 				}
 			} catch (error) {
 				if (panelValid() && !requestSignal.aborted) {
 					autoPaused = true;
-					listStatus.textContent = error instanceof Error ? error.message : "会话读取失败";
+					listStatus.textContent = nsmaxErrorText(error, "会话读取失败");
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -20058,7 +20067,7 @@ var nsmaxRedirecting = false;
 				try {
 					messages = await archive.merge(id, peerName, messages);
 				} catch (error) {
-					saveError = error instanceof Error ? error.message : "本地存档保存失败";
+					saveError = nsmaxErrorText(error, "本地存档保存失败");
 				}
 				if (!valid() || requestSignal.aborted || active !== id) return;
 				histories.set(id, messages);
@@ -20105,7 +20114,7 @@ var nsmaxRedirecting = false;
 			} catch (error) {
 				if (valid() && active === id && !requestSignal.aborted) {
 					const cached = histories.get(id) || [];
-					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : error instanceof Error ? error.message : "聊天记录读取失败";
+					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : nsmaxErrorText(error, "聊天记录读取失败");
 					retrySync.hidden = false;
 					if (first && !cached.length) thread.replaceChildren(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
 				}
@@ -20439,7 +20448,7 @@ var nsmaxRedirecting = false;
 				} else await inbox.markAll();
 				if (panelValid()) refreshCounts();
 			} catch (error) {
-				if (panelValid() && !requestSignal.aborted) ctx.notify(error instanceof Error ? error.message : "标记已读失败");
+				if (panelValid() && !requestSignal.aborted) ctx.notify(nsmaxErrorText(error, "标记已读失败"));
 			} finally {
 				markAll.disabled = false;
 			}
@@ -27860,7 +27869,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			nsmaxToast("开奖链接已补进帖子");
 			setTimeout(() => location.reload(), 600);
 		}).catch((error) => {
-			nsmaxToast(`开奖链接没补上（${error?.message || "请稍后再试"}），已复制链接，编辑帖子贴进去就行`, { error: true });
+			nsmaxToast(`开奖链接没补上（${nsmaxErrorText(error)}），已复制链接，编辑帖子贴进去就行`, { error: true });
 			try { navigator.clipboard?.writeText(url); } catch {}
 		});
 	}
@@ -34163,7 +34172,7 @@ function nsmaxTagStructure() {
 					if (finished) break;
 				}
 			} catch (error) {
-				status.textContent = `读取失败：${error?.message || "请稍后再试"}`;
+				status.textContent = `读取失败：${nsmaxErrorText(error)}`;
 			} finally {
 				more.disabled = false;
 				more.hidden = finished || stopped;
@@ -34178,7 +34187,7 @@ function nsmaxTagStructure() {
 				status.textContent = `找到 ${found} 条（站点按用户名搜索的第一页）`;
 				empty.hidden = !!found;
 				empty.textContent = "没有和 TA 有关的管理记录。";
-			}).catch((error) => { status.textContent = `读取失败：${error?.message || "请稍后再试"}`; });
+			}).catch((error) => { status.textContent = `读取失败：${nsmaxErrorText(error)}`; });
 		} else scan(10);
 		more.addEventListener("click", () => scan(10));
 		if (typeof dialog.showModal === "function") nsmaxShowDialog(dialog);
@@ -34306,13 +34315,14 @@ function nsmaxTagStructure() {
 					follow.disabled = true;
 					try {
 						const res = await fetch(on ? "/api/fans/del" : "/api/fans/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ followed_member_id: Number(id) }) });
-						const json = await res.json().catch(() => ({}));
-						if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+						// 回的不是数据（验证页、登录页）不算关注上了：以前 res.json() 失败当成 {}，卡片照样改成「已关注」
+						const json = await res.json().catch(() => null);
+						if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 						setFollowed(!on);
 						cache.delete(id);
 						nsmaxPersonForget(id);
 					} catch (error) {
-						status.textContent = (on ? "取消关注" : "关注") + "失败：" + (error?.message || "请稍后再试");
+						status.textContent = (on ? "取消关注" : "关注") + "失败：" + nsmaxErrorText(error);
 						if (!status.isConnected) pop?.append(status);
 					} finally { follow.disabled = false; }
 				}, { signal: ctx.signal });
@@ -34382,8 +34392,8 @@ function nsmaxTagStructure() {
 						block.disabled = true;
 						try {
 							const res = await fetch(on ? "/api/block-list/del" : "/api/block-list/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(on ? { block_member_id: Number(id) } : { block_member_name: target }) });
-							const json = await res.json().catch(() => ({}));
-							if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+							const json = await res.json().catch(() => null);
+							if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 							nsmaxOfficialBlocksCache = null;
 							const filter = nsmaxContentFilter;
 							if (filter?.setUsers) {
@@ -34394,7 +34404,7 @@ function nsmaxTagStructure() {
 							setBlocked(!on);
 							nsmaxToast(on ? `已取消屏蔽 ${target}` : `已屏蔽 ${target}`);
 						} catch (error) {
-							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + (error?.message || "请稍后再试"), { error: true });
+							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + nsmaxErrorText(error), { error: true });
 						} finally { block.disabled = false; }
 					};
 					const confirm = unsafeWindow$1.mscConfirm;
