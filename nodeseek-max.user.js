@@ -7439,9 +7439,15 @@ var nsmaxRedirecting = false;
 						nsmaxSyncToolsVisible();
 					};
 				};
-				let cleanup, ready, stopReady;
+				// 认不出账号（没登录）时每秒再看一次，最多 30 次（2026-11-29：以前没登录的页面上一直每秒跑到关掉页面）；
+				// 之后页面变了（站点晚一点画出资料卡）照样由 ctx.watch 接着认
+				let cleanup, ready, stopReady, tries = 0;
 				const start = () => {
 					if (cleanup || ctx.signal.aborted) return;
+					if (ready && ++tries >= 30) {
+						clearInterval(ready);
+						ready = void 0;
+					}
 					cleanup = initialize();
 					if (cleanup) {
 						clearInterval(ready);
@@ -7998,9 +8004,14 @@ var nsmaxRedirecting = false;
 						});
 					};
 				};
-				let cleanup, readyTimer, stop;
+				// 没登录时每秒再看一次，最多 30 次（以前一直每秒跑）；之后页面变了照样由 ctx.watch 接着认
+				let cleanup, readyTimer, stop, tries = 0;
 				const start = () => {
 					if (cleanup || ctx.signal.aborted) return;
+					if (readyTimer && ++tries >= 30) {
+						clearInterval(readyTimer);
+						readyTimer = void 0;
+					}
 					cleanup = initialize();
 					if (cleanup) {
 						clearInterval(readyTimer);

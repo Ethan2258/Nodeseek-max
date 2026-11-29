@@ -8153,3 +8153,17 @@ test("签到页横幅：没签上（断网、回了验证页）时按钮留着�
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
+
+test("没登录的页面：签到、未读数认不出账号时不一直每秒轮询（最多再看 30 次）", async () => {
+	// 每秒一次的定时器加速到 10ms 一次，看 30 次以后有没有停下来
+	const init = `(() => { const set = window.setInterval, clear = window.clearInterval; window.__secondTimers = new Set();
+		window.setInterval = function (fn, ms, ...rest) { if (ms !== 1e3) return set.call(this, fn, ms, ...rest); const id = set.call(this, fn, 10, ...rest); window.__secondTimers.add(id); return id; };
+		window.clearInterval = function (id) { window.__secondTimers.delete(id); return clear.call(this, id); }; })();`;
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/invite", { html: invitePage(), init });
+	try {
+		await page.waitForFunction(() => !document.documentElement.hasAttribute("data-nsmax-mounting") && performance.getEntriesByName("nsmax:deferred-start").length);
+		await page.waitForTimeout(1500);
+		assert.equal(await page.evaluate(() => window.__secondTimers.size), 0, "认不出账号的轮询都停了");
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
