@@ -154,6 +154,10 @@ test("旧配置与导入仍可用：无总开关的功能不会被旧 disabled �
   await ready(page);
   assert.equal(await page.locator('#nsk-head ul.nav-menu a[href="/categories/tech"]').isVisible(),false,"旧 disabled 不再阻止顶栏配置");
   const host=await settings(page);
+  // 选错文件（不是 JSON）：提示说的是中文，不是浏览器的英文报错
+  await host.locator('input[type=file]').setInputFiles({name:"notes.txt",mimeType:"text/plain",buffer:Buffer.from("hello, not json")});
+  await page.waitForFunction(()=>[...document.querySelectorAll(".nsmax-toast")].some(t=>/配置文件/.test(t.textContent)));
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll(".nsmax-toast")].some(t=>/JSON|Unexpected/.test(t.textContent))),false);
   const imported={format:"nodeseek-plus-plus",schema:1,settings:{"hot-rankings":{enabled:true,sidebar:true,sidebarCount:999},"modern-theme":{enabled:false,font:"system",fontSize:"not-a-choice"},"user-notes":{enabled:true,notes:"user0=导入测试"}}};
   await host.locator('input[type=file]').setInputFiles({name:"settings.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(imported))});
   await host.getByRole("button",{name:"导入配置",exact:true}).waitFor();await saved(host);

@@ -1989,7 +1989,9 @@ var nsmaxRedirecting = false;
 	}
 	function parseSettings(features, text) {
 		if (text.length > 1e6) throw new Error("配置文件不能超过 1 MB");
-		const data = JSON.parse(text);
+		// 选错了文件（不是 JSON）：以前提示的是浏览器的英文报错（Unexpected token … is not valid JSON）
+		let data;
+		try { data = JSON.parse(text); } catch { data = null; }
 		if (!validObject(data) || data.format !== "nodeseek-plus-plus" || data.schema !== 1 || !validObject(data.settings)) throw new Error("请选择 NodeSeek Max 或 NodeSeek++ 导出的配置文件（schema 1）");
 		return normalizeSettings(features, data.settings);
 	}
