@@ -941,6 +941,12 @@ var nsmaxRedirecting = false;
 	// 4 倍降速实测从列表点帖子再后退，以前每次都整页重载（约 0.8 秒、还要再跑一遍脚本），现在从缓存瞬间回来。
 	// 被取消的请求照常走各自的失败分支（缓存里删掉、下次用到再取）；提交类请求（POST 等）不取消
 	var nsmaxLeaveController = null;
+	// 离页了几次、页面现在是不是正藏着（进了往返缓存还没回来）：request 用它认出「是离页时被取消的」，等页面回来再发一次
+	var nsmaxLeaves = 0;
+	var nsmaxPageHidden = false;
+	function nsmaxPageBack() {
+		return nsmaxPageHidden ? new Promise((resolve) => window.addEventListener("pageshow", resolve, { once: true })) : Promise.resolve();
+	}
 	function nsmaxFetch(input, init = {}) {
 		const method = String(init.method || "GET").toUpperCase();
 		if (method !== "GET" && method !== "HEAD" || typeof AbortController !== "function") return fetch(input, init);
@@ -948,10 +954,13 @@ var nsmaxRedirecting = false;
 			if (!nsmaxFetch.bound) {
 				nsmaxFetch.bound = true;
 				window.addEventListener("pagehide", () => {
+					nsmaxLeaves++;
+					nsmaxPageHidden = true;
 					const controller = nsmaxLeaveController;
 					nsmaxLeaveController = null;
 					try { controller?.abort(new DOMException("page hidden", "AbortError")); } catch {}
 				});
+				window.addEventListener("pageshow", () => { nsmaxPageHidden = false; });
 			}
 			nsmaxLeaveController = new AbortController();
 		}
@@ -1875,9 +1884,29 @@ var nsmaxRedirecting = false;
 			background = false;
 			init.priority = "auto";
 		};
+		const reads = !init.method || /^(?:GET|HEAD)$/i.test(init.method);
 		const execute = async (attempt = 0) => {
 			init.signal?.throwIfAborted();
 			const timeout = nsmaxSignalTimeout(2e4);
+			const leaves = nsmaxLeaves;
+			let responded = false;
+			try {
+				return await send(attempt, timeout, leaves, () => { responded = true; });
+			} catch (error) {
+				if (init.signal?.aborted) throw error;
+				// 离页（进往返缓存）时被 nsmaxFetch 取消的读取请求：不算失败，等页面回来再发一次（2026-11-29：以前通知 / 私信列表
+				// 回来以后写着「page hidden」、自动加载也停了，预览卡写「可能要登录」，翻页写「加载失败」）
+				if (reads && leaves !== nsmaxLeaves) {
+					await nsmaxPageBack();
+					return execute(attempt);
+				}
+				// 浏览器自己的英文报错（signal timed out、Failed to fetch、Load failed）换成说得清的中文，界面上直接显示的是这句
+				if (error?.name === "TimeoutError" || timeout.aborted && error?.name === "AbortError") throw new Error("请求超时，请稍后重试");
+				if (!responded && error?.name === "TypeError") throw new Error("网络连接失败，请检查网络后重试");
+				throw error;
+			}
+		};
+		const send = async (attempt, timeout, leaves, onResponse) => {
 			// 前台取页面（预览卡、翻页）：不排后台的配额，但记一次账（见 NSMAX_BG_TAT_KEY）
 			if (sameOrigin && !background && !target.pathname.startsWith("/api/")) nsmaxBgSlot(requestSettings()?.pace, true);
 			const askedAt = performance.now();
@@ -1886,6 +1915,7 @@ var nsmaxRedirecting = false;
 				credentials: sameOrigin ? "same-origin" : "omit",
 				signal: init.signal ? nsmaxSignalAny([init.signal, timeout]) : timeout
 			});
+			onResponse();
 			if (background && performance.now() - askedAt > 1500) enqueue.slow?.();
 			if (sameOrigin && isRateLimited(response)) {
 				const challenge = response.status === 403;
@@ -1908,7 +1938,9 @@ var nsmaxRedirecting = false;
 			if (response.status === 204) return null;
 			try {
 				return await response.json();
-			} catch {
+			} catch (error) {
+				// 读到一半超时、离页被取消的不是「返回的不是数据」
+				if (timeout.aborted || leaves !== nsmaxLeaves || init.signal?.aborted) throw error;
 				throw new Error("服务器未返回有效数据，请检查登录状态或站点验证页面");
 			}
 		};
@@ -1957,7 +1989,9 @@ var nsmaxRedirecting = false;
 	}
 	function parseSettings(features, text) {
 		if (text.length > 1e6) throw new Error("配置文件不能超过 1 MB");
-		const data = JSON.parse(text);
+		// 选错了文件（不是 JSON）：以前提示的是浏览器的英文报错（Unexpected token … is not valid JSON）
+		let data;
+		try { data = JSON.parse(text); } catch { data = null; }
 		if (!validObject(data) || data.format !== "nodeseek-plus-plus" || data.schema !== 1 || !validObject(data.settings)) throw new Error("请选择 NodeSeek Max 或 NodeSeek++ 导出的配置文件（schema 1）");
 		return normalizeSettings(features, data.settings);
 	}
@@ -2053,6 +2087,15 @@ var nsmaxRedirecting = false;
 			const key = `nsmax:font:${font.sha256.slice(0, 16)}`;
 			if (GM_getValue$1(key, "")) GM_setValue$1(key, "");
 		}
+	}
+	// 写给人看的失败原因：浏览器自己的英文报错（Failed to fetch、Load failed、signal timed out，
+	// 站点返回网页时 res.json() 的 Unexpected token '<'……）换成中文；本来就是中文的（站点给的 message、脚本自己的提示）照用
+	function nsmaxErrorText(error, fallback = "请稍后再试") {
+		const message = String(error?.message || "");
+		if (error?.name === "TimeoutError") return "请求超时，请稍后重试";
+		if (error?.name === "TypeError" && /fetch|load failed|network/i.test(message)) return "网络连接失败，请检查网络后重试";
+		if (error?.name === "SyntaxError") return "站点返回的不是数据，可能要重新登录或完成站点验证";
+		return /[\u4e00-\u9fff]/.test(message) ? message : fallback;
 	}
 	// 运行中出错的位置与信息（最多 20 条），写进诊断信息，方便定位真实站点上才出现的问题。
 	var nsmaxErrors = [];
@@ -3499,7 +3542,7 @@ var nsmaxRedirecting = false;
 				render();
 				notify("已导入配置，刷新页面后全部生效。", "success");
 			} catch (error) {
-				notify(error instanceof Error ? error.message : "导入失败", "error");
+				notify(nsmaxErrorText(error, "导入失败"), "error");
 			} finally {
 				file.value = "";
 				importButton.disabled = false;
@@ -7396,9 +7439,15 @@ var nsmaxRedirecting = false;
 						nsmaxSyncToolsVisible();
 					};
 				};
-				let cleanup, ready, stopReady;
+				// 认不出账号（没登录）时每秒再看一次，最多 30 次（2026-11-29：以前没登录的页面上一直每秒跑到关掉页面）；
+				// 之后页面变了（站点晚一点画出资料卡）照样由 ctx.watch 接着认
+				let cleanup, ready, stopReady, tries = 0;
 				const start = () => {
 					if (cleanup || ctx.signal.aborted) return;
+					if (ready && ++tries >= 30) {
+						clearInterval(ready);
+						ready = void 0;
+					}
 					cleanup = initialize();
 					if (cleanup) {
 						clearInterval(ready);
@@ -7955,9 +8004,14 @@ var nsmaxRedirecting = false;
 						});
 					};
 				};
-				let cleanup, readyTimer, stop;
+				// 没登录时每秒再看一次，最多 30 次（以前一直每秒跑）；之后页面变了照样由 ctx.watch 接着认
+				let cleanup, readyTimer, stop, tries = 0;
 				const start = () => {
 					if (cleanup || ctx.signal.aborted) return;
+					if (readyTimer && ++tries >= 30) {
+						clearInterval(readyTimer);
+						readyTimer = void 0;
+					}
 					cleanup = initialize();
 					if (cleanup) {
 						clearInterval(readyTimer);
@@ -17139,7 +17193,7 @@ var nsmaxRedirecting = false;
 			} catch (error) {
 				if (current() && !requestSignal.aborted) {
 					autoPaused = true;
-					info.textContent = error instanceof Error ? error.message : "通知读取失败";
+					info.textContent = nsmaxErrorText(error, "通知读取失败");
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -19386,7 +19440,7 @@ var nsmaxRedirecting = false;
 				if (!ctx.signal.aborted) options.insert(peer, text);
 				flashStatus(peer, "Markdown 文件已导入草稿");
 			} catch (error) {
-				statuses.set(peer, error instanceof Error ? error.message : "文件读取失败");
+				statuses.set(peer, nsmaxErrorText(error, "文件读取失败"));
 			} finally {
 				uploads.delete(peer);
 				if (!ctx.signal.aborted) updateStatus();
@@ -19837,7 +19891,7 @@ var nsmaxRedirecting = false;
 		archive.contacts().then((contacts) => {
 			if (!ctx.signal.aborted && owner() === account) restoreContacts(contacts);
 		}).catch((error) => {
-			if (!ctx.signal.aborted && !listBusy) listStatus.textContent = error instanceof Error ? error.message : "本地存档读取失败";
+			if (!ctx.signal.aborted && !listBusy) listStatus.textContent = nsmaxErrorText(error, "本地存档读取失败");
 		});
 		async function loadList(next = false) {
 			if (!panelValid() || listBusy) return;
@@ -19877,12 +19931,12 @@ var nsmaxRedirecting = false;
 					const contacts = await archive.mergeList(messages);
 					if (panelValid() && !requestSignal.aborted) restoreContacts(contacts);
 				} catch (error) {
-					if (panelValid() && !requestSignal.aborted) listStatus.textContent = error instanceof Error ? error.message : "本地存档保存失败";
+					if (panelValid() && !requestSignal.aborted) listStatus.textContent = nsmaxErrorText(error, "本地存档保存失败");
 				}
 			} catch (error) {
 				if (panelValid() && !requestSignal.aborted) {
 					autoPaused = true;
-					listStatus.textContent = error instanceof Error ? error.message : "会话读取失败";
+					listStatus.textContent = nsmaxErrorText(error, "会话读取失败");
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -20024,7 +20078,7 @@ var nsmaxRedirecting = false;
 				try {
 					messages = await archive.merge(id, peerName, messages);
 				} catch (error) {
-					saveError = error instanceof Error ? error.message : "本地存档保存失败";
+					saveError = nsmaxErrorText(error, "本地存档保存失败");
 				}
 				if (!valid() || requestSignal.aborted || active !== id) return;
 				histories.set(id, messages);
@@ -20071,7 +20125,7 @@ var nsmaxRedirecting = false;
 			} catch (error) {
 				if (valid() && active === id && !requestSignal.aborted) {
 					const cached = histories.get(id) || [];
-					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : error instanceof Error ? error.message : "聊天记录读取失败";
+					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : nsmaxErrorText(error, "聊天记录读取失败");
 					retrySync.hidden = false;
 					if (first && !cached.length) thread.replaceChildren(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
 				}
@@ -20405,7 +20459,7 @@ var nsmaxRedirecting = false;
 				} else await inbox.markAll();
 				if (panelValid()) refreshCounts();
 			} catch (error) {
-				if (panelValid() && !requestSignal.aborted) ctx.notify(error instanceof Error ? error.message : "标记已读失败");
+				if (panelValid() && !requestSignal.aborted) ctx.notify(nsmaxErrorText(error, "标记已读失败"));
 			} finally {
 				markAll.disabled = false;
 			}
@@ -27826,7 +27880,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			nsmaxToast("开奖链接已补进帖子");
 			setTimeout(() => location.reload(), 600);
 		}).catch((error) => {
-			nsmaxToast(`开奖链接没补上（${error?.message || "请稍后再试"}），已复制链接，编辑帖子贴进去就行`, { error: true });
+			nsmaxToast(`开奖链接没补上（${nsmaxErrorText(error)}），已复制链接，编辑帖子贴进去就行`, { error: true });
 			try { navigator.clipboard?.writeText(url); } catch {}
 		});
 	}
@@ -28366,7 +28420,14 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 				btns.forEach(b => { b.disabled = true; });
 				try {
 					const res = await fetch(`/api/attendance?random=${random}`, { method: "POST" });
-					const data = await res.json();
+					const data = await res.json().catch(() => null);
+					// 没签上（断网、限流页、验证页这些回的不是数据的）：按钮留着、说清原因，可以再点（以前一律写「已尝试签到，请刷新页面查看」，
+					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧
+					if (!data) {
+						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
+						btns.forEach(b => { b.disabled = false; });
+						return;
+					}
 					if (data && data.success) {
 						banner.querySelector(".nsmax-board-banner-text").textContent = "今日已签到，";
 						banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">获得 ${data.gain ?? 5} 鸡腿</span>`;
@@ -28374,9 +28435,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 						banner.querySelector(".nsmax-board-banner-text").textContent = (data && data.message) || "今日已签到";
 						banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">今日已完成签到</span>`;
 					}
-				} catch {
-					banner.querySelector(".nsmax-board-banner-text").textContent = "已尝试签到";
-					banner.querySelector(".nsmax-board-banner-actions").innerHTML = `<span class="nsmax-board-badge-done">请刷新页面查看</span>`;
+				} catch (error) {
+					banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${nsmaxErrorText(error)}），可以再点一次，`;
+					btns.forEach(b => { b.disabled = false; });
 				}
 			};
 
@@ -34134,7 +34195,7 @@ function nsmaxTagStructure() {
 					if (finished) break;
 				}
 			} catch (error) {
-				status.textContent = `读取失败：${error?.message || "请稍后再试"}`;
+				status.textContent = `读取失败：${nsmaxErrorText(error)}`;
 			} finally {
 				more.disabled = false;
 				more.hidden = finished || stopped;
@@ -34149,7 +34210,7 @@ function nsmaxTagStructure() {
 				status.textContent = `找到 ${found} 条（站点按用户名搜索的第一页）`;
 				empty.hidden = !!found;
 				empty.textContent = "没有和 TA 有关的管理记录。";
-			}).catch((error) => { status.textContent = `读取失败：${error?.message || "请稍后再试"}`; });
+			}).catch((error) => { status.textContent = `读取失败：${nsmaxErrorText(error)}`; });
 		} else scan(10);
 		more.addEventListener("click", () => scan(10));
 		if (typeof dialog.showModal === "function") nsmaxShowDialog(dialog);
@@ -34277,13 +34338,14 @@ function nsmaxTagStructure() {
 					follow.disabled = true;
 					try {
 						const res = await fetch(on ? "/api/fans/del" : "/api/fans/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ followed_member_id: Number(id) }) });
-						const json = await res.json().catch(() => ({}));
-						if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+						// 回的不是数据（验证页、登录页）不算关注上了：以前 res.json() 失败当成 {}，卡片照样改成「已关注」
+						const json = await res.json().catch(() => null);
+						if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 						setFollowed(!on);
 						cache.delete(id);
 						nsmaxPersonForget(id);
 					} catch (error) {
-						status.textContent = (on ? "取消关注" : "关注") + "失败：" + (error?.message || "请稍后再试");
+						status.textContent = (on ? "取消关注" : "关注") + "失败：" + nsmaxErrorText(error);
 						if (!status.isConnected) pop?.append(status);
 					} finally { follow.disabled = false; }
 				}, { signal: ctx.signal });
@@ -34353,8 +34415,8 @@ function nsmaxTagStructure() {
 						block.disabled = true;
 						try {
 							const res = await fetch(on ? "/api/block-list/del" : "/api/block-list/add", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(on ? { block_member_id: Number(id) } : { block_member_name: target }) });
-							const json = await res.json().catch(() => ({}));
-							if (!res.ok || json?.success === false) throw new Error(json?.message || "操作失败");
+							const json = await res.json().catch(() => null);
+							if (!res.ok || !json || json.success === false) throw new Error(json?.message || (res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `操作失败（HTTP ${res.status}）`));
 							nsmaxOfficialBlocksCache = null;
 							const filter = nsmaxContentFilter;
 							if (filter?.setUsers) {
@@ -34365,7 +34427,7 @@ function nsmaxTagStructure() {
 							setBlocked(!on);
 							nsmaxToast(on ? `已取消屏蔽 ${target}` : `已屏蔽 ${target}`);
 						} catch (error) {
-							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + (error?.message || "请稍后再试"), { error: true });
+							nsmaxToast((on ? "取消屏蔽" : "屏蔽") + "失败：" + nsmaxErrorText(error), { error: true });
 						} finally { block.disabled = false; }
 					};
 					const confirm = unsafeWindow$1.mscConfirm;
