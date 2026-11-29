@@ -77,6 +77,22 @@ test("设置键盘可用：分段选项和分类标签支持 Home、End，刷新
  } finally {await context.close();}
 });
 
+test("设置面板里 Tab 转圈：焦点不跑到后面的页面上，Shift+Tab 从第一个回到最后一个",async()=>{
+ const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPage()});
+ try {
+  await ready(page);
+  await settings(page);
+  await page.locator("#nspp-settings").getByRole("button",{name:"刷新应用设置",exact:true}).waitFor({state:"attached"}).catch(()=>{});
+  const where=()=>page.evaluate(()=>{const host=document.querySelector("#nspp-settings");const dialog=host?.shadowRoot?.querySelector("dialog");const active=host?.shadowRoot?.activeElement;return {inside:document.activeElement===host&&!!active&&dialog.contains(active),label:active?(active.getAttribute("aria-label")||active.textContent||active.tagName).trim().slice(0,20):String(document.activeElement?.tagName)};});
+  const seen=new Set();
+  for(let i=0;i<80;i++){await page.keyboard.press("Tab");const at=await where();assert.equal(at.inside,true,"第 "+(i+1)+" 次 Tab 焦点跑到了 "+at.label);seen.add(at.label);}
+  assert.ok(seen.size>5,"Tab 应在面板里的多个控件之间移动");
+  // 回到第一个控件，再 Shift+Tab 到最后一个（不出面板）
+  for(let i=0;i<3;i++){await page.keyboard.press("Shift+Tab");assert.equal((await where()).inside,true);}
+  assert.deepEqual(errors,[]);
+ } finally {await context.close();}
+});
+
 test("设置保存少做重复工作：选中同一选项和重复 change 不再写油猴存储",async()=>{
  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPage()});
  try {

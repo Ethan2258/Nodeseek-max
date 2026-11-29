@@ -2521,7 +2521,34 @@ var nsmaxRedirecting = false;
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
 		}
 	}
+	// 弹出层里 Tab 转圈（2026-11-29）：弹出层不是模态对话框，浏览器不拦 Tab，以前在设置面板里按 Tab 会走到后面页面上的链接、按钮，
+	// 焦点落在看不见的地方。最后一个再往后回到第一个，第一个再往前回到最后一个；焦点已经在层外时拉回层里
+	var NSMAX_LAYER_FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+	function nsmaxLayerTab(top, event) {
+		const items = Array.from(top.querySelectorAll(NSMAX_LAYER_FOCUSABLE)).filter((element) => element.getClientRects().length && !element.closest("[inert]"));
+		const active = top.getRootNode().activeElement;
+		if (!items.length) {
+			event.preventDefault();
+			top.focus({ preventScroll: true });
+			return;
+		}
+		const first = items[0], last = items[items.length - 1];
+		const inside = active && active !== top && top.contains(active);
+		if (!inside && active !== top) {
+			event.preventDefault();
+			(event.shiftKey ? last : first).focus();
+		} else if (event.shiftKey ? active === first || active === top : active === last) {
+			event.preventDefault();
+			(event.shiftKey ? last : first).focus();
+		}
+	}
 	function nsmaxLayerKey(event) {
+		if (event.key === "Tab" && !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey) {
+			while (nsmaxLayers.length && !nsmaxLayers[nsmaxLayers.length - 1].open) nsmaxLayers.pop();
+			const top = nsmaxLayers[nsmaxLayers.length - 1];
+			if (top) nsmaxLayerTab(top, event);
+			return;
+		}
 		// 输入法候选词开着时的 Esc 是收起候选词，不关弹层（中文输入时常按）
 		if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
 		while (nsmaxLayers.length && !nsmaxLayers[nsmaxLayers.length - 1].open) nsmaxLayers.pop();
