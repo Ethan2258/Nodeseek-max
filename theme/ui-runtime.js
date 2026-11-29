@@ -8653,11 +8653,16 @@ function nsmaxTagStructure() {
 	function nsmaxRecentRecords(account) {
 		try {
 			const value = JSON.parse(localStorage.getItem("nsmax:recent:" + account) || "[]");
-			// v1.9.67 及以前记下的标题可能带着「已回复 / 已参与」小标的字（见 nsmaxRecentWithCurrent），读出来时去掉
-			return Array.isArray(value) ? value.filter((item) => typeof item?.title === "string" && /^\/post-\d+-\d+$/.test(item.path)).slice(0, 10).map(({ path, title }) => ({ path, title: title.replace(/^(?:已回复|已参与)+(?=\S)/, "") })) : [];
+			// v1.9.67 及以前记下的标题可能带着「已回复 / 已参与」小标的字（见 nsmaxRecentWithCurrent），读出来时去掉；
+			// 更早按整段 h1 记的还带着站点「只读」小标和它前后的换行缩进（真站 2026-11-29 见到「…公告  \n   只读」）
+			return Array.isArray(value) ? value.filter((item) => typeof item?.title === "string" && /^\/post-\d+-\d+$/.test(item.path)).slice(0, 10).map(({ path, title }) => ({ path, title: nsmaxRecentTitle(title.replace(/^(?:已回复|已参与)+(?=\S)/, "").replace(/\s+只读\s*$/, "")) })) : [];
 		} catch {
 			return [];
 		}
+	}
+	// 标题里的换行、连续空白收成一个空格（站点模板里标题链接前后有换行缩进）
+	function nsmaxRecentTitle(text) {
+		return text.replace(/\s+/g, " ").trim();
 	}
 	// 帖子页：当前帖子排到最前（没变时原样返回同一个数组）
 	function nsmaxRecentWithCurrent(records) {
@@ -8666,7 +8671,7 @@ function nsmaxTagStructure() {
 		// （以前最近浏览里出现「已回复iLatency公测…」）
 		const link = document.querySelector(".nsk-post .post-title-link");
 		const heading = link ? null : document.querySelector(".nsk-post h1");
-		const title = (link ? link.textContent : Array.from(heading?.childNodes || []).filter((node) => !(node.nodeType === 1 && /\bnsmax-/.test(node.className))).map((node) => node.textContent).join("")).trim();
+		const title = nsmaxRecentTitle(link ? link.textContent : Array.from(heading?.childNodes || []).filter((node) => !(node.nodeType === 1 && /\bnsmax-|\bnsk-badge\b/.test(node.className))).map((node) => node.textContent).join(""));
 		if (!match || !title) return records;
 		const path = "/post-" + match[1] + "-1";
 		return [{ path, title: title.slice(0, 200) }, ...records.filter((item) => item.path !== path)].slice(0, 10);

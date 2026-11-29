@@ -765,7 +765,7 @@ test("真实预览容器：CodeMirror 外层收起，图片与预览顶部无空
 });
 
 test("最近浏览：本地去重、十条上限、安全标题、位于热榜之后，无额外请求",async()=>{
-	const seed=Array.from({length:10},(_,i)=>({path:'/post-'+(9000+i)+'-1',title:(i===0?'已回复':'')+'以前浏览 '+i}));
+	const seed=Array.from({length:10},(_,i)=>({path:'/post-'+(9000+i)+'-1',title:(i===0?'已回复':'')+'以前浏览 '+i+(i===1?'  \n                    只读\n                ':'')}));
 	const {context,page,errors,calls}=await open(browser,'https://www.nodeseek.com/post-1000-1',{html:postPage(),init:`if(window.top===window){localStorage.setItem('nsmax:recent:1',${JSON.stringify(JSON.stringify(seed))});localStorage.setItem('nsmax:post-layout','simple');}`});
 	try{
 		await page.waitForSelector('.nsmax-recent-panel a');
@@ -779,6 +779,8 @@ test("最近浏览：本地去重、十条上限、安全标题、位于热榜�
 		assert.equal(saved[0].title,await page.locator('.nsk-post .post-title-link').first().textContent().then(t=>t.trim()));
 		assert.equal(saved[1].title,'以前浏览 0');
 		assert.equal(await page.locator('.nsmax-recent-panel a[href="/post-9000-1"]').textContent(),'以前浏览 0');
+		// 更早按整段 h1 记下的标题带着站点「只读」小标和换行缩进：读出来时去掉
+		assert.equal(saved[2].title,'以前浏览 1');
 		assert.equal(Object.keys(calls).some(path=>path.includes('/getInfo/')),false);
 		assert.deepEqual(errors,[]);
 	}finally{await context.close();}
