@@ -765,7 +765,7 @@ test("真实预览容器：CodeMirror 外层收起，图片与预览顶部无空
 });
 
 test("最近浏览：本地去重、十条上限、安全标题、位于热榜之后，无额外请求",async()=>{
-	const seed=Array.from({length:10},(_,i)=>({path:'/post-'+(9000+i)+'-1',title:(i===0?'已回复':'')+'以前浏览 '+i}));
+	const seed=Array.from({length:10},(_,i)=>({path:'/post-'+(9000+i)+'-1',title:(i===0?'已回复':'')+'以前浏览 '+i+(i===1?'  \n                    只读\n                ':'')}));
 	const {context,page,errors,calls}=await open(browser,'https://www.nodeseek.com/post-1000-1',{html:postPage(),init:`if(window.top===window){localStorage.setItem('nsmax:recent:1',${JSON.stringify(JSON.stringify(seed))});localStorage.setItem('nsmax:post-layout','simple');}`});
 	try{
 		await page.waitForSelector('.nsmax-recent-panel a');
@@ -779,6 +779,8 @@ test("最近浏览：本地去重、十条上限、安全标题、位于热榜�
 		assert.equal(saved[0].title,await page.locator('.nsk-post .post-title-link').first().textContent().then(t=>t.trim()));
 		assert.equal(saved[1].title,'以前浏览 0');
 		assert.equal(await page.locator('.nsmax-recent-panel a[href="/post-9000-1"]').textContent(),'以前浏览 0');
+		// 更早按整段 h1 记下的标题带着站点「只读」小标和换行缩进：读出来时去掉
+		assert.equal(saved[2].title,'以前浏览 1');
 		assert.equal(Object.keys(calls).some(path=>path.includes('/getInfo/')),false);
 		assert.deepEqual(errors,[]);
 	}finally{await context.close();}
@@ -8125,6 +8127,45 @@ test("2026-11-28 「抽奖」分类在页面最顶上时，上面新查出来的
 		const tops = samples.map(([top]) => top);
 		assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, "缓存的第 6 行一直停在原处：" + tops.map(Math.round).join());
 		assert.ok(samples.at(-1)[1] > 250, "新行插在上面、页面跟着往下挪：" + samples.at(-1)[1]);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("签到页横幅：没签上（断网、回了验证页）时按钮留着、说中文原因，再点一次能签上", async () => {
+	let mode = "abort";
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/board", { html: boardPage(), beforeNavigate: (p) => p.route(/\/api\/attendance/, (route) => {
+		if (mode === "abort") return route.abort();
+		if (mode === "html") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Just a moment...</title>" });
+		return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, gain: 7 }) });
+	}) });
+	try {
+		await page.waitForSelector(".nsmax-board-banner .nsmax-board-btn-fixed");
+		const text = () => page.locator(".nsmax-board-banner-text").innerText();
+		for (const [next, reason] of [["abort", "网络连接失败"], ["html", "站点返回的不是数据"]]) {
+			mode = next;
+			await page.locator(".nsmax-board-btn-fixed").click();
+			await page.waitForFunction((reason) => (document.querySelector(".nsmax-board-banner-text")?.textContent || "").includes(reason), reason);
+			assert.match(await text(), /^签到没成功/);
+			assert.equal(await page.locator(".nsmax-board-btn-fixed").isEnabled(), true, "按钮留着，可以再点");
+		}
+		mode = "ok";
+		await page.locator(".nsmax-board-btn-fixed").click();
+		await page.waitForSelector(".nsmax-board-badge-done");
+		assert.match(await page.locator(".nsmax-board-banner-actions").innerText(), /获得 7 鸡腿/);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("没登录的页面：签到、未读数认不出账号时不一直每秒轮询（最多再看 30 次）", async () => {
+	// 每秒一次的定时器加速到 10ms 一次，看 30 次以后有没有停下来
+	const init = `(() => { const set = window.setInterval, clear = window.clearInterval; window.__secondTimers = new Set();
+		window.setInterval = function (fn, ms, ...rest) { if (ms !== 1e3) return set.call(this, fn, ms, ...rest); const id = set.call(this, fn, 10, ...rest); window.__secondTimers.add(id); return id; };
+		window.clearInterval = function (id) { window.__secondTimers.delete(id); return clear.call(this, id); }; })();`;
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/invite", { html: invitePage(), init });
+	try {
+		await page.waitForFunction(() => !document.documentElement.hasAttribute("data-nsmax-mounting") && performance.getEntriesByName("nsmax:deferred-start").length);
+		await page.waitForTimeout(1500);
+		assert.equal(await page.evaluate(() => window.__secondTimers.size), 0, "认不出账号的轮询都停了");
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });

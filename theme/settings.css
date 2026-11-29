@@ -45,7 +45,8 @@ form{display:flex;flex:1;flex-direction:column;min-height:0;margin:0}
 .mark{flex:none;width:24px;height:24px;border-radius:calc(24px * 14 / 64 * var(--s-r-scale));background:var(--nsmax-logo-icon,none) center/100% 100% no-repeat}
 :host([data-dark]) .mark{filter:invert(1)}
 h2{margin:0;color:var(--s-text-strong);font-size:15px;font-weight:600;line-height:1.4;white-space:nowrap}
-.version{flex:none;padding:0 7px;border:1px solid var(--s-line);border-radius:var(--s-r-pill);color:var(--s-muted);font:400 11px/20px var(--s-mono)}
+/* 版本号是小标：和别处小标一样 18px（以前行高 20px，连描边 22px） */
+.version{flex:none;padding:0 7px;border:1px solid var(--s-line);border-radius:var(--s-r-pill);color:var(--s-muted);font:400 11px/16px var(--s-mono)}
 .link{padding:0;border:0;background:none;color:var(--s-brand);font-size:13px;white-space:nowrap;transition:color 140ms var(--s-ease),opacity 140ms var(--s-ease)}
 .link:hover{text-decoration:underline}
 .close{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:var(--s-r-pill);background:none;color:var(--s-subtle);transition:background-color 140ms var(--s-ease),color 140ms var(--s-ease),transform 100ms var(--s-ease)}
@@ -115,7 +116,7 @@ button.alt{padding:6px 14px;border:1px solid var(--s-line);border-radius:var(--s
 button.alt:hover{background:var(--s-panel-hover)}
 button.primary{padding:6px 16px;border:1px solid var(--s-action-border);border-radius:var(--s-r-pill);background:var(--s-action);color:var(--s-action-text);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),transform 100ms var(--s-ease)}
 button.primary:hover:not(:disabled){border-color:var(--s-action-hover);background:var(--s-action-hover)}
-:is(.close,.segments button,button.alt,button.primary,.about-content>button):not(:disabled):active{transform:translateY(1px)}
+:is(.close,.segments button,button.alt,button.primary,.about-content>button):not(:disabled):active,.about-links a:active{transform:translateY(1px)}
 /* 关于：标题 + 版本、说明、链接、功能列表、检查更新 */
 .about-content{padding:18px 0;font-size:13px;line-height:1.7}
 .about-heading{display:flex;align-items:baseline;gap:8px}
@@ -125,7 +126,8 @@ button.primary:hover:not(:disabled){border-color:var(--s-action-hover);backgroun
 .about-content>p.about-timing[data-late]{color:var(--s-warning-text)}
 .about-content>p.about-preload[data-miss]{color:var(--s-warning-text)}
 .about-links{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-.about-links a{padding:3px 12px;border:1px solid var(--s-line-strong);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-muted);font-size:12.5px;text-decoration:none;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),color 140ms var(--s-ease)}
+/* 「下载安装 / 手动更新 / 使用说明……」：卡片里的细线小胶囊一档 28px / 12px（以前 12.5px 字、行高跟着字体走，29.25px） */
+.about-links a{padding:3px 12px;border:1px solid var(--s-line-strong);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-muted);font-size:12px;line-height:20px;text-decoration:none;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),color 140ms var(--s-ease),transform 100ms var(--s-ease)}
 .about-links a:hover{border-color:var(--s-action-border);background:var(--s-action);color:var(--s-action-text)}
 .about-features{margin:0 0 16px;padding-left:18px;color:var(--s-muted);font-size:12.5px;line-height:1.75}
 .about-content>button{padding:3px 12px;border:1px solid var(--s-line);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-text);font-size:12px;font-weight:500;line-height:20px;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),transform 100ms var(--s-ease)}
