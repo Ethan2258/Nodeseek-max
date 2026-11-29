@@ -1902,7 +1902,7 @@ var nsmaxRedirecting = false;
 				}
 				// 浏览器自己的英文报错（signal timed out、Failed to fetch、Load failed）换成说得清的中文，界面上直接显示的是这句
 				if (error?.name === "TimeoutError" || timeout.aborted && error?.name === "AbortError") throw new Error("请求超时，请稍后重试");
-				if (!responded && error instanceof TypeError) throw new Error("网络连接失败，请检查网络后重试");
+				if (!responded && error?.name === "TypeError") throw new Error("网络连接失败，请检查网络后重试");
 				throw error;
 			}
 		};
@@ -2088,16 +2088,16 @@ var nsmaxRedirecting = false;
 			if (GM_getValue$1(key, "")) GM_setValue$1(key, "");
 		}
 	}
-	// 运行中出错的位置与信息（最多 20 条），写进诊断信息，方便定位真实站点上才出现的问题。
 	// 写给人看的失败原因：浏览器自己的英文报错（Failed to fetch、Load failed、signal timed out，
 	// 站点返回网页时 res.json() 的 Unexpected token '<'……）换成中文；本来就是中文的（站点给的 message、脚本自己的提示）照用
 	function nsmaxErrorText(error, fallback = "请稍后再试") {
 		const message = String(error?.message || "");
 		if (error?.name === "TimeoutError") return "请求超时，请稍后重试";
-		if (error instanceof TypeError && /fetch|load failed|network/i.test(message)) return "网络连接失败，请检查网络后重试";
-		if (error instanceof SyntaxError) return "站点返回的不是数据，可能要重新登录或完成站点验证";
+		if (error?.name === "TypeError" && /fetch|load failed|network/i.test(message)) return "网络连接失败，请检查网络后重试";
+		if (error?.name === "SyntaxError") return "站点返回的不是数据，可能要重新登录或完成站点验证";
 		return /[\u4e00-\u9fff]/.test(message) ? message : fallback;
 	}
+	// 运行中出错的位置与信息（最多 20 条），写进诊断信息，方便定位真实站点上才出现的问题。
 	var nsmaxErrors = [];
 	function nsmaxRecordError(where, error) {
 		if (nsmaxErrors.length < 20) nsmaxErrors.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
