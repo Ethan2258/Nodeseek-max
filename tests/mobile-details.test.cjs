@@ -395,4 +395,20 @@ for(const engine of engines){
    assert.deepEqual(desk.errors,[]);
   }finally{await desk.context.close();}
  });
+ test(`${engine}：楼主那一行长（管理头衔、「编辑于」，真站常见）时，引用 / 回复 / 举报整排放到下面一行，不挤成两三行`,async()=>{
+  for(const width of [375,430]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...phone(width),html:P.postPage({mobile:true,realMeta:true})});
+   try{
+    await ready(page);
+    const s=await page.evaluate(()=>{const item=document.querySelector(".nsk-post > .content-item"),r=e=>e.getBoundingClientRect();const info=r(item.querySelector(".nsk-content-meta-info > div:not([class])")),content=r(item.querySelector(".post-content"));return{long:item.hasAttribute("data-nsmax-op-long"),pills:[...item.querySelectorAll(".nsmax-op-actions > a")].map(a=>{const b=r(a);return{top:Math.round(b.top),bottom:b.bottom,left:b.left,right:b.right};}),infoBottom:info.bottom,content:{left:content.left,right:content.right,top:content.top}};});
+    const info=JSON.stringify({width,...s});
+    assert.ok(s.long,`楼主行打上 data-nsmax-op-long：${info}`);
+    assert.equal(s.pills.length,3,info);
+    assert.equal(new Set(s.pills.map(p=>p.top)).size,1,`三个胶囊同一行：${info}`);
+    assert.ok(s.pills.every(p=>p.left>=s.content.left-1&&p.right<=s.content.right+1),`胶囊不越出正文左右边：${info}`);
+    assert.ok(s.pills.every(p=>p.top>=s.infoBottom-8&&p.bottom<=s.content.top+1),`胶囊在时间下面、正文上面：${info}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
 }

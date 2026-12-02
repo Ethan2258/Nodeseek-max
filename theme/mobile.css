@@ -582,6 +582,8 @@ html[data-nsmax-theme][data-nsmax-touch][data-nsmax-post-layout=classic] #nsk-bo
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-post-layout=classic] #nsk-body-left ul.comments>li.content-item>.nsmax-floor-actions>.comment-menu{grid-row:3!important;grid-column:1/-1!important;justify-content:flex-start!important;margin:-6px 12px 0!important}
 }
 }
+/* 楼主那一行长（脚本给这一层打 data-nsmax-op-long：有「编辑于」或者多了「编辑」胶囊）：引用 / 回复 / 举报整排放到下面一行靠左，不再挤成两三行（2026-12-01 真站核对） */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-post-layout=classic] #nsk-body-left div.nsk-post>div.content-item[data-nsmax-op-long]>div.nsk-content-meta-info>div.nsmax-op-actions{grid-row:3!important;grid-column:1/-1!important;justify-content:flex-start!important;margin:-6px 12px 0!important}
 /* 简洁模式（手机）重排（2026-11-07，跟 v1.9.23 经典排法同一套思路）：
    1. 头像 36px 和名字顶对齐：以前头像对着「名字 + 小标 + 时间」整块竖直居中，名字长、小标换行时头像比名字低一截。
       名字 15px/600、行高 21px，小标跟在后面放不下就换行；下面一行时间 12.5px 淡色。楼号和名字同一条中线、文字贴正文右边线。

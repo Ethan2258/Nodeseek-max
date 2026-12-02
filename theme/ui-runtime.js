@@ -6265,6 +6265,10 @@ function nsmaxTagStructure() {
 				if (link === editLink || link.classList.contains("nsmax-op-edit") || link.classList.contains("nsmax-floor-edit")) continue;
 				if (/^编辑$/.test(link.textContent.trim())) nsmaxSetAttr(link, "data-nsmax-op-moved");
 			}
+			// 楼主那一行在真站上常比测试页长（「管理」这类头衔、「编辑于 N天前」、自己帖子多一个「编辑」胶囊）：手机经典布局下
+			// 右边的胶囊只剩七八十像素宽，挤成两三行（2026-12-01 真站核对）。这种时候胶囊整排放到时间下面一行，和长日期的楼层一样
+			const item = opBar.closest(".content-item");
+			if (item) nsmaxFlag(item, "data-nsmax-op-long", !!metaInfo.querySelector(".date-updated") || opBar.children.length > 3);
 		}
 
 		// 4. 清理主帖底部 comment-menu 内的“引用”和“回复”
@@ -6648,13 +6652,16 @@ function nsmaxTagStructure() {
 		if (!side || side._nsmaxScrollGuard) return;
 		side._nsmaxScrollGuard = true;
 		let userUntil = 0;
-		let last = side.scrollTop;
+		// 起始位置等第一帧画完再读（2026-12-01）：这里是启动时整页整理的一步，当场读 scrollTop 会逼浏览器把整页先排一遍版，
+		// 列表页 50 帖时光这一下排版约 35ms、样式 16ms，排完脚本接着改页面又得重排。画完以后布局是现成的，读一下不花什么
+		let last = null;
+		nsmaxNextPaint().then(() => { if (last === null) last = side.scrollTop; });
 		const intent = () => {
 			userUntil = performance.now() + 900;
 		};
 		for (const type of ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"]) side.addEventListener(type, intent, { passive: true });
 		side.addEventListener("scroll", () => {
-			if (performance.now() <= userUntil) {
+			if (last === null || performance.now() <= userUntil) {
 				last = side.scrollTop;
 				return;
 			}
