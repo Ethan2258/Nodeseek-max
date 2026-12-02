@@ -255,3 +255,79 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
+
+// 2026-12-02 Yiheng：发帖预览把「### 1. 标题」下面的列表显示成一层层套着的 1. / a. / i.，每行一个代码块。
+// 原因是 10-23 把 marked 整体缩进时，模板字符串里换行后的那一截也跟着缩进了一个 tab：split("\n") 成了按「换行 + tab」切，
+// 列表项下面的行拼回去前面多一个 tab（= 缩进 4 格的代码块），后面的标题、列表一层层套进上一项
+test("2026-12-02 Markdown 预览：列表后面的标题、列表、引用各归各的，列表下面的行不变成代码块；有序列表从几号开始照原文", async () => {
+	// 先按语法树查打包进来的库：模板字符串里换行后面不该有 tab（它们原本都是从行首接着写的）
+	const fs = require("node:fs"), path = require("node:path"), { minify } = await import("terser");
+	const vendor = path.join(__dirname, "../src/vendor");
+	const SKIP = new Set(["start", "end", "parent_scope", "scope", "thedef", "enclosed", "variables", "block_scope"]);
+	for (const name of fs.readdirSync(vendor).filter((f) => f.endsWith(".js"))) {
+		const { ast } = await minify(fs.readFileSync(path.join(vendor, name), "utf8"), { compress: false, mangle: false, format: { ast: true, code: false } });
+		const bad = [], seen = new Set();
+		const walk = (node) => {
+			if (!node || typeof node !== "object" || seen.has(node)) return;
+			seen.add(node);
+			if (node.TYPE === "TemplateSegment" && /\n\t/.test(node.raw ?? node.value)) bad.push(node.start?.line);
+			for (const [key, value] of Object.entries(node)) if (!SKIP.has(key)) Array.isArray(value) ? value.forEach(walk) : walk(value);
+		};
+		walk(ast);
+		assert.deepEqual(bad, [], `${name}：模板字符串换行后带了缩进的 tab（行 ${bad.join("、")}）`);
+	}
+	const draft = [
+		"## 标题",
+		"",
+		"开头一段：",
+		"",
+		"### 1. 第一节",
+		"- **甲**：第一条，带 **加粗**。",
+		"- **乙**：第二条。",
+		"- **丙**：第三条。",
+		"",
+		"### 2. 第二节",
+		"- **只有一条**（括号）",
+		"",
+		"### 3. 第三节",
+		"- 一 -> 二 -> 三。",
+		"",
+		"### 4. 第四节",
+		"在**这里**说明：",
+		"1. **第一次**：一。",
+		"2. **第二次**：二。",
+		"3. **第三次**：三。",
+		"",
+		"---",
+		"> 引用一句",
+		"",
+		"1. 单独的一项",
+		"",
+		"中间隔一段",
+		"",
+		"3. 从三开始"
+	].join("\n");
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: P.postPage() });
+	try {
+		await page.waitForSelector(".nsmax-editor-controls");
+		await page.locator(".md-editor textarea").fill(draft);
+		await page.locator(".nsmax-editor-controls").getByRole("button", { name: "预览", exact: true }).click();
+		const s = await page.locator(".nsmax-editor-preview").evaluate((box) => ({
+			blocks: [...box.children].map((el) => el.tagName.toLowerCase() + (el.matches("ul, ol") ? `:${el.querySelectorAll(":scope > li").length}` : "")),
+			h3: [...box.querySelectorAll("h3")].map((h) => h.textContent),
+			pre: box.querySelectorAll("pre, code").length,
+			nested: box.querySelectorAll("li ul, li ol, li h3, li hr, li blockquote").length,
+			strong: box.querySelectorAll("strong").length,
+			starts: [...box.querySelectorAll(":scope > ol")].map((ol) => ol.getAttribute("start")),
+			first: box.querySelector("ul > li")?.textContent
+		}));
+		assert.deepEqual(s.blocks, ["h2", "p", "h3", "ul:3", "h3", "ul:1", "h3", "ul:1", "h3", "p", "ol:3", "hr", "blockquote", "ol:1", "p", "ol:1"]);
+		assert.deepEqual(s.h3, ["1. 第一节", "2. 第二节", "3. 第三节", "4. 第四节"]);
+		assert.equal(s.pre, 0, "列表下面的行不变成代码块");
+		assert.equal(s.nested, 0, "后面的标题、列表不套进上一项");
+		assert.equal(s.strong, 9);
+		assert.equal(s.first, "甲：第一条，带 加粗。");
+		assert.deepEqual(s.starts, [null, null, "3"]);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});

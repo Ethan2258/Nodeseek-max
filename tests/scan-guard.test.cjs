@@ -10,7 +10,7 @@ const path = require("node:path");
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "..", "nodeseek-max.user.js"), "utf8");
 const SKIP = new Set(["start", "end", "parent_scope", "scope", "thedef", "enclosed", "variables", "block_scope"]);
-// 调用时自己兜着的函数：第几个参数（从 0 数）里的调用算兜住了。region(name, find, work) 只兜 work
+// 调用时自己兜着的函数：第几个参数（从 0 数）是回调时，回调里的调用算兜住了。region(name, find, work) 只兜 work
 const GUARDS = { nsmaxTry: [1], nsmaxWhenIdle: [1], region: [2] };
 // 只看地址、返回真假或字符串的纯函数，不会出错
 const PURE = new Set(["nsmaxPageKind", "nsmaxIsMemberList", "nsmaxIsLotteryView", "nsmaxNewPostPage", "nsmaxSidePage", "nsmaxPrerenderTargets"]);
@@ -31,12 +31,27 @@ const unguarded = (body, allow = []) => {
 		if (Array.isArray(node)) { for (const item of node) visit(item, guarded, seen); return; }
 		if (node.TYPE === "Call" && node.expression?.TYPE === "SymbolRef") {
 			const name = node.expression.name;
-			if (GUARDS[name]) { node.args.forEach((arg, index) => visit(arg, guarded || GUARDS[name].includes(index), seen)); return; }
+			// 只有回调（箭头函数、function）和直接传函数名才算兜住：nsmaxTry("x", nsmaxWork()) 里的 nsmaxWork() 在进 nsmaxTry 之前就跑了
+			if (GUARDS[name]) { node.args.forEach((arg, index) => visit(arg, guarded || GUARDS[name].includes(index) && /^(Arrow|Function|SymbolRef)$/.test(arg.TYPE), seen)); return; }
 			if (!guarded && name.startsWith("nsmax") && !PURE.has(name) && !allow.includes(name)) found.push(`${name}（第 ${node.start.line} 行）`);
 		}
 		for (const key in node) if (!SKIP.has(key)) visit(node[key], guarded, seen);
 	};
 	visit(body, false);
+	return found;
+};
+// 函数体里（进 if / 代码块）的循环：每一轮都要整个经 nsmaxTry，否则一轮出错后面的步骤全跳过
+const unguardedLoops = (list, found = []) => {
+	for (const statement of list || []) {
+		if (!statement) continue;
+		if (statement.TYPE === "If") unguardedLoops([statement.body, statement.alternative], found);
+		else if (statement.TYPE === "BlockStatement") unguardedLoops(statement.body, found);
+		else if (/^(For|ForOf|ForIn|While|Do)$/.test(statement.TYPE)) {
+			const inner = statement.body?.TYPE === "BlockStatement" ? statement.body.body : [statement.body];
+			const call = inner.length === 1 && inner[0]?.TYPE === "SimpleStatement" ? inner[0].body : null;
+			if (!(call?.TYPE === "Call" && call.expression?.TYPE === "SymbolRef" && call.expression.name === "nsmaxTry")) found.push(`循环（第 ${statement.start.line} 行）`);
+		}
+	}
 	return found;
 };
 
@@ -57,6 +72,7 @@ test("整页整理 scan()、首帧整理 step() / nsmaxEarlyVisuals() 里调用�
 	});
 	for (const name of ["scan", "step", "nsmaxEarlyVisuals"]) assert.ok(Array.isArray(bodies[name]), `没找到 ${name}`);
 	assert.deepEqual(unguarded(bodies.scan), [], "scan() 里没经 nsmaxTry 的调用");
+	assert.deepEqual(unguardedLoops(bodies.scan), [], "scan() 里没经 nsmaxTry 的循环");
 	// nsmaxEarlyVisuals 里面每一步自己兜着（下面单独查）；nsmaxReleaseRender 只是放行首帧
 	assert.deepEqual(unguarded(bodies.step, ["nsmaxEarlyVisuals", "nsmaxReleaseRender"]), [], "首帧 step() 里没经 nsmaxTry 的调用");
 	assert.deepEqual(unguarded(bodies.nsmaxEarlyVisuals), [], "nsmaxEarlyVisuals() 里没经 nsmaxTry 的调用");
