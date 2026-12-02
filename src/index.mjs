@@ -29,8 +29,6 @@ export default [
 	"forum/core/update-check.js",
 	// 「关于」和设置面板、复制按钮
 	"forum/ui/settings-panel.js",
-	// date-fns（第三方）
-	"vendor/date-fns.js",
 	// 论坛时间、帖子地址、关键词过滤这些各功能共用的小工具
 	"forum/shared/forum-helpers.js",
 	// 自动翻页

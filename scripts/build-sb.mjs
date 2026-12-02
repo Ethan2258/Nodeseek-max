@@ -24,15 +24,9 @@ const settingsAnchor = "\tvar loading_default = ";
 if (!source.includes(settingsAnchor)) throw new Error("设置面板样式的注入锚点丢了");
 source = source.replace(settingsAnchor, "\tvar settings_sb_default = " + JSON.stringify(settingsCss) + ";\n" + settingsAnchor);
 const themePath = new URL("theme/source.js", root);
-let themeSource;
-if (existsSync(themePath)) themeSource = readFileSync(themePath, "utf8").replace(/\r\n?/g, "\n");
-else {
-  const begin = source.indexOf("\tvar sb_theme_ui_default = ");
-  const end = source.indexOf("\t// 侧栏热榜面板样式", begin);
-  if (begin < 0 || end < 0) throw new Error("Theme source missing");
-  themeSource = source.slice(begin, end);
-  source = source.slice(0, begin) + source.slice(end);
-}
+// 以前 theme/source.js 不在时从脚本里切出主题基底；脚本里早就没有那一段了（src/ 里也没有），缺文件直接报错
+if (!existsSync(themePath)) throw new Error("theme/source.js 不见了：主题基底只存在那里，从 git 里恢复它");
+let themeSource = readFileSync(themePath, "utf8").replace(/\r\n?/g, "\n");
 const originalTheme = themeSource;
 const input = process.argv.find(arg => arg.startsWith("--source="))?.slice(9);
 if (input) {

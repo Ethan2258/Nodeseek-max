@@ -43,7 +43,7 @@ jobs:
           fi
           gh label create upstream --color BFD4F2 --description "上游脚本有新版本" 2>/dev/null || true
           {
-            echo "上游脚本发布了新版本，需要把改动合并进 nodeseek-max.user.js。"
+            echo "上游脚本发布了新版本，需要把改动合并进 src/ 下对应的源码（nodeseek-max.user.js 由 npm run build 生成）。"
             echo
             cat upstream-report.md
             echo
