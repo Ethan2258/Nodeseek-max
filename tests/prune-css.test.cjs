@@ -112,9 +112,11 @@ test("主题样式里一定要匹配上的脚本类名 / 属性，脚本里都�
 	files.push(path.join(__dirname, "..", "theme", "ui-runtime.js"));
 	for (const name of fs.readdirSync(path.join(__dirname, "..", "upstream"))) if (name.endsWith(".user.js")) files.push(path.join(__dirname, "..", "upstream", name));
 	const js = files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+	// 整个名字要单独出现：nsmax-space-tg-btn 不能算 nsmax-space-tg 有人用，data-nsmax-x 也不能算 nsmax-x 有人用
+	const mentions = (name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(js);
 	const used = (token) => {
-		if (js.includes(token)) return true;
-		if (token.startsWith("data-") && js.includes(token.slice(5).replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase()))) return true;
+		if (mentions(token)) return true;
+		if (token.startsWith("data-") && mentions(token.slice(5).replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase()))) return true;
 		const parts = token.split("-");
 		for (let i = parts.length - 1; i >= 2; i--) {
 			const prefix = parts.slice(0, i).join("-") + "-";
