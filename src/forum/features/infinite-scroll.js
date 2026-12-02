@@ -1,0 +1,334 @@
+	function infinite(ctx) {
+		const comments = /^\/post-/.test(location.pathname);
+		// 评论下面「加载下一页」那一行第一帧就由 nsmaxReserveMoreRow 放好了（data-nsmax-early）：这里接着用它；这次不用的话收掉
+		const early = document.querySelector("button.nspp-action[data-nsmax-early]");
+		if (!ctx.get(comments ? "comments" : "posts")) return early?.remove();
+		const selector = comments ? "ul.comments" : "ul.post-list:not(.topic-carousel-panel)";
+		const list = document.querySelector(selector);
+		if (!list) return early?.remove();
+		let next = document.querySelector(comments ? ".post-bottom-pager a.pager-next" : ".nsk-pager a.pager-next")?.href;
+		let busy = false, failed = false, paused = false;
+		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
+		const autoLimit = comments ? Infinity : 3;
+		let autoLoads = 0;
+		const replying = () => comments && (document.documentElement.hasAttribute("data-nspp-reply-open") || document.documentElement.hasAttribute("data-nsmax-composing"));
+		let loading;
+		// 预取（2026-10-19）：以前滚到最底下、按钮露出来才开始取下一页，整页下完、解析完才接上，每翻一页都要停下来等。
+		// 现在当前页一接上就在后台把下一页取好（只取一页、不接到页面上），离底部还有一屏多（PREFETCH_MARGIN）时就接上
+		const PREFETCH_MARGIN = 1200;
+		let prefetch = null;
+		const startPrefetch = () => {
+			if (!next || prefetch?.href === next || paused || replying() || ctx.signal.aborted || document.hidden || autoLoads >= autoLimit) return;
+			const href = next;
+			const controller = new AbortController();
+			const promise = ctx.request(href, { responseType: "text", signal: nsmaxSignalAny([ctx.signal, controller.signal]), priority: "low" });
+			promise.catch(() => { if (prefetch?.href === href) prefetch = null; });
+			// 评论下一页取好以后，空下来时顺手把那一页楼层作者的资料也读好：接上来时作者栏就是完整的
+			if (comments) promise.then((html) => (typeof requestIdleCallback === "function" ? requestIdleCallback : setTimeout)(() => {
+				try { nsmaxWarmAuthors(new DOMParser().parseFromString(html, "text/html"), 10); } catch {}
+			})).catch(() => {});
+			const queued = prefetch = { href, promise, controller };
+			if (!comments) promise.then(html => {
+				if (prefetch !== queued || next !== href || ctx.signal.aborted || controller.signal.aborted) return;
+				queued.page = new DOMParser().parseFromString(html, "text/html");
+				const source = queued.page.querySelector(selector);
+				if (source && !source.children.length) finishList(href);
+			}).catch(() => {});
+		};
+		const visited = new Set([location.href.split("#")[0]]);
+		const components = [];
+		// 原站评论菜单的 Vue 实例：每接一页找一次（以前每接一层楼都把整页的菜单翻一遍）
+		const findNativeMenu = () => Array.from(document.querySelectorAll(".comment-menu")).map(menu => menu.__vue__).find(instance => typeof instance?.setIndex === "function");
+		const attachActions = (item, data, url, native) => {
+			const config = unsafeWindow$1.__config__;
+			const record = data?.comments?.find(row => String(row.floorIndex) === item.id);
+			if (native && record && Array.isArray(config?.postData?.comments)) {
+				let index = config.postData.comments.findIndex(row => row.commentId === record.commentId);
+				if (index < 0) { index = config.postData.comments.length; config.postData.comments.push(record); }
+				const mount = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
+				if (!mount.parentElement) item.append(mount);
+				let component;
+				try {
+					component = new native.constructor({ parent: native.$parent });
+					component.setIndex(index);
+					component.$mount(mount);
+					components.push(component);
+					return;
+				} catch (error) { component?.$destroy(); nsmaxRecordError("comment-actions", error); }
+			}
+			{
+				const menu = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
+				if (!menu.parentElement) item.append(menu);
+				const counts = new Map(Array.from(menu.querySelectorAll(".menu-item"), action => [action.title, action.querySelector("span")?.textContent.trim()]).filter(([, count]) => /^[\d.,]+(?:[kKwW万千])?$/.test(count || "")));
+				menu.className = "comment-menu";
+				menu.replaceChildren();
+				for (const [label, icon] of [["点赞","thumbup"],["加鸡腿","drumstick"],["反对","thumbdown"],["引用","quote"],["回复","reply"]]) {
+					const link = document.createElement("a");
+					link.className = "menu-item";
+					link.href = url.pathname + "#" + item.id;
+					link.title = label;
+					link.setAttribute("aria-label", label + "（打开该评论原页）");
+					link.append(toolIcon(icon));
+					if (counts.has(label)) { const count = document.createElement("span"); count.textContent = counts.get(label); count.setAttribute("data-nsmax-action-count", ""); link.append(count); }
+					menu.append(link);
+				}
+			}
+		};
+		const button = early && early.previousElementSibling === list ? early : document.createElement("button");
+		if (early && button !== early) early.remove();
+		button.removeAttribute("data-nsmax-early");
+		button.type = "button";
+		button.className = "nspp-action";
+		button.textContent = "加载下一页";
+		if (button.previousElementSibling !== list) list.after(button);
+		const pause = document.createElement("button");
+		pause.type = "button";
+		pause.className = "nspp-tool-icon";
+		const renderPause = () => {
+			pause.replaceChildren(toolIcon(paused ? "play" : "stop"));
+			pause.title = paused ? "继续自动翻页" : "暂停自动翻页";
+			pause.setAttribute("aria-label", pause.title);
+			pause.setAttribute("aria-pressed", String(paused));
+		};
+		renderPause();
+		if (next) {
+			(document.querySelector("#nspp-tools") || document.body).append(pause);
+			nsmaxSyncToolsVisible();
+		}
+		pause.addEventListener("click", () => {
+			paused = !paused;
+			renderPause();
+			if (paused) {
+				observer.disconnect();
+				loading?.abort();
+			} else if (next) observer.observe(button);
+		}, { signal: ctx.signal });
+		// 原站会给出当前页后两页的占位链接；成功返回的空列表表示末页，网络错误仍走重试。
+		const finishList = href => {
+			const last = Math.max(1, nsmaxPageNumber(new URL(href, location.href)) - 1);
+			next = undefined; failed = false; prefetch = null;
+			visited.add(href);
+			for (const pager of document.querySelectorAll("#nsk-body-left .nsk-pager")) pager.setAttribute("data-nsmax-last-page", String(last));
+			nsmaxTidyPagers();
+			button.textContent = "已加载全部内容"; button.disabled = true; button.hidden = true;
+			button.setAttribute("data-nsmax-all-loaded", ""); pause.hidden = true;
+			nsmaxSyncToolsVisible();
+		};
+		const load = async (manual = false) => {
+			if (busy || !next || visited.has(next) || ctx.signal.aborted || replying()) return;
+			const url = new URL(next, location.href);
+			if (url.origin !== location.origin) return;
+			busy = true;
+			loading = new AbortController();
+			button.disabled = true;
+			button.setAttribute("aria-busy", "true");
+			button.textContent = "正在加载…";
+			try {
+				let html;
+				// 预取过这一页就直接用（预取失败了再正常取一次）
+				if (prefetch?.href === url.href) try { html = await prefetch.promise; } catch {}
+				if (html === undefined) html = await ctx.request(url.href, {
+					responseType: "text",
+					signal: nsmaxSignalAny([ctx.signal, loading.signal])
+				});
+				if (ctx.signal.aborted || loading.signal.aborted || replying() || paused && !manual) return;
+				const cachedPage = prefetch?.href === url.href ? prefetch.page : null;
+				if (prefetch?.href === url.href) prefetch = null;
+				const page = cachedPage || new DOMParser().parseFromString(html, "text/html");
+				let data;
+				try {
+					const encoded = page.querySelector("#temp-script")?.textContent?.trim();
+					if (encoded) data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0))))?.postData;
+				} catch {}
+				const source = page.querySelector(selector);
+				if (!comments && source && !source.children.length) { finishList(url.href); return; }
+				if (!source || !source.children.length) throw new Error("页面内容不可用");
+				source.querySelectorAll("script, iframe, object, embed, base, link, style").forEach((el) => el.remove());
+				source.querySelectorAll("*").forEach((el) => {
+					for (const attr of Array.from(el.attributes)) if (/^on/i.test(attr.name) || attr.name === "srcdoc") el.removeAttribute(attr.name);
+					else if (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name)) try {
+						const resolved = new URL(attr.value, url);
+						if (![
+							"http:",
+							"https:",
+							"mailto:",
+							"tel:"
+						].includes(resolved.protocol)) el.removeAttribute(attr.name);
+						else if (!attr.value.startsWith("#")) el.setAttribute(attr.name, resolved.href);
+					} catch {
+						el.removeAttribute(attr.name);
+					}
+				});
+				// 已经在列表上的帖子先记成一张表（以前每接一行都把整个列表的标题链接翻一遍）
+				const listed = comments ? null : new Set(Array.from(list.querySelectorAll(".post-title a"), (a) => postPath(a.href, location.href)));
+				const fresh = [];
+				for (const child of Array.from(source.children)) {
+					const id = child.id;
+					if (id && document.getElementById(id)) continue;
+					if (!comments) {
+						const href = child.querySelector(".post-title a")?.getAttribute("href");
+						if (href) {
+							const key = postPath(href, url.href);
+							if (listed.has(key)) continue;
+							listed.add(key);
+						}
+					}
+					fresh.push(child);
+				}
+				const native = comments ? findNativeMenu() : null;
+				const appendOne = (child) => {
+					const imported = document.importNode(child, true);
+					for (const image of imported.querySelectorAll("img")) { image.loading = "lazy"; image.decoding = "async"; }
+					imported.setAttribute("data-nsmax-append-in", "");
+					const onAppendEnd = (e) => {
+						if (e.target !== imported) return;
+						clearAppend();
+					};
+					const clearAppend = () => {
+						imported.removeEventListener("animationend", onAppendEnd);
+						imported.removeAttribute("data-nsmax-append-in");
+					};
+					imported.addEventListener("animationend", onAppendEnd);
+					setTimeout(clearAppend, 280);
+					list.append(imported);
+					if (comments) attachActions(imported, data, url, native);
+				};
+				// 接上来的楼层当场按主题整理（楼中楼、楼层作者栏、操作胶囊、图片、代码块；列表页补打置顶 / 等级锁标记）：
+				// 否则会先平铺画出来，等页面变化监听 100ms 后再收进楼中楼或整理徽章，看起来就是一跳
+				const tidy = () => {
+					if (comments) {
+						try {
+							nsmaxGroupFloorActions();
+							nsmaxGroupNestedReplies();
+							nsmaxDecorateFloorBoxes();
+							nsmaxMarkPinnedReplies();
+							nsmaxBuildAuthorColumns();
+							nsmaxClassifyPostImages();
+							nsmaxWrapCodeBlocks();
+						} catch {}
+					} else {
+						try {
+							nsmaxTagStructure();
+							nsmaxOnListAppended?.();
+						} catch {}
+					}
+				};
+				// 分几帧接（2026-11-26）：一页楼层一口气接上、整理完，真站那一帧要 60–85ms（大多是挂原站的评论按钮和整理作者栏），
+				// 正往下滚时就是一顿。现在每帧最多接约 8ms 的楼层，接完的这几层当场整理好再画，画完一帧再接下一批：
+				// 每一批画出来时都已经是整理好的样子，不会先平铺再一跳。楼层是接在屏幕下方一屏多远的地方，分几帧接完看不出来
+				for (let index = 0; index < fresh.length;) {
+					await nsmaxNextPaint();
+					if (ctx.signal.aborted) return;
+					const started = performance.now();
+					do appendOne(fresh[index++]);
+					while (index < fresh.length && performance.now() - started < 8);
+					tidy();
+				}
+				visited.add(url.href);
+				if (!manual) autoLoads++;
+				failed = false;
+				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
+				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
+				if (pager && targetPager) {
+					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
+					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
+				}
+				const href = (pager || page).querySelector("a.pager-next")?.getAttribute("href");
+				next = href ? new URL(href, url).href : void 0;
+				if (next && visited.has(next)) next = void 0;
+				button.textContent = next ? autoLoads >= autoLimit ? "继续加载下一页" : "加载下一页" : "已加载全部内容";
+				pause.hidden = !next || autoLoads >= autoLimit;
+				startPrefetch();
+			} catch {
+				if (loading.signal.aborted) return;
+				failed = true;
+				button.textContent = "加载失败，点击重试";
+			} finally {
+				busy = false;
+				button.disabled = !next;
+				button.hidden = !next;
+				if (!next) button.setAttribute("data-nsmax-all-loaded", "");
+				else button.removeAttribute("data-nsmax-all-loaded");
+				button.removeAttribute("aria-busy");
+				if (paused && next) button.textContent = "已暂停，点击加载下一页";
+				if (loading.signal.aborted && next) button.textContent = paused ? "已暂停，点击加载下一页" : "加载下一页";
+				if (loading.signal.aborted && !ctx.signal.aborted && !paused && !replying() && next) {
+					observer.unobserve(button);
+					observer.observe(button);
+				}
+			}
+		};
+		button.addEventListener("click", () => {
+			load(true);
+		}, { signal: ctx.signal });
+		let engaged = false;
+		const initScrollFrame = requestAnimationFrame(() => {
+			if (!ctx.signal.aborted && !engaged && window.scrollY > 48) {
+				engaged = true;
+				startPrefetch();
+				nearBottom();
+			}
+		});
+		ctx.signal.addEventListener("abort", () => cancelAnimationFrame(initScrollFrame), { once: true });
+		// 按钮离底部够不够近，直接用下面这个观察器记下的状态（2026-11-26）：以前滚动时每帧量一次按钮位置，
+		// 刚接上楼层、样式还没算完的那一帧要当场把整页排一遍（真站约 10ms，测试页 4 倍降速 13ms）
+		let inRange = false;
+		const nearBottom = () => {
+			if (!engaged || !inRange || busy || failed || paused || replying() || document.hidden || autoLoads >= autoLimit) return;
+			void load();
+		};
+		const observer = new IntersectionObserver(entries => {
+			inRange = entries[entries.length - 1].isIntersecting;
+			if (inRange) nearBottom();
+		}, { rootMargin: `0px 0px ${PREFETCH_MARGIN}px 0px` });
+		let scrollFrame;
+		// 滚动事件里不读 scrollY（2026-11-10）：Chrome 读滚动位置前要先把样式和排版算完，滚动时鼠标下面的行刚换了悬停样式，
+		// 每滚一下都在这里当场重算一遍（帖子页 4 倍降速下滚 30 下约 150–200ms）。放到下一帧开头读，和这一帧本来就要做的排版合在一起
+		window.addEventListener("scroll", () => {
+			if (scrollFrame) return;
+			scrollFrame = requestAnimationFrame(() => {
+				scrollFrame = 0;
+				if (!engaged && window.scrollY > 48) {
+					// 开始往下看了：先把下一页取好
+					engaged = true;
+					startPrefetch();
+				}
+				nearBottom();
+			});
+		}, { passive: true, signal: ctx.signal });
+		document.addEventListener("nspp:reply-state", () => {
+			if (replying()) {
+				observer.disconnect();
+				loading?.abort();
+			} else if (next && !paused) observer.observe(button);
+		}, { signal: ctx.signal });
+		if (!comments && document.readyState !== "loading" && !list.children.length) finishList(location.href);
+		if (next) observer.observe(button);
+		else {
+			button.hidden = true;
+			button.setAttribute("data-nsmax-all-loaded", "");
+		}
+		// 页面停一会儿、主线程空下来以后也先取好下一页（不用等开始滚动）。不等 load（2026-10-20）：load 要等页面上所有图片下完，
+		// 图床慢的帖子（测评截图）要多等好几秒；这次请求是低优先级，不和图片抢
+		let idleHandle = 0;
+		let idleReady = false;
+		const idlePrefetch = setTimeout(() => {
+			idleReady = true;
+			idleHandle = typeof requestIdleCallback === "function" ? requestIdleCallback(startPrefetch, { timeout: 1500 }) : setTimeout(startPrefetch, 0);
+		}, 1200);
+		// 在后台打开的标签页（中键一次开好几篇）错过了上面那次（页面不可见时不取）：切到这个标签页时就取，不用等开始滚动
+		document.addEventListener("visibilitychange", () => {
+			if (!document.hidden && idleReady) startPrefetch();
+		}, { signal: ctx.signal });
+		return () => {
+			observer.disconnect();
+			loading?.abort();
+			prefetch?.controller.abort();
+			clearTimeout(idlePrefetch);
+			if (idleHandle) (typeof cancelIdleCallback === "function" ? cancelIdleCallback : clearTimeout)(idleHandle);
+			cancelAnimationFrame(scrollFrame);
+			button.remove();
+			pause.remove();
+			for (const component of components) component.$destroy();
+		};
+	}

@@ -3,11 +3,13 @@ import vm from "node:vm";
 import postcss from "postcss";
 import selectorParser from "postcss-selector-parser";
 import { pruneOverridden } from "./prune-css.mjs";
+import { assembleSource } from "./build-src.mjs";
 
 const root = new URL("../", import.meta.url);
 const scriptPath = new URL("nodeseek-max.user.js", root);
-let source = readFileSync(scriptPath, "utf8").replace(/\r\n?/g, "\n");
-const original = source;
+// 2026-12-01 起源码在 src/：先按 src/index.mjs 拼起来（生成块是占位），下面把 theme/ 的内容填进去，写成 nodeseek-max.user.js
+let source = assembleSource();
+const original = readFileSync(scriptPath, "utf8").replace(/\r\n?/g, "\n");
 const runtime = readFileSync(new URL("theme/ui-runtime.js", root), "utf8").replace(/\r\n?/g, "\n").trimEnd();
 const runtimeBlock = "\t// SB_RUNTIME_START\n" + runtime + "\n\t// SB_RUNTIME_END\n";
 if (source.includes("\t// SB_RUNTIME_START")) source = source.replace(/\t\/\/ SB_RUNTIME_START[\s\S]*?\t\/\/ SB_RUNTIME_END\n/, runtimeBlock);
@@ -627,7 +629,8 @@ source = source.replace(/\tvar (?:modern_theme_compiled|nsmax_theme_segments) = 
 source = source.replace("\tvar hot_sidebar_default = `", () => "\tvar nsmax_theme_tokens = " + JSON.stringify(Object.fromEntries(themeTokens)) + ";\n\tvar nsmax_theme_segments = " + JSON.stringify(packedSegments) + ";\n\tvar hot_sidebar_default = `");
 source = source.replace("_css(modern_theme_default);", "_css(nsmaxThemeCss(), true);");
 if (process.argv.includes("--check")) {
-  if (source !== original || themeSource !== originalTheme) throw new Error("SB suite or adapter is stale; run npm run sb");
+  if (source !== original) throw new Error("nodeseek-max.user.js 和 src/、theme/ 对不上：它是构建产物，改 src/ 或 theme/ 后运行 npm run build（直接改 user.js 的改动会被构建覆盖）");
+  if (themeSource !== originalTheme) throw new Error("theme/source.js 过期了，运行 npm run build");
 } else {
   writeFileSync(themePath, themeSource);
   writeFileSync(scriptPath, source);

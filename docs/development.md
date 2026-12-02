@@ -22,7 +22,8 @@ Linux 安装浏览器系统依赖时可用 `npx playwright install --with-deps c
 
 | 位置 | 用途 |
 | --- | --- |
-| nodeseek-max.user.js | 可安装源码、元数据及论坛核心模块；包含构建注入的主题与 UI 块 |
+| src/ | 脚本源码：元数据头、外链跳转、论坛核心模块和功能、第三方库（vendor/），按 src/index.mjs 的顺序拼接 |
+| nodeseek-max.user.js | 构建产物（可安装脚本）：src/ 拼接后填入 theme/ 生成的样式和界面脚本；不要直接改 |
 | theme/ui-runtime.js | 主题界面整理、编辑器和手机侧栏逻辑；对应脚本中的 SB_RUNTIME 块 |
 | theme/design.css | 最后覆盖的主题规则，包含响应式适配 |
 | theme/mobile.css | iPhone 触屏、手机菜单与 Safari 适配，按顺序接在设计层后构建 |
@@ -37,7 +38,13 @@ Linux 安装浏览器系统依赖时可用 `npx playwright install --with-deps c
 | upstream | 已合并上游的原始基线，不直接作为本地功能实现 |
 | docs/screenshots | 文档展示图片；完整审查输出放在忽略的 docs/validation 中 |
 
-不要在 user.js 的 SB_RUNTIME_START / END 块或生成的 CSS 字符串内直接改 UI；修改 theme 中对应源文件，再运行构建。其他核心模块仍在 user.js 中维护。
+nodeseek-max.user.js 是构建产物，所有修改都在 src/ 或 theme/ 里做，再运行 npm run build；直接改 user.js 的内容会被下一次构建覆盖，npm run check 也会报「对不上」。
+
+src/ 是纯文本拼接，不是模块打包：除 header.js、redirect.js 外，文件都在 forum/boot.js 打开、forum/main.js 收尾的同一个函数里，共用一个作用域，按名字互相调用，不写 import / export。新加文件要写进 src/index.mjs（漏写构建会报错），位置决定执行顺序。带「构建生成」注释的变量和 forum/runtime.js 里的 SB_RUNTIME 注释是占位，构建时由 theme/ 填入，不要在里面写内容。
+
+```bash
+node scripts/build-src.mjs   # 列出 src/ 各文件及行数
+```
 
 ## 构建与检查
 
