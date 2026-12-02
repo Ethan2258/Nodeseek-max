@@ -5500,7 +5500,7 @@ function nsmaxTagStructure() {
 		if (nsmaxIsLotteryView()) {
 			for (const input of document.querySelectorAll("header input[name=q], #search-site2")) if (input.value.trim() === NSMAX_LOTTERY_QUERY) input.value = "";
 			nsmaxTry("early:nsmaxSyncLotteryActiveFilter", nsmaxSyncLotteryActiveFilter);
-			if (nsmaxMergeLotteryRows(parsed)) {
+			if (nsmaxTry("early:nsmaxMergeLotteryRows", () => nsmaxMergeLotteryRows(parsed))) {
 				nsmaxTry("early:nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
 				nsmaxTry("early:nsmaxProcessPostListRows", nsmaxProcessPostListRows);
 				nsmaxTry("early:nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes(parsed));

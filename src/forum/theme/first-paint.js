@@ -715,9 +715,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			});
 			// 发帖页与无右栏子页面（/board、/ruling、/space/*）：主栏 / 外框一解析完就按记下的资料补一个右栏，首屏就是两栏，避免首帧后再横向跳 280px
 			if (nsmaxNewPostPage() && document.getElementById("nsk-body-left") && parsed(document.getElementById("nsk-body-left"))) {
-				try { nsmaxPrepareSidePage(true); } catch (error) { nsmaxRecordError("early:new-side", error); }
+				nsmaxTry("early:new-side", () => nsmaxPrepareSidePage(true));
 			} else if (nsmaxSidePage() && document.getElementById("nsk-frame") && parsed(document.getElementById("nsk-frame"))) {
-				try { nsmaxPrepareSidePage(true); } catch (error) { nsmaxRecordError("early:side-page", error); }
+				nsmaxTry("early:side-page", () => nsmaxPrepareSidePage(true));
 			}
 			// 右栏：服务器只给资料卡一个 #usercard-me 骨架，站点脚本解析到它后面时才画出真正的资料卡（真实站点上晚约 0.2 秒）。
 			// 等资料卡画好再整理、再显示：侧栏资料卡、今日热门、最近浏览在同一帧一起出现，不先露出骨架、再一张张补上。
