@@ -262,7 +262,8 @@ for(const engine of engines){
   }finally{await post.context.close();}
  });
  test(`${engine} v1.9.85 全站细节巡检：手机标题徽章齐平、窄屏通知零跳动、表单与搜索浮层过渡统一、未定义变量修复、设置页标签不下沉且抽奖无障碍与减弱动态生效`,async()=>{
-  // 1. 手机端 390px 帖子标题里的「精华」「Lv4」「已回复」统一 18px 顶对齐到首行中线，.nsmax-tg 基础底色生效
+  // 1. 手机端 390px 帖子标题里的「精华」「Lv4」「已回复」统一 18px 顶对齐到首行中线
+  //    （以前还查签名里 .nsmax-tg 胶囊的底色；1.8.51 起签名里不再插这个标签，2026-12-02 它的样式一并删掉，这一项不再查）
   const lock=` <span style="margin-left:5px;color: rgb(255 152 152);"><svg class="iconpark-icon" style="width: 14px;height: 14px;vertical-align: baseline;"><use href="#lock"></use></svg> <span style="font-size: 14px;font-family: sans-serif;">4</span></span>`;
   const mobileHtml=P.postPage({mobile:true,award:true})
    .replace(/(class="post-title-link[^"]*">[^<]*<\/a>)/,`$1${lock}`);
@@ -277,19 +278,13 @@ for(const engine of engines){
     const lockEl=h1.querySelector("span[data-nsmax-lock]");
     const repEl=h1.querySelector(".nsmax-replied-badge");
     const linkEl=h1.querySelector("a.post-title-link");
-    const tg=document.createElement("span");
-    tg.className="nsmax-tg";
-    document.body.append(tg);
-    const tgBg=getComputedStyle(tg).backgroundColor;
-    tg.remove();
     const lcs=getComputedStyle(lockEl),rcs=getComputedStyle(repEl),bcs=getComputedStyle(h1,"::before");
     const lr=lockEl.getBoundingClientRect(),rr=repEl.getBoundingClientRect(),tr=linkEl.getClientRects()[0];
     return {
      lock:{h:Math.round(lr.height),va:lcs.verticalAlign,mt:parseFloat(lcs.marginTop),mid:(lr.top+lr.bottom)/2},
      replied:{h:Math.round(rr.height),fs:rcs.fontSize,va:rcs.verticalAlign,mt:parseFloat(rcs.marginTop),mid:(rr.top+rr.bottom)/2},
      award:{content:bcs.content,h:parseFloat(bcs.height),va:bcs.verticalAlign,mt:parseFloat(bcs.marginTop)},
-     linkMid:(tr.top+tr.bottom)/2,
-     tgBg
+     linkMid:(tr.top+tr.bottom)/2
     };
    });
    assert.equal(m.lock.h,18,JSON.stringify(m));
@@ -303,7 +298,6 @@ for(const engine of engines){
    assert.ok(Math.abs(m.replied.mt-m.lock.mt)<=0.5,JSON.stringify(m));
    assert.ok(Math.abs(m.replied.mid-m.lock.mid)<=1.5,JSON.stringify(m));
    assert.ok(Math.abs(m.replied.mid-m.linkMid)<=4,JSON.stringify(m));
-   assert.ok(m.tgBg&&m.tgBg!=="rgba(0, 0, 0, 0)"&&m.tgBg!=="transparent",`签名 TG 胶囊底色生效：${m.tgBg}`);
    assert.deepEqual(mob.errors,[]);
   }finally{await mob.context.close();}
   // 2. 窄桌端 820px 通知页：未读数到达时保持两行稳定、不产生整页跳动（CLS < 0.01）
