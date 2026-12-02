@@ -147,10 +147,13 @@
 		}
 	}
 	// 整理页面的一步：出错时记下来（诊断信息里能看到是哪一步），不往外抛，后面的步骤照常做。
-	// 2026-12-02 以前一轮整理里三十几步排在一个 try 里，真站上哪一步碰到没见过的结构一出错，后面的全都跳过，页面只整理了一半
+	// 2026-12-02 以前一轮整理里三十几步排在一个 try 里，真站上哪一步碰到没见过的结构一出错，后面的全都跳过，页面只整理了一半。
+	// 异步的一步（如 nsmaxLotteryView）后面出的错也记下来（以前没人接，只在控制台留一句 Uncaught (in promise)）
 	function nsmaxTry(where, step) {
 		try {
-			return step();
+			const result = step();
+			if (typeof result?.catch === "function") result.catch((error) => nsmaxRecordError(where, error));
+			return result;
 		} catch (error) {
 			nsmaxRecordError(where, error);
 		}
