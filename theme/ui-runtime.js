@@ -7997,13 +7997,14 @@ function nsmaxTagStructure() {
 				nsmaxTry("nsmaxPrepareLottery", nsmaxPrepareLottery);
 				nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
 			}
-			for (const editor of document.querySelectorAll(".md-editor")) {
-				if (editors.has(editor)) continue;
-				if (nsmaxUserscriptsBridge && !nsmaxUserscriptsBridge.available) { editor.setAttribute("data-nsmax-native-editor", ""); continue; }
+			// 每个编辑器单独兜着：一个编辑器的结构没见过、整理出错，不影响别的编辑器和后面几步
+			for (const editor of document.querySelectorAll(".md-editor")) nsmaxTry("editor", () => {
+				if (editors.has(editor)) return;
+				if (nsmaxUserscriptsBridge && !nsmaxUserscriptsBridge.available) { editor.setAttribute("data-nsmax-native-editor", ""); return; }
 				const body = editor.querySelector("#editor-body") || editor;
 				const cm = editor.querySelector(".CodeMirror")?.CodeMirror;
 				const input = editor.querySelector("textarea:not(.CodeMirror textarea)");
-				if (!cm && !input) continue;
+				if (!cm && !input) return;
 				editor.classList.add("nsmax-compact-reply");
 				const heading = document.createElement("h2");
 				heading.className = "nsmax-editor-heading";
@@ -8579,16 +8580,16 @@ function nsmaxTagStructure() {
 					if (input.value) setTimeout(adjustInputHeight, 0);
 				}
 				editors.set(editor, () => { cm?.off("change", render); head.remove(); controls.remove(); mdeToolbar.remove(); preview.remove(); });
-			}
-			nsmaxSyncEditorMode();
+			});
+			nsmaxTry("nsmaxSyncEditorMode", nsmaxSyncEditorMode);
 			if (!isPost) return;
-			nsmaxGroupNestedReplies();
-			nsmaxDecorateFloorBoxes();
-			nsmaxDecorateQuotes();
-			nsmaxBuildAuthorColumns();
-			nsmaxLoadAuthorStats(ctx);
-			nsmaxSetupComposer(ctx);
-			nsmaxHandleReplyArrival();
+			nsmaxTry("nsmaxGroupNestedReplies", nsmaxGroupNestedReplies);
+			nsmaxTry("nsmaxDecorateFloorBoxes", nsmaxDecorateFloorBoxes);
+			nsmaxTry("nsmaxDecorateQuotes", nsmaxDecorateQuotes);
+			nsmaxTry("nsmaxBuildAuthorColumns", nsmaxBuildAuthorColumns);
+			nsmaxTry("nsmaxLoadAuthorStats", () => nsmaxLoadAuthorStats(ctx));
+			nsmaxTry("nsmaxSetupComposer", () => nsmaxSetupComposer(ctx));
+			nsmaxTry("nsmaxHandleReplyArrival", nsmaxHandleReplyArrival);
 		};
 		const stop = ctx.watch(scan);
 		let lastRoutePath = location.pathname;
