@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.101
+// @version      1.9.102
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -890,7 +890,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.101";
+	var NSMAX_VERSION = "1.9.102";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -22659,9 +22659,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			});
 			// 发帖页与无右栏子页面（/board、/ruling、/space/*）：主栏 / 外框一解析完就按记下的资料补一个右栏，首屏就是两栏，避免首帧后再横向跳 280px
 			if (nsmaxNewPostPage() && document.getElementById("nsk-body-left") && parsed(document.getElementById("nsk-body-left"))) {
-				try { nsmaxPrepareSidePage(true); } catch (error) { nsmaxRecordError("early:new-side", error); }
+				nsmaxTry("early:new-side", () => nsmaxPrepareSidePage(true));
 			} else if (nsmaxSidePage() && document.getElementById("nsk-frame") && parsed(document.getElementById("nsk-frame"))) {
-				try { nsmaxPrepareSidePage(true); } catch (error) { nsmaxRecordError("early:side-page", error); }
+				nsmaxTry("early:side-page", () => nsmaxPrepareSidePage(true));
 			}
 			// 右栏：服务器只给资料卡一个 #usercard-me 骨架，站点脚本解析到它后面时才画出真正的资料卡（真实站点上晚约 0.2 秒）。
 			// 等资料卡画好再整理、再显示：侧栏资料卡、今日热门、最近浏览在同一帧一起出现，不先露出骨架、再一张张补上。
@@ -28526,7 +28526,7 @@ function nsmaxTagStructure() {
 		if (nsmaxIsLotteryView()) {
 			for (const input of document.querySelectorAll("header input[name=q], #search-site2")) if (input.value.trim() === NSMAX_LOTTERY_QUERY) input.value = "";
 			nsmaxTry("early:nsmaxSyncLotteryActiveFilter", nsmaxSyncLotteryActiveFilter);
-			if (nsmaxMergeLotteryRows(parsed)) {
+			if (nsmaxTry("early:nsmaxMergeLotteryRows", () => nsmaxMergeLotteryRows(parsed))) {
 				nsmaxTry("early:nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
 				nsmaxTry("early:nsmaxProcessPostListRows", nsmaxProcessPostListRows);
 				nsmaxTry("early:nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes(parsed));
