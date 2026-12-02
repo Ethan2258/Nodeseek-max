@@ -652,29 +652,29 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			if (!document.body) return;
 			stepRevision = domRevision;
 			stepParsed = false;
-			if (document.getElementById("nsk-right-panel-container")) nsmaxThemeRequire("side");
-			nsmaxApplySbSuiteAliases();
+			if (document.getElementById("nsk-right-panel-container")) nsmaxTry("early:nsmaxThemeRequire", () => nsmaxThemeRequire("side"));
+			nsmaxTry("early:nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
 			const earlyPath = location.pathname;
 			// 先按地址判断再调用：nsmaxPrepareSpace 有近 400 行，别的页面上调用一次就要先整段编译（首帧前 4 倍降速下约 5ms），进去又马上返回
-			if (/^\/space\/\d+/.test(earlyPath)) nsmaxPrepareSpace();
-			if (earlyPath === "/search" && parsed(document.getElementById("nsk-body-left"))) nsmaxPrepareSearch();
-			if (/^\/board(?:\/|$)/.test(earlyPath) && parsed(document.querySelector(".board-container, #nsk-body-left"))) nsmaxPrepareBoard();
-			if (/^\/credit(?:\/|$)/.test(earlyPath)) nsmaxPrepareCredit();
+			if (/^\/space\/\d+/.test(earlyPath)) nsmaxTry("early:nsmaxPrepareSpace", nsmaxPrepareSpace);
+			if (earlyPath === "/search" && parsed(document.getElementById("nsk-body-left"))) nsmaxTry("early:nsmaxPrepareSearch", nsmaxPrepareSearch);
+			if (/^\/board(?:\/|$)/.test(earlyPath) && parsed(document.querySelector(".board-container, #nsk-body-left"))) nsmaxTry("early:nsmaxPrepareBoard", nsmaxPrepareBoard);
+			if (/^\/credit(?:\/|$)/.test(earlyPath)) nsmaxTry("early:nsmaxPrepareCredit", nsmaxPrepareCredit);
 			// 登录 / 注册页的卡片、设置页的页签：站点表单一解析出来就排好。以前等模块挂载才改，表单先满宽画出来再缩成卡片，
 			// 设置页先画表单再被插进来的页签往下推 50px（2026-10-30）
-			if (NSMAX_AUTH_PAGES[earlyPath]) nsmaxPrepareAuth();
+			if (NSMAX_AUTH_PAGES[earlyPath]) nsmaxTry("early:nsmaxPrepareAuth", nsmaxPrepareAuth);
 			if (/^\/setting(?:\/|$)/.test(earlyPath)) {
-				nsmaxPrepareSetting();
-				nsmaxWatchSetting({ signal: new AbortController().signal });
+				nsmaxTry("early:nsmaxPrepareSetting", nsmaxPrepareSetting);
+				nsmaxTry("early:nsmaxWatchSetting", () => nsmaxWatchSetting({ signal: new AbortController().signal }));
 			}
 			// 我的关注 / 粉丝、个人主页：站点画出卡片的那一刻就改好（见 nsmaxWatchFans / nsmaxWatchSpace），不等模块挂载
-			nsmaxWatchFans({ signal: new AbortController().signal });
-			nsmaxWatchSpace({ signal: new AbortController().signal });
-			nsmaxPrizeBadges(parsed);
-			nsmaxProcessPostListRows();
+			nsmaxTry("early:nsmaxWatchFans", () => nsmaxWatchFans({ signal: new AbortController().signal }));
+			nsmaxTry("early:nsmaxWatchSpace", () => nsmaxWatchSpace({ signal: new AbortController().signal }));
+			nsmaxTry("early:nsmaxPrizeBadges", () => nsmaxPrizeBadges(parsed));
+			nsmaxTry("early:nsmaxProcessPostListRows", nsmaxProcessPostListRows);
 			const stats = document.querySelector("#nsk-right-panel-container .user-stat");
-			if (stats && parsed(stats)) nsmaxBuildAccountCard();
-			if (document.querySelector("#nsk-head, #nsk-left-panel-container, #nsk-right-panel-container .user-stat")) (nsmaxIconSwapper || (nsmaxIconSwapper = createIconSwapper())).apply();
+			if (stats && parsed(stats)) nsmaxTry("early:nsmaxBuildAccountCard", nsmaxBuildAccountCard);
+			if (document.querySelector("#nsk-head, #nsk-left-panel-container, #nsk-right-panel-container .user-stat")) nsmaxTry("early:icons", () => (nsmaxIconSwapper || (nsmaxIconSwapper = createIconSwapper())).apply());
 			if (!root.hasAttribute("data-nsmax-site") && document.getElementById("nsk-body")) root.setAttribute("data-nsmax-site", "");
 			region("header", () => document.querySelector("#nsk-head, body > header, header.nsk-header, .nsk-header, body > div > header"), (candidate) => {
 				const header = pickSiteHeader() || candidate;
@@ -710,8 +710,8 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 						}
 					}
 				}
-				nsmaxSyncSidenav();
-				if (options.minimalHeader) nsmaxHeaderExtras();
+				nsmaxTry("early:nsmaxSyncSidenav", nsmaxSyncSidenav);
+				if (options.minimalHeader) nsmaxTry("early:nsmaxHeaderExtras", nsmaxHeaderExtras);
 			});
 			// 发帖页与无右栏子页面（/board、/ruling、/space/*）：主栏 / 外框一解析完就按记下的资料补一个右栏，首屏就是两栏，避免首帧后再横向跳 280px
 			if (nsmaxNewPostPage() && document.getElementById("nsk-body-left") && parsed(document.getElementById("nsk-body-left"))) {
@@ -726,7 +726,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 				const sidebar = document.getElementById("nsk-right-panel-container");
 				return sidebar && document.readyState === "loading" && sidebar.querySelector("#usercard-me.skeleton") ? null : sidebar;
 			}, (sidebar) => {
-				nsmaxBuildAccountCard();
+				nsmaxTry("early:nsmaxBuildAccountCard", nsmaxBuildAccountCard);
 				(nsmaxCardMarker || (nsmaxCardMarker = createCardMarker({ hideNewMembers: options.hideNewMembers }))).apply();
 				(nsmaxIconSwapper || (nsmaxIconSwapper = createIconSwapper())).apply("right");
 				// 热榜面板的位置与 mountHotSidebar 一致：首页在「快捷入口」面板前，其他页面在右侧栏最上方。
@@ -759,10 +759,10 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			// 列表顶部的排序切换与分页：帖子列表一出现就整理（排序在列表之前），之后每个分页解析完再整理一次。
 			if (!listSeen && document.querySelector("ul.post-list") || Array.from(document.querySelectorAll(".nsk-pager:not([data-nsmax-pager])")).some(parsed)) {
 				listSeen ||= !!document.querySelector("ul.post-list");
-				(nsmaxListMarker || (nsmaxListMarker = createListControlMarker())).apply(parsed);
+				nsmaxTry("early:list-controls", () => (nsmaxListMarker || (nsmaxListMarker = createListControlMarker())).apply(parsed));
 			}
 			// 帖子页楼层对齐：每解析出一段楼层就标记（见 nsmaxMarkPostLayout），首屏就是对齐好的样子，不会先错开再跳回来。
-			if (root.dataset.nsmaxPage === "post") nsmaxMarkPostLayout();
+			if (root.dataset.nsmaxPage === "post") nsmaxTry("early:nsmaxMarkPostLayout", nsmaxMarkPostLayout);
 			nsmaxEarlyVisuals(parsed);
 			// 页尾之后还有同步脚本（如 Cloudflare 邮件解码）。正文、侧栏和页尾都齐了且整理好就画，
 			// 不必等这些脚本下载完；资料卡还是骨架时继续等，最多仍由 1.2 秒兜底放行。
