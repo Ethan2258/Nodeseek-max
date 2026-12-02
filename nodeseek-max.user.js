@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.102
+// @version      1.9.103
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -890,7 +890,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.102";
+	var NSMAX_VERSION = "1.9.103";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -14419,6 +14419,8 @@ var nsmaxRedirecting = false;
 				return;
 			}
 			const el = document.createElement(sourceElement.tagName.toLowerCase());
+			// 有序列表从几号开始（「3. …」前面隔了标题、段落时 marked 给 start="3"），不带上就都从 1 数
+			if (sourceElement.tagName === "OL" && /^\d{1,6}$/.test(sourceElement.getAttribute("start") || "")) el.setAttribute("start", sourceElement.getAttribute("start"));
 			if (sourceElement.tagName === "A" || sourceElement.tagName === "IMG") {
 				const attribute = sourceElement.tagName === "A" ? "href" : "src";
 				const raw = sourceElement.getAttribute(attribute);
@@ -15618,6 +15620,9 @@ var nsmaxRedirecting = false;
 	}
 	// Markdown 解析（marked）：第一次用到时才初始化（2026-10-23）。它在顶层一口气编译几十条语法正则，以前每次打开页面都要跑一遍
 	// （真站重放 4 倍降速约 40ms，占脚本同步执行时间的三分之一），其实只有私信和回复预览用得上
+	// 注意：下面模板字符串里的换行就是字符本身，换行后的那一截不能跟着缩进（2026-12-02）。10-23 整体缩进时把 tab 带进了 64 处，
+	// split("\n") 成了按「换行 + tab」切、拼回去又多一个 tab：列表下面的行变成代码块、后面的标题和列表一层层套进上一项，
+	// 回复预览和私信都按这个出错。tests/markdown.test.cjs 按词法查这里每个模板字符串
 	function nsmaxMarked() {
 		if (nsmaxMarked.parser) return nsmaxMarked.parser;
 		function A() {
@@ -15772,7 +15777,7 @@ var nsmaxRedirecting = false;
 			fences: E,
 			lheading: /^(.+?)\n {0,3}(=+|-+) *(?:\n+|$)/,
 			paragraph: d(W).replace("hr", v).replace("heading", ` *#{1,6} *[^
-	]`).replace("lheading", ue).replace("|table", "").replace("blockquote", " {0,3}>").replace("|fences", "").replace("|list", "").replace("|html", "").replace("|tag", "").getRegex()
+]`).replace("lheading", ue).replace("|table", "").replace("blockquote", " {0,3}>").replace("|fences", "").replace("|list", "").replace("|html", "").replace("|tag", "").getRegex()
 		};
 		var qe = /^\\([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_`{|}~])/;
 		var ve = /^(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/;
@@ -15917,10 +15922,10 @@ var nsmaxRedirecting = false;
 		}
 		function ne(l) {
 			let e = l.split(`
-	`), t = e.length - 1;
+`), t = e.length - 1;
 			for (; t >= 0 && m.blankLine.test(e[t]);) t--;
 			return e.length - t <= 2 ? l : e.slice(0, t + 1).join(`
-	`);
+`);
 		}
 		function D(l) {
 			return l.toLowerCase().toUpperCase().toLowerCase();
@@ -15968,13 +15973,13 @@ var nsmaxRedirecting = false;
 			if (n === null) return e;
 			let i = n[1];
 			return e.split(`
-	`).map((r) => {
+`).map((r) => {
 				let o = r.match(t.other.beginningSpace);
 				if (o === null) return r;
 				let [s] = o;
 				return r.slice(Math.min(s.length, i.length));
 			}).join(`
-	`);
+`);
 		}
 		function Re(l, e, t, n) {
 			if (!e.includes("<")) return !1;
@@ -16048,7 +16053,7 @@ var nsmaxRedirecting = false;
 					return {
 						type: "heading",
 						raw: $(t[0], `
-	`),
+`),
 						depth: t[1].length,
 						text: n,
 						tokens: this.lexer.inline(n)
@@ -16060,15 +16065,15 @@ var nsmaxRedirecting = false;
 				if (t) return {
 					type: "hr",
 					raw: $(t[0], `
-	`)
+`)
 				};
 			}
 			blockquote(e) {
 				let t = this.rules.block.blockquote.exec(e);
 				if (t) {
 					let n = $(t[0], `
-	`).split(`
-	`), i = "", r = "", o = [];
+`).split(`
+`), i = "", r = "", o = [];
 					for (; n.length > 0;) {
 						let s = !1, u = [], a = 0;
 						for (; a < n.length; a++) if (this.rules.other.blockquoteStart.test(n[a])) u.push(n[a]), s = !0;
@@ -16076,28 +16081,28 @@ var nsmaxRedirecting = false;
 						else break;
 						n = n.slice(a);
 						let p = u.join(`
-	`), c = p.replace(this.rules.other.blockquoteSetextReplace, `
-	    $1`).replace(this.rules.other.blockquoteSetextReplace2, "");
+`), c = p.replace(this.rules.other.blockquoteSetextReplace, `
+    $1`).replace(this.rules.other.blockquoteSetextReplace2, "");
 						i = i ? `${i}
-	${p}` : p, r = r ? `${r}
-	${c}` : c;
+${p}` : p, r = r ? `${r}
+${c}` : c;
 						let h = this.lexer.state.top;
 						if (this.lexer.state.top = !0, this.lexer.blockTokens(c, o, !0), this.lexer.state.top = h, n.length === 0) break;
 						let k = o.at(-1);
 						if (k?.type === "code") break;
 						if (k?.type === "blockquote") {
 							let O = k, g = n.join(`
-	`), w = O.raw + `
-	` + g.replace(this.rules.other.blockquoteSetextReplace2, ""), z = this.blockquote(w);
+`), w = O.raw + `
+` + g.replace(this.rules.other.blockquoteSetextReplace2, ""), z = this.blockquote(w);
 							o[o.length - 1] = z, i = `${i}
-	${g}`, r = r.substring(0, r.length - O.text.length) + z.text;
+${g}`, r = r.substring(0, r.length - O.text.length) + z.text;
 							break;
 						} else if (k?.type === "list") {
 							let O = k, g = O.raw + `
-	` + n.join(`
-	`), w = this.list(g);
+` + n.join(`
+`), w = this.list(g);
 							o[o.length - 1] = w, i = i.substring(0, i.length - k.raw.length) + w.raw, r = r.substring(0, r.length - O.raw.length) + w.raw, n = g.substring(o.at(-1).raw.length).split(`
-	`);
+`);
 							continue;
 						}
 					}
@@ -16127,24 +16132,24 @@ var nsmaxRedirecting = false;
 						if (!(t = o.exec(e)) || this.rules.block.hr.test(e)) break;
 						p = t[0], e = e.substring(p.length);
 						let h = xe(t[2].split(`
-	`, 1)[0], t[1].length), k = e.split(`
-	`, 1)[0], O = !h.trim(), g = 0;
+`, 1)[0], t[1].length), k = e.split(`
+`, 1)[0], O = !h.trim(), g = 0;
 						if (this.options.pedantic ? (g = 2, c = h.trimStart()) : O ? g = t[1].length + 1 : (g = h.search(this.rules.other.nonSpaceChar), g = g > 4 ? 1 : g, c = h.slice(g), g += t[1].length), O && this.rules.other.blankLine.test(k) && (p += k + `
-	`, e = e.substring(k.length + 1), a = !0), !a) {
+`, e = e.substring(k.length + 1), a = !0), !a) {
 							let w = this.rules.other.nextBulletRegex(g), z = this.rules.other.hrRegex(g), re = this.rules.other.fencesBeginRegex(g), se = this.rules.other.headingBeginRegex(g), Te = this.rules.other.htmlBeginRegex(g), Oe = this.rules.other.blockquoteBeginRegex(g);
 							for (; e;) {
 								let j = e.split(`
-	`, 1)[0], q;
+`, 1)[0], q;
 								if (k = j, this.options.pedantic ? (k = k.replace(this.rules.other.listReplaceNesting, "  "), q = k) : q = k.replace(this.rules.other.tabCharGlobal, "    "), re.test(k) || se.test(k) || Te.test(k) || Oe.test(k) || w.test(k) || z.test(k)) break;
 								if (q.search(this.rules.other.nonSpaceChar) >= g || !k.trim()) c += `
-	` + q.slice(g);
+` + q.slice(g);
 								else {
 									if (O || h.replace(this.rules.other.tabCharGlobal, "    ").search(this.rules.other.nonSpaceChar) >= 4 || re.test(h) || se.test(h) || z.test(h)) break;
 									c += `
-	` + k;
+` + k;
 								}
 								O = !k.trim(), p += j + `
-	`, e = e.substring(j.length + 1), h = q.slice(g);
+`, e = e.substring(j.length + 1), h = q.slice(g);
 							}
 						}
 						r.loose || (s ? r.loose = !0 : this.rules.other.doubleBlankLine.test(p) && (s = !0)), r.items.push({
@@ -16216,7 +16221,7 @@ var nsmaxRedirecting = false;
 						type: "def",
 						tag: n,
 						raw: $(t[0], `
-	`),
+`),
 						href: i,
 						title: r
 					};
@@ -16226,10 +16231,10 @@ var nsmaxRedirecting = false;
 				let t = this.rules.block.table.exec(e);
 				if (!t || !this.rules.other.tableDelimiter.test(t[2])) return;
 				let n = te(t[1]), i = t[2].replace(this.rules.other.tableAlignChars, "").split("|"), r = t[3]?.trim() ? t[3].replace(this.rules.other.tableRowBlankLine, "").split(`
-	`) : [], o = {
+`) : [], o = {
 					type: "table",
 					raw: $(t[0], `
-	`),
+`),
 					header: [],
 					align: [],
 					rows: []
@@ -16258,7 +16263,7 @@ var nsmaxRedirecting = false;
 					return {
 						type: "heading",
 						raw: $(t[0], `
-	`),
+`),
 						depth: t[2].charAt(0) === "=" ? 1 : 2,
 						text: n,
 						tokens: this.lexer.inline(n)
@@ -16269,7 +16274,7 @@ var nsmaxRedirecting = false;
 				let t = this.rules.block.paragraph.exec(e);
 				if (t) {
 					let n = t[1].charAt(t[1].length - 1) === `
-	` ? t[1].slice(0, -1) : t[1];
+` ? t[1].slice(0, -1) : t[1];
 					return {
 						type: "paragraph",
 						raw: t[0],
@@ -16523,7 +16528,7 @@ var nsmaxRedirecting = false;
 			}
 			lex(e) {
 				e = e.replace(m.carriageReturn, `
-	`), this.blockTokens(e, this.tokens);
+`), this.blockTokens(e, this.tokens);
 				for (let t = 0; t < this.inlineQueue.length; t++) {
 					let n = this.inlineQueue[t];
 					this.inlineTokens(n.src, n.tokens);
@@ -16545,16 +16550,16 @@ var nsmaxRedirecting = false;
 						e = e.substring(r.raw.length);
 						let s = t.at(-1);
 						r.raw.length === 1 && s !== void 0 ? s.raw += `
-	` : t.push(r);
+` : t.push(r);
 						continue;
 					}
 					if (r = this.tokenizer.code(e)) {
 						e = e.substring(r.raw.length);
 						let s = t.at(-1);
 						s?.type === "paragraph" || s?.type === "text" ? (s.raw += (s.raw.endsWith(`
-	`) ? "" : `
-	`) + r.raw, s.text += `
-	` + r.text, this.inlineQueue.at(-1).src = s.text) : t.push(r);
+`) ? "" : `
+`) + r.raw, s.text += `
+` + r.text, this.inlineQueue.at(-1).src = s.text) : t.push(r);
 						continue;
 					}
 					if (r = this.tokenizer.fences(e)) {
@@ -16585,9 +16590,9 @@ var nsmaxRedirecting = false;
 						e = e.substring(r.raw.length);
 						let s = t.at(-1);
 						s?.type === "paragraph" || s?.type === "text" ? (s.raw += (s.raw.endsWith(`
-	`) ? "" : `
-	`) + r.raw, s.text += `
-	` + r.raw, this.inlineQueue.at(-1).src = s.text) : this.tokens.links[r.tag] || (this.tokens.links[r.tag] = {
+`) ? "" : `
+`) + r.raw, s.text += `
+` + r.raw, this.inlineQueue.at(-1).src = s.text) : this.tokens.links[r.tag] || (this.tokens.links[r.tag] = {
 							href: r.href,
 							title: r.title
 						}, t.push(r));
@@ -16611,18 +16616,18 @@ var nsmaxRedirecting = false;
 					if (this.state.top && (r = this.tokenizer.paragraph(o))) {
 						let s = t.at(-1);
 						n && s?.type === "paragraph" ? (s.raw += (s.raw.endsWith(`
-	`) ? "" : `
-	`) + r.raw, s.text += `
-	` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r), n = o.length !== e.length, e = e.substring(r.raw.length);
+`) ? "" : `
+`) + r.raw, s.text += `
+` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r), n = o.length !== e.length, e = e.substring(r.raw.length);
 						continue;
 					}
 					if (r = this.tokenizer.text(e)) {
 						e = e.substring(r.raw.length);
 						let s = t.at(-1);
 						s?.type === "text" ? (s.raw += (s.raw.endsWith(`
-	`) ? "" : `
-	`) + r.raw, s.text += `
-	` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r);
+`) ? "" : `
+`) + r.raw, s.text += `
+` + r.text, this.inlineQueue.pop(), this.inlineQueue.at(-1).src = s.text) : t.push(r);
 						continue;
 					}
 					if (e) {
@@ -16756,15 +16761,15 @@ var nsmaxRedirecting = false;
 			}
 			code({ text: e, lang: t, escaped: n }) {
 				let i = (t || "").match(m.notSpaceStart)?.[0], r = e ? e.replace(m.endingNewline, "") + `
-	` : "";
+` : "";
 				return i ? "<pre><code class=\"language-" + R(i) + "\">" + (n ? r : R(r, !0)) + `</code></pre>
-	` : "<pre><code>" + (n ? r : R(r, !0)) + `</code></pre>
-	`;
+` : "<pre><code>" + (n ? r : R(r, !0)) + `</code></pre>
+`;
 			}
 			blockquote({ tokens: e }) {
 				return `<blockquote>
-	${this.parser.parse(e)}</blockquote>
-	`;
+${this.parser.parse(e)}</blockquote>
+`;
 			}
 			html({ text: e }) {
 				return e;
@@ -16774,11 +16779,11 @@ var nsmaxRedirecting = false;
 			}
 			heading({ tokens: e, depth: t }) {
 				return `<h${t}>${this.parser.parseInline(e)}</h${t}>
-	`;
+`;
 			}
 			hr(e) {
 				return `<hr>
-	`;
+`;
 			}
 			list(e) {
 				let t = e.ordered, n = e.start, i = "";
@@ -16788,19 +16793,19 @@ var nsmaxRedirecting = false;
 				}
 				let r = t ? "ol" : "ul", o = t && n !== 1 ? " start=\"" + n + "\"" : "";
 				return "<" + r + o + `>
-	` + i + "</" + r + `>
-	`;
+` + i + "</" + r + `>
+`;
 			}
 			listitem(e) {
 				return `<li>${this.parser.parse(e.tokens)}</li>
-	`;
+`;
 			}
 			checkbox({ checked: e }) {
 				return "<input " + (e ? "checked=\"\" " : "") + "disabled=\"\" type=\"checkbox\"> ";
 			}
 			paragraph({ tokens: e }) {
 				return `<p>${this.parser.parseInline(e)}</p>
-	`;
+`;
 			}
 			table(e) {
 				let t = "", n = "";
@@ -16814,20 +16819,20 @@ var nsmaxRedirecting = false;
 					i += this.tablerow({ text: n });
 				}
 				return i && (i = `<tbody>${i}</tbody>`), `<table>
-	<thead>
-	` + t + `</thead>
-	` + i + `</table>
-	`;
+<thead>
+` + t + `</thead>
+` + i + `</table>
+`;
 			}
 			tablerow({ text: e }) {
 				return `<tr>
-	${e}</tr>
-	`;
+${e}</tr>
+`;
 			}
 			tablecell(e) {
 				let t = this.parser.parseInline(e.tokens), n = e.header ? "th" : "td";
 				return (e.align ? `<${n} align="${e.align}">` : `<${n}>`) + t + `</${n}>
-	`;
+`;
 			}
 			strong({ tokens: e }) {
 				return `<strong>${this.parser.parseInline(e)}</strong>`;
@@ -17253,7 +17258,7 @@ var nsmaxRedirecting = false;
 			onError(e, t) {
 				return (n) => {
 					if (n.message += `
-	Please report this to https://github.com/markedjs/marked.`, e) {
+Please report this to https://github.com/markedjs/marked.`, e) {
 						let i = "<p>An error occurred:</p><pre>" + R(n.message + "", !0) + "</pre>";
 						return t ? Promise.resolve(i) : i;
 					}

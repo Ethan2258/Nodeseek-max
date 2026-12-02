@@ -44,6 +44,8 @@
 				return;
 			}
 			const el = document.createElement(sourceElement.tagName.toLowerCase());
+			// 有序列表从几号开始（「3. …」前面隔了标题、段落时 marked 给 start="3"），不带上就都从 1 数
+			if (sourceElement.tagName === "OL" && /^\d{1,6}$/.test(sourceElement.getAttribute("start") || "")) el.setAttribute("start", sourceElement.getAttribute("start"));
 			if (sourceElement.tagName === "A" || sourceElement.tagName === "IMG") {
 				const attribute = sourceElement.tagName === "A" ? "href" : "src";
 				const raw = sourceElement.getAttribute(attribute);
