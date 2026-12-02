@@ -182,7 +182,7 @@
 					nsmaxTelegramCache.set(uid, contacts);
 					addTelegram(contacts);
 				} else nsmaxLookupTelegram(uid).then(addTelegram);
-			} catch {}
+			} catch (error) { nsmaxRecordError("space-telegram", error); }
 		});
 		return reqPromise;
 	}
@@ -5023,7 +5023,7 @@ function nsmaxTagStructure() {
 			try {
 				const hidden = sidebarNavSettings()?.hidden || new Set(filterLines(NSMAX_HIDDEN_DEFAULT).map((name) => name.toLocaleLowerCase()));
 				for (const link of drawer.querySelectorAll(".category-mobile a[href*='/categories/']")) nsmaxFlag(link, "data-nsmax-own-hide", hidden.has(navLabel(link)) || (link.getAttribute("href") || "").includes("/categories/promotion"));
-			} catch {}
+			} catch (error) { nsmaxRecordError("drawer-hidden", error); }
 		}
 		if (head) {
 			nsmaxFlag(head, "data-nsmax-has-settings", !!head.querySelector(".nsmax-settings-button"));
@@ -5485,53 +5485,53 @@ function nsmaxTagStructure() {
 	}
 	function nsmaxEarlyVisuals(parsed) {
 		const nav = document.querySelector("ul.nav-menu");
-		if (nav && (!parsed || parsed(nav))) nsmaxUpdateNavEssence();
-		nsmaxEnsureNqEntry(parsed);
-		nsmaxTidyPagers();
-		nsmaxTagStructure();
-		nsmaxBuildFooter();
-		nsmaxCleanPostActions();
-		nsmaxMarkLevels();
-		nsmaxApplyChineseTimes(parsed);
-		nsmaxTidySidebar();
-		if (/^\/board(?:\/|$)/.test(location.pathname)) nsmaxCheckinPage();
-		if (location.pathname === "/progress") nsmaxProgressPage();
+		if (nav && (!parsed || parsed(nav))) nsmaxTry("early:nsmaxUpdateNavEssence", nsmaxUpdateNavEssence);
+		nsmaxTry("early:nsmaxEnsureNqEntry", () => nsmaxEnsureNqEntry(parsed));
+		nsmaxTry("early:nsmaxTidyPagers", nsmaxTidyPagers);
+		nsmaxTry("early:nsmaxTagStructure", nsmaxTagStructure);
+		nsmaxTry("early:nsmaxBuildFooter", nsmaxBuildFooter);
+		nsmaxTry("early:nsmaxCleanPostActions", nsmaxCleanPostActions);
+		nsmaxTry("early:nsmaxMarkLevels", nsmaxMarkLevels);
+		nsmaxTry("early:nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes(parsed));
+		nsmaxTry("early:nsmaxTidySidebar", nsmaxTidySidebar);
+		if (/^\/board(?:\/|$)/.test(location.pathname)) nsmaxTry("early:nsmaxCheckinPage", nsmaxCheckinPage);
+		if (location.pathname === "/progress") nsmaxTry("early:nsmaxProgressPage", nsmaxProgressPage);
 		// 「抽奖」页：首帧前一次同步并入已记住的抽奖帖、隐藏筛选、页码与状态行，避免先塌缩再整页撑开
 		if (nsmaxIsLotteryView()) {
 			for (const input of document.querySelectorAll("header input[name=q], #search-site2")) if (input.value.trim() === NSMAX_LOTTERY_QUERY) input.value = "";
-			nsmaxSyncLotteryActiveFilter();
+			nsmaxTry("early:nsmaxSyncLotteryActiveFilter", nsmaxSyncLotteryActiveFilter);
 			if (nsmaxMergeLotteryRows(parsed)) {
-				nsmaxApplySbSuiteAliases();
-				nsmaxProcessPostListRows();
-				nsmaxApplyChineseTimes(parsed);
-				nsmaxPrizeBadges(parsed);
+				nsmaxTry("early:nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
+				nsmaxTry("early:nsmaxProcessPostListRows", nsmaxProcessPostListRows);
+				nsmaxTry("early:nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes(parsed));
+				nsmaxTry("early:nsmaxPrizeBadges", () => nsmaxPrizeBadges(parsed));
 			}
-			nsmaxMarkLotteryPager();
-			nsmaxFilterLotteryRows();
+			nsmaxTry("early:nsmaxMarkLotteryPager", nsmaxMarkLotteryPager);
+			nsmaxTry("early:nsmaxFilterLotteryRows", nsmaxFilterLotteryRows);
 		}
 		if (!/^\/post-\d+/.test(location.pathname)) {
-			nsmaxEarlyMyReplies(parsed);
+			nsmaxTry("early:nsmaxEarlyMyReplies", () => nsmaxEarlyMyReplies(parsed));
 			return;
 		}
-		nsmaxGroupFloorActions(parsed);
-		nsmaxGroupNestedReplies(parsed);
-		nsmaxDecorateFloorBoxes();
-		nsmaxMarkPinnedReplies();
-		nsmaxBuildAuthorColumns(parsed);
-		nsmaxClassifyPostImages(parsed);
-		nsmaxWrapCodeBlocks(parsed);
-		nsmaxDecorateQuotes(parsed);
-		nsmaxReserveMoreRow(parsed);
-		nsmaxWatchPollMount();
-		nsmaxPreparePolls(document);
-		nsmaxPrepareLottery(parsed);
+		nsmaxTry("early:nsmaxGroupFloorActions", () => nsmaxGroupFloorActions(parsed));
+		nsmaxTry("early:nsmaxGroupNestedReplies", () => nsmaxGroupNestedReplies(parsed));
+		nsmaxTry("early:nsmaxDecorateFloorBoxes", nsmaxDecorateFloorBoxes);
+		nsmaxTry("early:nsmaxMarkPinnedReplies", nsmaxMarkPinnedReplies);
+		nsmaxTry("early:nsmaxBuildAuthorColumns", () => nsmaxBuildAuthorColumns(parsed));
+		nsmaxTry("early:nsmaxClassifyPostImages", () => nsmaxClassifyPostImages(parsed));
+		nsmaxTry("early:nsmaxWrapCodeBlocks", () => nsmaxWrapCodeBlocks(parsed));
+		nsmaxTry("early:nsmaxDecorateQuotes", () => nsmaxDecorateQuotes(parsed));
+		nsmaxTry("early:nsmaxReserveMoreRow", () => nsmaxReserveMoreRow(parsed));
+		nsmaxTry("early:nsmaxWatchPollMount", nsmaxWatchPollMount);
+		nsmaxTry("early:nsmaxPreparePolls", () => nsmaxPreparePolls(document));
+		nsmaxTry("early:nsmaxPrepareLottery", () => nsmaxPrepareLottery(parsed));
 		// 统计（浏览数、回复数）要等评论区解析完才准，不然先显示一个偏小的回复数再变
 		const comments = document.querySelector(".comment-container");
 		if (!parsed || document.readyState !== "loading" || comments && parsed(comments)) {
-			nsmaxDecoratePostDetail();
-			nsmaxPrizeBadges(parsed);
+			nsmaxTry("early:nsmaxDecoratePostDetail", nsmaxDecoratePostDetail);
+			nsmaxTry("early:nsmaxPrizeBadges", () => nsmaxPrizeBadges(parsed));
 		}
-		nsmaxEarlyMyReplies(parsed);
+		nsmaxTry("early:nsmaxEarlyMyReplies", () => nsmaxEarlyMyReplies(parsed));
 	}
 	// 列表行在空闲时排好（2026-10-25，样式见主题第 72 节）：首屏照旧用 content-visibility:auto 先不排屏幕外的行
 	// （CPU 4 倍降速下首帧早 0.6 秒多）；页面整理完 1.5 秒后，每次浏览器空闲排 8 行（打上 data-nsmax-cv-done，改成 visible），
@@ -6703,7 +6703,7 @@ function nsmaxTagStructure() {
 		nsmaxSettingWatching = true;
 		let observer;
 		const run = () => {
-			try { nsmaxPrepareSetting(); } catch {}
+			nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 			observer?.takeRecords();
 		};
 		observer = new MutationObserver((records) => {
@@ -7038,7 +7038,7 @@ function nsmaxTagStructure() {
 	function nsmaxToast(text, options = {}) {
 		if (!document.body) return;
 		// toast 的样式在按需注入的 overlay 段里：弹提示前先确保注入（自动签到之类的提示可能早于第一次交互）
-		try { nsmaxEnsureOverlayCss(); } catch {}
+		nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
 		let toast = document.querySelector("body > .nsmax-toast");
 		if (!toast) {
 			toast = document.createElement("div");
@@ -7345,15 +7345,15 @@ function nsmaxTagStructure() {
 		const inButton = (record) => { const el = record.target instanceof Element ? record.target : record.target.parentElement; return !!el?.closest(":is(.nsmax-member-actions, .usercard-button-group) > .btn"); };
 		const observer = new MutationObserver((records) => {
 			if (records.some((record) => record.type === "childList")) {
-				try { nsmaxFansHold(); } catch {}
+				nsmaxTry("nsmaxFansHold", nsmaxFansHold);
 				observer.takeRecords();
 			}
 			if (!records.some((record) => Array.from(record.addedNodes).some(relevant) || inButton(record))) return;
-			try { nsmaxPrepareFans(); } catch {}
+			nsmaxTry("nsmaxPrepareFans", nsmaxPrepareFans);
 		});
 		observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
 		ctx.signal.addEventListener("abort", () => { observer.disconnect(); nsmaxFansWatching = false; }, { once: true });
-		try { nsmaxPrepareFans(); } catch {}
+		nsmaxTry("nsmaxPrepareFans", nsmaxPrepareFans);
 	}
 	// 个人主页：资料卡是站点前端画的（页面解析完以后才画，切「主题帖 / 评论」或水合时整块重画）。页面整理要在页面变化后 100ms 以上才跑，
 	// 原版资料卡会先在屏幕上露一下，再变成 sb.sb 的资料卡，页脚跟着跳一截（2026-10-23，真站重放 4 倍降速下露 0.3 秒）。
@@ -7365,7 +7365,7 @@ function nsmaxTagStructure() {
 		const uid = location.pathname.match(/^\/space\/(\d+)/)?.[1];
 		if (nsmaxSpaceWatching || !uid || !document.body) return;
 		nsmaxSpaceWatching = true;
-		try { nsmaxSpaceInfo(uid); } catch {}
+		nsmaxTry("nsmaxSpaceInfo", () => nsmaxSpaceInfo(uid));
 		const root = document.documentElement;
 		const drawn = () => !!document.querySelector(".head-container");
 		if (!drawn()) {
@@ -7380,7 +7380,7 @@ function nsmaxTagStructure() {
 		};
 		const observer = new MutationObserver((records) => {
 			if (records.some((record) => record.target.id === "nsk-frame")) {
-				try { nsmaxSpaceHold(); } catch {}
+				nsmaxTry("nsmaxSpaceHold", nsmaxSpaceHold);
 				observer.takeRecords();
 			}
 			let hit = false, full = !document.querySelector(".head-container > .nsmax-space-top");
@@ -7394,23 +7394,21 @@ function nsmaxTagStructure() {
 				}
 			}
 			if (!hit) return;
-			try {
-				if (full) {
-					nsmaxPrepareSpace();
-					nsmaxTagStructure();
-					nsmaxMarkLevels();
-					nsmaxTidyPagers();
-				} else {
-					const sel = document.querySelector(".selector");
-					if (sel) nsmaxSyncSpaceSelector(sel);
-				}
-			} catch {}
+			if (full) {
+				nsmaxTry("nsmaxPrepareSpace", nsmaxPrepareSpace);
+				nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
+				nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
+				nsmaxTry("nsmaxTidyPagers", nsmaxTidyPagers);
+			} else {
+				const sel = document.querySelector(".selector");
+				if (sel) nsmaxTry("nsmaxSyncSpaceSelector", () => nsmaxSyncSpaceSelector(sel));
+			}
 			if (drawn()) root.removeAttribute("data-nsmax-space-pending");
 			observer.takeRecords();
 		});
 		observer.observe(document.body, { childList: true, subtree: true });
 		ctx.signal.addEventListener("abort", () => { observer.disconnect(); nsmaxSpaceWatching = false; }, { once: true });
-		try { nsmaxPrepareSpace(); } catch {}
+		nsmaxTry("nsmaxPrepareSpace", nsmaxPrepareSpace);
 		// 切换「介绍 / 主题 / 回帖 / 收藏」标签或点底部页码（2026-11-09 & 2026-11-26）：站点先把旧列表清空再去拿新内容，
 		// 中间 0.3–0.4 秒卡片塌缩、先闪「还没有……」且页码往上跳。点标签 / 页码 / 顶部统计快捷入口的那一刻同时撑住
 		// .selector 整块和内容卡片高度（--nsmax-space-card-min-h），新列表、页码原地刷新、空状态插图或 .readme 正文到达立即放开
@@ -7454,7 +7452,7 @@ function nsmaxTagStructure() {
 				// 如果介绍仍为空（例如切过去才发现确实没写），撤掉 switching 后再收起占位
 				const emptyLoadingReadme = box.querySelector(".readme:not([data-nsmax-empty-readme])");
 				if (emptyLoadingReadme && !nsmaxSpaceReadmeState(emptyLoadingReadme, nsmaxSpaceIntro.get(uid)).hasContent) {
-					try { nsmaxSyncSpaceSelector(box); } catch {}
+					nsmaxTry("nsmaxSyncSpaceSelector", () => nsmaxSyncSpaceSelector(box));
 				}
 			};
 			release = done;
@@ -7484,7 +7482,7 @@ function nsmaxTagStructure() {
 			watch = new MutationObserver(() => {
 				if (arrived()) {
 					// 同步确保新到的 .readme 在释放前已经显示出来，避免下一帧才取消 display:none
-					try { nsmaxSyncSpaceSelector(box); } catch {}
+					nsmaxTry("nsmaxSyncSpaceSelector", () => nsmaxSyncSpaceSelector(box));
 					requestAnimationFrame(() => done(false));
 				}
 			});
@@ -7945,59 +7943,59 @@ function nsmaxTagStructure() {
 				document.documentElement.dataset.nsmaxPage = currentPage;
 			}
 			if (typeof nsmaxBuildAccountCard === "function") {
-				nsmaxBuildAccountCard();
+				nsmaxTry("nsmaxBuildAccountCard", nsmaxBuildAccountCard);
 			}
-			nsmaxPrizeBadges();
+			nsmaxTry("nsmaxPrizeBadges", nsmaxPrizeBadges);
 			// 看不见的记账（记下列表上的回复数、排上要在后台查的抽奖帖）放到空闲时做：页面刚出来那一下少干点活（2026-10-23）
 			nsmaxWhenIdle("reply-counts", nsmaxRememberListReplyCounts);
 			nsmaxWhenIdle("special-posts", () => nsmaxVerifySpecialPosts(ctx));
-			nsmaxLotteryView(ctx);
-			nsmaxTidySidebar();
-			nsmaxCleanSearchOverlay();
-			nsmaxCleanPostActions();
-			nsmaxUpdateNavEssence();
-			nsmaxMarkLevels();
-			nsmaxSetupMarkdownTabs();
-			nsmaxEnsureNqEntry();
-			nsmaxTidyPagers();
-			nsmaxProcessPostListRows();
+			nsmaxTry("nsmaxLotteryView", () => nsmaxLotteryView(ctx));
+			nsmaxTry("nsmaxTidySidebar", nsmaxTidySidebar);
+			nsmaxTry("nsmaxCleanSearchOverlay", nsmaxCleanSearchOverlay);
+			nsmaxTry("nsmaxCleanPostActions", nsmaxCleanPostActions);
+			nsmaxTry("nsmaxUpdateNavEssence", nsmaxUpdateNavEssence);
+			nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
+			nsmaxTry("nsmaxSetupMarkdownTabs", nsmaxSetupMarkdownTabs);
+			nsmaxTry("nsmaxEnsureNqEntry", nsmaxEnsureNqEntry);
+			nsmaxTry("nsmaxTidyPagers", nsmaxTidyPagers);
+			nsmaxTry("nsmaxProcessPostListRows", nsmaxProcessPostListRows);
 			// 新接上来的列表行、楼层（自动翻页）也在空闲时排好
-			if (nsmaxPrerenderKick && document.querySelector(nsmaxPrerenderTargets())) nsmaxPrerenderKick();
+			if (nsmaxPrerenderKick && document.querySelector(nsmaxPrerenderTargets())) nsmaxTry("nsmaxPrerenderKick", nsmaxPrerenderKick);
 			// 只属于某一页的整理，调用前先按地址判断（和各函数开头的判断一样）：别的页面上不调用，浏览器也就不用编译这些大函数
 			// （2026-10-23：列表页第一次扫描时光编译这些用不上的函数就要 6ms，CPU 4 倍降速下）
 			const path = location.pathname;
-			if (path === "/search") nsmaxPrepareSearch();
-			if (/^\/space\/\d+/.test(path)) nsmaxPrepareSpace();
-			nsmaxPrepareBoard();
-			if (/^\/board(?:\/|$)/.test(path)) nsmaxCheckinPage();
-			if (path === "/progress") nsmaxProgressPage();
-			if (nsmaxIsMemberList(path)) nsmaxPrepareFans();
-			if (/^\/credit(?:\/|$)/.test(path)) nsmaxPrepareCredit();
-			if (/^\/setting(?:\/|$)/.test(path)) nsmaxPrepareSetting();
-			nsmaxPrepareSidePage();
-			nsmaxTidySiteErrors();
-			nsmaxErrorPage();
-			if (!unsafeWindow$1.__config__?.user) nsmaxGuestPlaceholder();
-			nsmaxPrepareFriends();
-			nsmaxGuardSidebarScroll();
-			if (NSMAX_AUTH_PAGES[path]) nsmaxPrepareAuth();
-			if (/^\/notifications?(?:\/|$)/.test(path)) nsmaxCleanNotifications();
-			nsmaxCleanBadgesAndNotifications();
+			if (path === "/search") nsmaxTry("nsmaxPrepareSearch", nsmaxPrepareSearch);
+			if (/^\/space\/\d+/.test(path)) nsmaxTry("nsmaxPrepareSpace", nsmaxPrepareSpace);
+			nsmaxTry("nsmaxPrepareBoard", nsmaxPrepareBoard);
+			if (/^\/board(?:\/|$)/.test(path)) nsmaxTry("nsmaxCheckinPage", nsmaxCheckinPage);
+			if (path === "/progress") nsmaxTry("nsmaxProgressPage", nsmaxProgressPage);
+			if (nsmaxIsMemberList(path)) nsmaxTry("nsmaxPrepareFans", nsmaxPrepareFans);
+			if (/^\/credit(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
+			if (/^\/setting(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
+			nsmaxTry("nsmaxPrepareSidePage", nsmaxPrepareSidePage);
+			nsmaxTry("nsmaxTidySiteErrors", nsmaxTidySiteErrors);
+			nsmaxTry("nsmaxErrorPage", nsmaxErrorPage);
+			if (!unsafeWindow$1.__config__?.user) nsmaxTry("nsmaxGuestPlaceholder", nsmaxGuestPlaceholder);
+			nsmaxTry("nsmaxPrepareFriends", nsmaxPrepareFriends);
+			nsmaxTry("nsmaxGuardSidebarScroll", nsmaxGuardSidebarScroll);
+			if (NSMAX_AUTH_PAGES[path]) nsmaxTry("nsmaxPrepareAuth", nsmaxPrepareAuth);
+			if (/^\/notifications?(?:\/|$)/.test(path)) nsmaxTry("nsmaxCleanNotifications", nsmaxCleanNotifications);
+			nsmaxTry("nsmaxCleanBadgesAndNotifications", nsmaxCleanBadgesAndNotifications);
 			const isPost = /^\/post-\d+/.test(location.pathname);
 			if (isPost) {
-				nsmaxDecoratePostDetail();
-				nsmaxFinishLuckyPost();
+				nsmaxTry("nsmaxDecoratePostDetail", nsmaxDecoratePostDetail);
+				nsmaxTry("nsmaxFinishLuckyPost", nsmaxFinishLuckyPost);
 			}
-			nsmaxTagStructure();
-			nsmaxBuildFooter();
+			nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
+			nsmaxTry("nsmaxBuildFooter", nsmaxBuildFooter);
 			if (!isPost && !/^\/(?:new|edit)-discussion/.test(location.pathname)) return;
-			nsmaxClassifyPostImages();
+			nsmaxTry("nsmaxClassifyPostImages", nsmaxClassifyPostImages);
 			if (isPost) {
-				nsmaxGroupFloorActions();
-				nsmaxMarkPinnedReplies();
-				nsmaxPreparePolls(document, ctx.signal);
-				nsmaxPrepareLottery();
-				nsmaxWrapCodeBlocks();
+				nsmaxTry("nsmaxGroupFloorActions", nsmaxGroupFloorActions);
+				nsmaxTry("nsmaxMarkPinnedReplies", nsmaxMarkPinnedReplies);
+				nsmaxTry("nsmaxPreparePolls", () => nsmaxPreparePolls(document, ctx.signal));
+				nsmaxTry("nsmaxPrepareLottery", nsmaxPrepareLottery);
+				nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
 			}
 			for (const editor of document.querySelectorAll(".md-editor")) {
 				if (editors.has(editor)) continue;
@@ -8608,15 +8606,15 @@ function nsmaxTagStructure() {
 			if (samePath && /^\/space\/\d+/.test(path)) {
 				const sel = document.querySelector(".selector");
 				if (sel && document.querySelector(".head-container > .nsmax-space-top")) {
-					try { nsmaxSyncSpaceSelector(sel); } catch {}
+					nsmaxTry("nsmaxSyncSpaceSelector", () => nsmaxSyncSpaceSelector(sel));
 					return;
 				}
 			}
 			if (samePath && /^\/setting(?:\/|$)/.test(path)) {
-				try { nsmaxPrepareSetting(); } catch {}
+				nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 				return;
 			}
-			try { scan(); } catch {}
+			nsmaxTry("scan", scan);
 		};
 		const onRouteChange = () => {
 			if (location.href === lastRouteHref && location.pathname === lastRoutePath) return;

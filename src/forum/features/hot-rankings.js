@@ -388,11 +388,7 @@
 			const pending = new Map();
 			const errors = new Set();
 			const listeners = new Set();
-			const emit = () => listeners.forEach((listener) => {
-				try {
-					listener();
-				} catch {}
-			});
+			const emit = () => listeners.forEach((listener) => nsmaxTry("hot-rankings", listener));
 			// 上次的榜单存在本地（一天内有效）：刷新页面时侧栏面板和弹窗立刻显示上次的结果，不再先出骨架屏、等网络；
 			// 过期的照常在后台刷新，刷新期间继续显示旧结果。
 			// adopt：别的标签页刚取过、比这一页手上的新，就直接用那份（2026-11-22：以前开着几个标签页，每页各自每半小时取一次日榜）

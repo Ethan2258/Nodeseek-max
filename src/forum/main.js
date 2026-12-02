@@ -15,7 +15,7 @@
 		// 签到排行、管理记录：原站没有右栏，脚本补一个（资料卡 + 今日热门 + 最近浏览），和列表页一样主栏 + 260px 右栏
 		// 发帖页也补右栏（照 sb.sb /t/new/）
 		const isSide = nsmaxSidePage(page) || nsmaxNewPostPage(page);
-		if (isSide) try { nsmaxPrepareSidePage(); } catch {}
+		if (isSide) nsmaxTry("nsmaxPrepareSidePage", nsmaxPrepareSidePage);
 		const isNotification = page === "/notification";
 		const isSetting = /^\/setting(?:\/|$)/.test(page);
 		const isSpace = /^\/space\/\d+\/?$/.test(page);

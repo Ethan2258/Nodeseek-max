@@ -138,12 +138,12 @@
 			return;
 		}
 		if (!options.enabled) return;
-		try { enablePageTransitions(); } catch {}
+		nsmaxTry("enablePageTransitions", enablePageTransitions);
 		_css(nsmaxThemeCss(), true);
 		_css(hot_sidebar_default, true);
 		// 浮层样式（弹窗 / 用户卡 / 搜索面板 / toast）首帧用不到：第一帧画完后空闲时补注入；
 		// 用户在那之前移动鼠标 / 按键 / 点开弹窗时也会先补上，不会出现没样式的浮层
-		const ensureOverlayCss = () => { try { nsmaxEnsureOverlayCss(); } catch {} };
+		const ensureOverlayCss = () => { nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss); };
 		// 排查 / 测试用：地址带 ?nsmax-no-lazy-overlay 时关掉所有自动补注入（toast、预览、弹窗打开前的显式补注入仍生效）
 		if (!new URLSearchParams(location.search).has("nsmax-no-lazy-overlay")) {
 			// 第一帧还没画出来时（鼠标本来就停在窗口里、页面一打开就收到 pointermove）先不注入：这 70KB 要在首帧前当场解析，
@@ -173,7 +173,7 @@
 			else (typeof requestIdleCallback === "function" ? requestIdleCallback : setTimeout)(nsmaxSelectionFallback);
 		}, { once: true });
 		if (options.font === "inter" || options.font === "sbsb") {
-			try { loadWebFonts(options.font); } catch {}
+			nsmaxTry("loadWebFonts", () => loadWebFonts(options.font));
 		}
 		whenRoot((root) => {
 			// 这里出任何错都只记录、不往外抛：否则整段脚本中断，后面的功能模块全都不会启动。

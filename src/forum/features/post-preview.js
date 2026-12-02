@@ -179,7 +179,7 @@
 			event.stopImmediatePropagation();
 			if (closeImage) return;
 			// 预览卡片的样式在按需注入的 overlay 段里：显示之前先确保注入
-			try { nsmaxEnsureOverlayCss(); } catch {}
+			nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
 			keepOpen();
 			closeImage = openImagePreview(content, event.target, () => {
 				closeImage = void 0;
