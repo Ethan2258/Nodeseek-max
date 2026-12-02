@@ -1,10 +1,44 @@
 	// 2026-10-23：页面解析完要把几十上百个时间一次改成中文，以前每个都走 date-fns 的 parseISO / format / formatDistanceStrict（列表页 4 倍降速 38ms）。
 	// 站点给的是完整的 ISO 时间，直接交给 Date；完整时间自己补零拼；「N 分钟前 / N 小时前 / N 天前」按 formatDistanceStrict（中文、向下取整、
-	// 一天以上按天，天数扣掉夏令时差）的算法自己算，结果逐字一样。别的写法照旧交给 date-fns
+	// 一天以上按天，天数扣掉夏令时差）的算法自己算，结果逐字一样。别的写法交给下面的 nsmaxParseISO
+	// 2026-12-01：整套 date-fns（约 55KB，含英文、中文两套语言包和格式化）只剩兜底解析还在用，换成 nsmaxParseISO。
+	// 下面这些写法和 date-fns 的 parseISO 结果一样（4 千多种组合、三个时区逐个比对过，tests/forum-time.test.cjs 留了一份）：
+	// 日期 YYYY-MM-DD / YYYYMMDD，时间 HH、HH:mm、HH:mm:ss(.sss)（冒号可省、小数点可写逗号、24:00 算第二天零点），时区 Z / ±HH / ±HH:mm / ±HHmm；
+	// 没时区按本地时间，只有日期是本地零点（new Date 会当成 UTC），日期、时间超出范围算解析不了。
+	// 不再认的只有论坛不会出现的：只有年 / 年月、周日期（2026-W48-2）、年内第几天（2026-335）、小时分钟带小数、写坏的时区（+8 以前被当成 UTC）。
+	// 解析不了 forumTime 返回 null，页面上的时间原样留着
+	function nsmaxParseISO(text) {
+		const match = /^(\d{4})-?(\d{2})-?(\d{2})(?:[T ](\d{2})(?::?(\d{2})(?::?(\d{2}(?:[.,]\d*)?))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/.exec(text);
+		if (!match) return new Date(NaN);
+		const [, year, month, day, hours = "0", minutes = "0", seconds = "0", zone] = match;
+		const y = +year, mo = +month - 1, d = +day, h = +hours, mi = +minutes, s = parseFloat(seconds.replace(",", "."));
+		const leap = y % 400 === 0 || (y % 4 === 0 && y % 100 !== 0);
+		if (mo < 0 || mo > 11 || d < 1 || d > [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo]) return new Date(NaN);
+		if (h === 24 ? mi !== 0 || s !== 0 : h > 24 || mi > 59 || s >= 60) return new Date(NaN);
+		const time = h * 36e5 + mi * 6e4 + s * 1e3;
+		const date = new Date(0);
+		if (zone) {
+			let offset = 0;
+			if (zone !== "Z") {
+				const [, sign, zh, zm = "0"] = /^([+-])(\d{2}):?(\d{2})?$/.exec(zone);
+				if (+zm > 59) return new Date(NaN);
+				offset = (sign === "-" ? -1 : 1) * (+zh * 36e5 + +zm * 6e4);
+			}
+			date.setUTCFullYear(y, mo, d);
+			date.setUTCHours(0, 0, 0, 0);
+			return new Date(+date + time - offset);
+		}
+		const utc = new Date(0);
+		utc.setUTCFullYear(y, mo, d);
+		utc.setTime(+utc + time);
+		date.setFullYear(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
+		date.setHours(utc.getUTCHours(), utc.getUTCMinutes(), utc.getUTCSeconds(), utc.getUTCMilliseconds());
+		return date;
+	}
 	function forumTime(value, now = new Date()) {
 		const text = value.trim().replace(/\//g, "-").replace(" ", "T");
-		const date = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(text) ? new Date(text) : parseISO(text);
-		if (!isValid(date)) return null;
+		const date = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(text) ? new Date(text) : nsmaxParseISO(text);
+		if (Number.isNaN(date.getTime())) return null;
 		const elapsed = now - date;
 		const pad = (n) => String(n).padStart(2, "0");
 		const full = `${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
