@@ -33,9 +33,7 @@
 		set(ids, names) {
 			this.ids = ids;
 			this.names = names;
-			for (const listener of this.listeners) try {
-				listener();
-			} catch {}
+			for (const listener of this.listeners) nsmaxTry("blocklist", listener);
 		},
 		subscribe(listener, signal) {
 			this.listeners.add(listener);

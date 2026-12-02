@@ -51,3 +51,32 @@ test("帖子页多层楼：一轮整页整理里，看过的链接不再往上�
   }finally{await context.close();}
  }finally{await browser.close();}
 });
+// 整页整理一步出错不连累后面的步骤（2026-12-02）：以前一轮整理的三十几步排在一个 try 里，真站上哪一步碰到没见过的结构一出错，
+// 后面的全跳过（帖子页连回复框都没整理），还每 8 秒弹一次「部分页面增强未能应用」。这里在右栏放一个读文字就出错的空 div，
+// 让「整理右栏」那一步（排在回复框整理前面很远）出错：回复框照样整理好、不弹提示，诊断信息里记着是哪一步、同一个错只记一条
+const trap=`(()=>{if(window.top!==window)return;window.__trap=true;
+ const plant=()=>{const side=document.getElementById("nsk-right-panel-container");if(!side)return false;
+  const div=document.createElement("div");Object.defineProperty(div,"textContent",{get(){if(window.__trap)throw new Error("测试：这一步出错");return "";}});side.append(div);return true;};
+ new MutationObserver((records,observer)=>{if(plant())observer.disconnect();}).observe(document,{childList:true,subtree:true});
+ window.__copied=[];Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.__copied.push(text);}}});})();`;
+test("整页整理里一步出错：后面的步骤照常做（回复框整理好）、不弹「部分页面增强未能应用」，诊断信息记下是哪一步、不重复记",async()=>{
+ const browser=await launch();
+ try{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html:P.postPage(),seed,viewport:{width:1440,height:900},init:trap});
+  try{
+   await ready(page);
+   await page.waitForSelector(".md-editor.nsmax-compact-reply .nsmax-editor-heading",{timeout:5e3});
+   // 再让页面变几次，整理多跑几轮（每轮那一步都会再出错）
+   for(let i=0;i<3;i++){await page.evaluate(()=>document.querySelector("#nsk-body-left").append(Object.assign(document.createElement("p"),{className:"probe-"+Date.now()})));await page.waitForTimeout(300);}
+   assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll(".nsmax-toast")).some(t=>t.textContent.includes("部分页面增强未能应用"))),false,"一步出错不再弹整页的失败提示");
+   await page.evaluate(async()=>{window.__trap=false;await window.__gmMenus["NodeSeek Max：复制导航诊断信息"]();});
+   await page.waitForFunction(()=>window.__copied.length>0);
+   const report=JSON.parse(await page.evaluate(()=>window.__copied[0]));
+   const sidebar=report.errors.filter(line=>line.startsWith("nsmaxTidySidebar: 测试：这一步出错"));
+   assert.equal(sidebar.length,1,`同一处同一个错只记一条：${JSON.stringify(report.errors)}`);
+   assert.match(sidebar[0],/（\d+ 次）$/,"反复出错时带次数");
+   assert.equal(new Set(report.errors).size,report.errors.length);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});

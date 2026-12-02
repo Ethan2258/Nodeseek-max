@@ -17,11 +17,18 @@
 			dirty = true;
 			if (!timer && !document.hidden) timer = setTimeout(flush, 50);
 		};
+		// 各模块登记的页面变化回调是哪个模块的（出错时记模块名，诊断信息里才看得出是谁）
+		const owners = new WeakMap();
+		const failed = new Set();
 		const run = (callback) => {
 			try {
 				callback();
 			} catch (error) {
-				nsmaxRecordError("watch", error);
+				const id = owners.get(callback) || "watch";
+				nsmaxRecordError(id, error);
+				// 页面每变一次回调就再跑一次，出错的模块会一直出错：提示每个模块只弹一次（以前每 8 秒弹一次）
+				if (failed.has(id)) return;
+				failed.add(id);
 				notify("部分页面增强未能应用，可关闭对应模块后刷新重试");
 			}
 		};
@@ -204,6 +211,7 @@
 					},
 					watch: (callback) => {
 						callbacks.add(callback);
+						owners.set(callback, feature.id);
 						run(callback);
 						const stop = () => {
 							callbacks.delete(callback);
@@ -263,11 +271,7 @@
 				return;
 			}
 			syncBackground(false);
-			cleanups.reverse().forEach((cleanup) => {
-				try {
-					cleanup();
-				} catch {}
-			});
+			cleanups.reverse().forEach((cleanup) => nsmaxTry("cleanup", cleanup));
 			callbacks.clear();
 		};
 	}

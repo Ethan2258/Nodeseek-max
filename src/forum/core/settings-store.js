@@ -131,10 +131,32 @@
 		if (error?.name === "SyntaxError") return "站点返回的不是数据，可能要重新登录或完成站点验证";
 		return /[\u4e00-\u9fff]/.test(message) ? message : fallback;
 	}
-	// 运行中出错的位置与信息（最多 20 条），写进诊断信息，方便定位真实站点上才出现的问题。
+	// 运行中出错的位置与信息（最多 20 种），写进诊断信息，方便定位真实站点上才出现的问题。
+	// 页面每变一次整理就再跑一遍，同一处同一个错会反复出现：只记一条、后面带次数（2026-12-02：以前前 20 次全是同一句，后面的错记不进来）
 	var nsmaxErrors = [];
+	var nsmaxErrorSlots = new Map();
 	function nsmaxRecordError(where, error) {
-		if (nsmaxErrors.length < 20) nsmaxErrors.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
+		const line = `${where}: ${error instanceof Error ? error.message : String(error)}`;
+		const slot = nsmaxErrorSlots.get(line);
+		if (slot) {
+			slot.count++;
+			nsmaxErrors[slot.index] = `${line}（${slot.count} 次）`;
+		} else if (nsmaxErrors.length < 20) {
+			nsmaxErrorSlots.set(line, { index: nsmaxErrors.length, count: 1 });
+			nsmaxErrors.push(line);
+		}
+	}
+	// 整理页面的一步：出错时记下来（诊断信息里能看到是哪一步），不往外抛，后面的步骤照常做。
+	// 2026-12-02 以前一轮整理里三十几步排在一个 try 里，真站上哪一步碰到没见过的结构一出错，后面的全都跳过，页面只整理了一半。
+	// 异步的一步（如 nsmaxLotteryView）后面出的错也记下来（以前没人接，只在控制台留一句 Uncaught (in promise)）
+	function nsmaxTry(where, step) {
+		try {
+			const result = step();
+			if (typeof result?.catch === "function") result.catch((error) => nsmaxRecordError(where, error));
+			return result;
+		} catch (error) {
+			nsmaxRecordError(where, error);
+		}
 	}
 	function nsmaxSyncToolsVisible(tools = document.getElementById("nspp-tools")) {
 		if (!tools) return;

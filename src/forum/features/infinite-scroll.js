@@ -25,7 +25,7 @@
 			promise.catch(() => { if (prefetch?.href === href) prefetch = null; });
 			// 评论下一页取好以后，空下来时顺手把那一页楼层作者的资料也读好：接上来时作者栏就是完整的
 			if (comments) promise.then((html) => (typeof requestIdleCallback === "function" ? requestIdleCallback : setTimeout)(() => {
-				try { nsmaxWarmAuthors(new DOMParser().parseFromString(html, "text/html"), 10); } catch {}
+				nsmaxTry("nsmaxWarmAuthors", () => nsmaxWarmAuthors(new DOMParser().parseFromString(html, "text/html"), 10));
 			})).catch(() => {});
 			const queued = prefetch = { href, promise, controller };
 			if (!comments) promise.then(html => {
@@ -196,21 +196,18 @@
 				// 接上来的楼层当场按主题整理（楼中楼、楼层作者栏、操作胶囊、图片、代码块；列表页补打置顶 / 等级锁标记）：
 				// 否则会先平铺画出来，等页面变化监听 100ms 后再收进楼中楼或整理徽章，看起来就是一跳
 				const tidy = () => {
+					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
 					if (comments) {
-						try {
-							nsmaxGroupFloorActions();
-							nsmaxGroupNestedReplies();
-							nsmaxDecorateFloorBoxes();
-							nsmaxMarkPinnedReplies();
-							nsmaxBuildAuthorColumns();
-							nsmaxClassifyPostImages();
-							nsmaxWrapCodeBlocks();
-						} catch {}
+						nsmaxTry("nsmaxGroupFloorActions", nsmaxGroupFloorActions);
+						nsmaxTry("nsmaxGroupNestedReplies", nsmaxGroupNestedReplies);
+						nsmaxTry("nsmaxDecorateFloorBoxes", nsmaxDecorateFloorBoxes);
+						nsmaxTry("nsmaxMarkPinnedReplies", nsmaxMarkPinnedReplies);
+						nsmaxTry("nsmaxBuildAuthorColumns", nsmaxBuildAuthorColumns);
+						nsmaxTry("nsmaxClassifyPostImages", nsmaxClassifyPostImages);
+						nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
 					} else {
-						try {
-							nsmaxTagStructure();
-							nsmaxOnListAppended?.();
-						} catch {}
+						nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
+						nsmaxTry("nsmaxOnListAppended", nsmaxOnListAppended);
 					}
 				};
 				// 分几帧接（2026-11-26）：一页楼层一口气接上、整理完，真站那一帧要 60–85ms（大多是挂原站的评论按钮和整理作者栏），
