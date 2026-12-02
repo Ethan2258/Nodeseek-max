@@ -100,3 +100,41 @@ test("某个浏览器里 D 不在：D 所在规则里有别的拿不准的选择
 	assert.equal((await run("@layer a{.a{color:red!important}}@layer a{.a{color:blue!important}}")).stats.declarations, 1);
 	assert.equal((await run(":nth-child(2 of .a){color:red}:nth-child(2 of .a){color:blue}")).css, ":nth-child(2 of .a){color:blue}");
 });
+
+// 2026-12-02 清掉了脚本早就不生成的元素的样式（签名里的 Telegram 标签、旧的消息中心导航、顶栏「精华」、旧的统计卡片……共 40 个类名和属性）。
+// 以后删功能时样式要一起删：主题源文件里一定要匹配上的 nsmax- / nspp- 类名和 data-nsmax- / data-nspp- 属性，脚本里都得有地方提到
+// （生成它、查它都算；按 "前缀-" + 变量拼出来的也算）。原版 NodeSeek++ 等上游脚本（upstream/）生成的也算：用户没停用原版时，
+// 主题靠这些样式把重复的面板藏起来、统一外观。:not() 里的、多个参数的 :is() / :where() 里的不算一定要匹配，不查
+test("主题样式里一定要匹配上的脚本类名 / 属性，脚本里都有地方用到（没人生成的元素，样式就是死的）", () => {
+	const sp = require("postcss-selector-parser");
+	const files = [];
+	(function walk(dir) { for (const name of fs.readdirSync(dir)) { const full = path.join(dir, name); if (fs.statSync(full).isDirectory()) walk(full); else if (name.endsWith(".js")) files.push(full); } })(path.join(__dirname, "..", "src"));
+	files.push(path.join(__dirname, "..", "theme", "ui-runtime.js"));
+	for (const name of fs.readdirSync(path.join(__dirname, "..", "upstream"))) if (name.endsWith(".user.js")) files.push(path.join(__dirname, "..", "upstream", name));
+	const js = files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+	// 整个名字要单独出现：nsmax-space-tg-btn 不能算 nsmax-space-tg 有人用，data-nsmax-x 也不能算 nsmax-x 有人用
+	const mentions = (name) => new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(js);
+	const used = (token) => {
+		if (mentions(token)) return true;
+		if (token.startsWith("data-") && mentions(token.slice(5).replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase()))) return true;
+		const parts = token.split("-");
+		for (let i = parts.length - 1; i >= 2; i--) {
+			const prefix = parts.slice(0, i).join("-") + "-";
+			if (["${", "\" +", "\"+", "' +"].some((tail) => js.includes(prefix + tail))) return true;
+		}
+		return false;
+	};
+	const orphans = new Map();
+	for (const name of ["design", "sb-adapter", "mobile", "messages", "tools", "settings", "header"]) {
+		postcss.parse(fs.readFileSync(path.join(__dirname, "..", "theme", name + ".css"), "utf8")).walkRules((rule) => {
+			if (rule.parent.type === "atrule" && /keyframes$/.test(rule.parent.name)) return;
+			for (const selector of rule.selectors) sp((root) => root.walk((node) => {
+				const token = node.type === "class" ? node.value : node.type === "attribute" ? node.attribute : "";
+				if (!/^(?:nsmax|nspp|data-nsmax|data-nspp)-/.test(token) || used(token)) return;
+				for (let arg = node.parent, pseudo = arg.parent; pseudo && pseudo.type === "pseudo"; arg = pseudo.parent, pseudo = arg.parent) if (pseudo.value === ":not" || pseudo.nodes.length > 1) return;
+				orphans.set(token, `${name}.css：${selector.slice(0, 120)}`);
+			})).processSync(selector);
+		});
+	}
+	assert.deepEqual([...orphans].map(([token, where]) => `${token}（${where}）`), []);
+});

@@ -220,79 +220,6 @@ html[data-nsmax-theme]:root:root:root .nspp-messages-search .nspp-messages-back 
 }
 
 /* 图四左侧快捷通知分类项导航 */
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 3px !important;
-  padding: 4px 10px 8px !important;
-  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)) !important;
-  flex: none !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-item {
-  display: flex !important;
-  align-items: center !important;
-  gap: 10px !important;
-  padding: 8px 10px !important;
-  border-radius: 8px !important;
-  text-decoration: none !important;
-  color: var(--text, #fff) !important;
-  cursor: pointer !important;
-  transition: background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), box-shadow 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important;
-  user-select: none !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-item:hover {
-  background: var(--panel-hover, rgba(255, 255, 255, 0.06)) !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-item[aria-current="page"],
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-item.active {
-  background: var(--panel, #18191c) !important;
-  box-shadow: inset 0 0 0 1px var(--line, rgba(255, 255, 255, 0.12)) !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-icon {
-  display: grid !important;
-  place-items: center !important;
-  width: 32px !important;
-  height: 32px !important;
-  border-radius: 8px !important;
-  background: var(--panel-hover, rgba(255, 255, 255, 0.06)) !important;
-  color: var(--text, #fff) !important;
-  font-weight: 600 !important;
-  font-size: 14px !important;
-  flex: none !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-text {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 2px !important;
-  flex: 1 1 auto !important;
-  overflow: hidden !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-text strong {
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  line-height: 1.2 !important;
-  color: var(--text, #fff) !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-text span {
-  font-size: 11px !important;
-  color: var(--text-subtle, rgba(255, 255, 255, 0.45)) !important;
-  line-height: 1.2 !important;
-}
-
-html[data-nsmax-theme]:root:root:root .nsmax-notice-nav-divider {
-  padding: 10px 14px 4px !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  color: var(--text-subtle, rgba(255, 255, 255, 0.45)) !important;
-  flex: none !important;
-}
 
 /* 联系人列表 */
 html[data-nsmax-theme]:root:root:root .nspp-messages-contact-list {
@@ -661,7 +588,7 @@ html[data-nsmax-theme]:root:root:root .nspp-messages-send:not(:disabled):active:
 
 @media (prefers-reduced-motion: reduce) {
   /* 比上面加了分量的过渡、轻按两条再重一级 */
-  html[data-nsmax-theme]:root:root:root :is(.nsmax-message-tabs a, .nspp-messages button, .nsmax-notice-nav-item, .nspp-messages-peer, .nspp-messages-composer textarea, .nspp-messages-send):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  html[data-nsmax-theme]:root:root:root :is(.nsmax-message-tabs a, .nspp-messages button, .nspp-messages-peer, .nspp-messages-composer textarea, .nspp-messages-send):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     transition: none !important;
     transform: none !important;
   }

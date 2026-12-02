@@ -439,40 +439,6 @@ html[data-nsmax-theme] :is(code, kbd, samp, pre) {
   }
   /* 精华入口：sb.sb 顶栏里突出的那一项（「论坛应用」）同款——黄色底、6px 小圆角、4px 11px、14px/600 墨色字、15px 线框图标、
      悬停深一级黄。图标是「奖章」（圆形勋章 + 中间小星 + 两条绶带，对应 /award 精华页），代替原来的「精」字圆标 */
-  html[data-nsmax-theme] #nsk-head ul.nav-menu > li > a.nsmax-essence-tab,
-  html[data-nsmax-theme] #nsk-head ul.nav-menu > li > a.nsmax-essence-tab:is([aria-current="page"], [data-nsmax-header-cat-on]) {
-    gap: 4px !important;
-    min-width: 0 !important;
-    margin-left: 4px !important;
-    padding: 4px 11px !important;
-    border-radius: var(--r-sm) !important;
-    background: var(--mark) !important;
-    color: #1c1c1e !important;
-    font-weight: 600 !important;
-  }
-  html[data-nsmax-theme] #nsk-head ul.nav-menu > li > a.nsmax-essence-tab:hover,
-  html[data-nsmax-theme] #nsk-head ul.nav-menu > li > a.nsmax-essence-tab:is([aria-current="page"], [data-nsmax-header-cat-on]) {
-    background: var(--mark-deep) !important;
-    color: #1c1c1e !important;
-  }
-  html[data-nsmax-theme] #nsk-head .nsmax-essence-badge {
-    display: inline-block !important;
-    flex: none !important;
-    width: 15px !important;
-    min-width: 0 !important;
-    height: 15px !important;
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border-radius: 0 !important;
-    background: currentColor !important;
-    box-shadow: none !important;
-    color: inherit !important;
-    font-size: 0 !important;
-    line-height: 0 !important;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='9' r='6'/%3E%3Cpath d='M8.6 13.9 7 21.5l5-2.9 5 2.9-1.6-7.6'/%3E%3Cpath d='M12 6.4l.85 1.7 1.85.27-1.35 1.3.32 1.84L12 10.6l-1.67.88.32-1.84-1.35-1.3 1.85-.27Z' fill='%23000' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat !important;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='9' r='6'/%3E%3Cpath d='M8.6 13.9 7 21.5l5-2.9 5 2.9-1.6-7.6'/%3E%3Cpath d='M12 6.4l.85 1.7 1.85.27-1.35 1.3.32 1.84L12 10.6l-1.67.88.32-1.84-1.35-1.3 1.85-.27Z' fill='%23000' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat !important;
-  }
   /* 搜索框：sb.sb .search-form——34px 高，最宽 250px，1px 细线框、浅底，放大镜在右；聚焦时边框换成品牌边框色、底色换面板色 */
   html[data-nsmax-theme] #nsk-head form.search-box {
     position: relative !important;
@@ -1108,7 +1074,7 @@ html[data-nsmax-theme] #nsk-right-panel-container > :is(.nsk-panel, .nsmax-hot-p
 }
 /* 卡片标题：sb.sb .quick-title / .stats-title——12.5px/500 弱化字，下边距 9px */
 html[data-nsmax-theme] #nsk-right-panel-container > .nsk-panel h4,
-html[data-nsmax-theme] #nsk-right-panel-container :is(.nsmax-hot-title, .nsmax-recent-title) {
+html[data-nsmax-theme] #nsk-right-panel-container .nsmax-hot-title {
   display: flex !important;
   align-items: center !important;
   gap: 6px !important;
@@ -2190,63 +2156,6 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .signature :is(p, div) {
   line-height: 20px !important;
 }
 /* 签名里的 Telegram 联系方式：一行小标签（图标 + @名字 + 复制），和签名同色小字，不抢正文 */
-html[data-nsmax-theme] .signature > .nsmax-signature-contacts {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  gap: 6px !important;
-  margin: 6px 0 0 !important;
-  padding: 0 !important;
-  line-height: 1.4 !important;
-}
-html[data-nsmax-theme] .nsmax-tg {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 4px !important;
-  height: 24px !important;
-  padding: 0 2px 0 7px !important;
-  border: 1px solid var(--line-soft) !important;
-  border-radius: var(--r-pill) !important;
-  background: var(--panel-alt) !important;
-  color: var(--text-muted) !important;
-  font-size: 12px !important;
-  line-height: 1 !important;
-  white-space: nowrap !important;
-}
-html[data-nsmax-theme] .nsmax-tg > svg {
-  width: 13px !important;
-  height: 13px !important;
-  fill: var(--brand) !important;
-  flex: none !important;
-}
-html[data-nsmax-theme] .nsmax-tg-open {
-  color: var(--text-muted) !important;
-  text-decoration: none !important;
-  font-weight: 500 !important;
-  transition: color 140ms var(--ease-out) !important;
-}
-html[data-nsmax-theme] .nsmax-tg-open:hover {
-  color: var(--brand) !important;
-  text-decoration: none !important;
-}
-html[data-nsmax-theme] .nsmax-tg-copy {
-  height: 20px !important;
-  padding: 0 8px !important;
-  border: 0 !important;
-  border-radius: var(--r-pill) !important;
-  background: transparent !important;
-  color: var(--brand) !important;
-  font: inherit !important;
-  font-size: 11.5px !important;
-  cursor: pointer !important;
-  transition: background-color 140ms var(--ease-out), transform 100ms var(--ease-out) !important;
-}
-html[data-nsmax-theme] .nsmax-tg-copy:hover {
-  background: var(--brand-soft) !important;
-}
-html[data-nsmax-theme] .nsmax-tg-copy:active {
-  transform: translateY(1px) !important;
-}
 
 /* 主帖操作（点赞 / 加鸡腿 / 反对 / 收藏）：sb.sb .topic-action——72px 宽、8px 4px、图标 17px 在上、名称 12.5px、间距 10px */
 html[data-nsmax-theme] #nsk-body-left .nsk-post > .content-item > .comment-menu {
@@ -2959,37 +2868,6 @@ html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-status {
 
 /* ---------- 13. 列表里的小部件 ---------- */
 /* NQ 入口：sb.sb 工具条右侧的小按钮（.composer-toggle 同款：4px 12px、细线框、12.5px 弱化字） */
-html[data-nsmax-theme] .post-list-controler .nsmax-nq-entry {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 5px !important;
-  height: auto !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 4px 12px !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--r-pill) !important;
-  background: var(--panel) !important;
-  box-shadow: none !important;
-  color: var(--text-muted) !important;
-  font-size: 12.5px !important;
-  font-weight: 400 !important;
-  line-height: 1.6 !important;
-  text-decoration: none !important;
-  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 100ms var(--ease-out) !important;
-}
-html[data-nsmax-theme] .post-list-controler .nsmax-nq-entry:hover {
-  border-color: var(--line-strong) !important;
-  background: var(--panel-hover) !important;
-  color: var(--text) !important;
-}
-html[data-nsmax-theme] .post-list-controler .nsmax-nq-entry:active {
-  transform: translateY(1px) !important;
-}
-html[data-nsmax-theme] .post-list-controler .nsmax-nq-entry :is(svg, img) {
-  width: 14px !important;
-  height: 14px !important;
-}
 /* 抽奖等标题前的标签：sb.sb .topic-badge（1px 8px、11px/500、行高 1.6、右边距 6px）；抽奖用 .lottery-badge 的 #e0533b */
 html[data-nsmax-theme] .nsmax-prize-badge {
   display: inline-block !important;
@@ -3506,9 +3384,6 @@ html[data-nsmax-theme] .md-editor .nspp-upload-status {
 }
 
 /* 列表 NQ 图标：直角 */
-html[data-nsmax-theme] .nsmax-nq-entry img {
-  border-radius: 0 !important;
-}
 
 /* ---------- 17. 消息中心（NodeSeek++ 消息页，对应 sb.sb 的 /messages/ 与通知列表） ---------- */
 /* 顶部「@我 / 回复主题 / 私信」：sb.sb .topic-toolbar + .tab（下划线标签） */
@@ -3613,7 +3488,7 @@ html[data-nsmax-theme] .nspp-messages .nspp-messages-search input {
   font-size: 13px !important;
 }
 /* 会话 / 通知分类：sb.sb .dm-conv——10px 11px，悬停次底色，当前项品牌浅底 + 左侧 3px 黄线 */
-html[data-nsmax-theme] .nspp-messages :is(.nsmax-notice-nav-item, .nspp-messages-peer) {
+html[data-nsmax-theme] .nspp-messages .nspp-messages-peer {
   border-radius: calc(12px * var(--r-scale)) !important;
   margin: 0 0 2px !important;
   padding: 10px 11px !important;
@@ -3624,34 +3499,15 @@ html[data-nsmax-theme] .nspp-messages :is(.nsmax-notice-nav-item, .nspp-messages
   box-shadow: none !important;
   color: var(--text) !important;
 }
-html[data-nsmax-theme] .nspp-messages :is(.nsmax-notice-nav-item, .nspp-messages-peer):hover {
+html[data-nsmax-theme] .nspp-messages .nspp-messages-peer:hover {
   background: var(--panel-alt) !important;
 }
-html[data-nsmax-theme] .nspp-messages :is(.nsmax-notice-nav-item, .nspp-messages-peer):is(.active, .is-active, [aria-current="page"], [aria-current="true"], [aria-selected="true"]) {
+html[data-nsmax-theme] .nspp-messages .nspp-messages-peer:is(.active, .is-active, [aria-current="page"], [aria-current="true"], [aria-selected="true"]) {
   background: var(--brand-soft) !important;
   box-shadow: inset 3px 0 0 #f5c518 !important;
 }
-html[data-nsmax-theme] .nspp-messages .nsmax-notice-nav-icon {
-  border-radius: calc(11px * var(--r-scale)) !important;
-  border: 1px solid var(--line) !important;
-  background: var(--panel-alt) !important;
-  color: var(--text-muted) !important;
-}
-html[data-nsmax-theme] .nspp-messages .nsmax-notice-nav-text strong {
-  color: var(--text) !important;
-  font-size: 13.5px !important;
-  font-weight: 600 !important;
-}
-html[data-nsmax-theme] .nspp-messages .nsmax-notice-nav-text span {
-  color: var(--text-muted) !important;
-  font-size: 12.5px !important;
-}
-html[data-nsmax-theme] .nspp-messages .nsmax-notice-nav-divider {
-  color: var(--text-subtle) !important;
-  font-size: 12px !important;
-}
 /* 通知 / 消息条目卡片：去掉卡片感，变成 sb.sb 列表行（上方 line-soft 细线） */
-html[data-nsmax-theme] .nspp-messages .nspp-messages-thread :is(.nspp-notice-item, .nspp-messages-notice, article) {
+html[data-nsmax-theme] .nspp-messages .nspp-messages-thread :is( .nspp-messages-notice, article) {
   border: 0 !important;
   border-top: 1px solid var(--line-soft) !important;
   background: transparent !important;
@@ -4268,7 +4124,7 @@ html[data-nsmax-theme][data-nsmax-page="space"] .selector > .readme {
 /* ---------- 19c. 用户备注 / 本地好友标签 ----------
    设置「用户」页里的两项：跟在用户名后面，和头衔同一套胶囊（18px 高、11px 字）。备注用中性浅底，太长时截断（悬停看全文）；
    好友用 sb.sb 的黄色强调浅底。列表行的作者信息字小，标签相应缩到 16px 高。 */
-html[data-nsmax-theme] :is(.nspp-user-note, .nspp-friend-badge) {
+html[data-nsmax-theme] .nspp-user-note {
   display: inline-block !important;
   flex: none !important;
   box-sizing: border-box !important;
@@ -4288,12 +4144,7 @@ html[data-nsmax-theme] :is(.nspp-user-note, .nspp-friend-badge) {
   white-space: nowrap !important;
   vertical-align: middle !important;
 }
-html[data-nsmax-theme] .nspp-friend-badge {
-  border-color: var(--warning-border) !important;
-  background: var(--mark-soft) !important;
-  color: var(--mark-soft-text) !important;
-}
-html[data-nsmax-theme] .post-info > :is(.nspp-user-note, .nspp-friend-badge) {
+html[data-nsmax-theme] .post-info > .nspp-user-note {
   height: 16px !important;
   margin-left: -2px !important;
   padding: 0 6px !important;
@@ -5005,7 +4856,7 @@ html[data-nsmax-theme] .md-editor .submit-row > :is(button.submit, .submit.btn) 
 
 /* ---------- 99. 状态隐藏优先：脚本靠属性隐藏的元素（关键词屏蔽的帖子、隐藏的导航项、替换掉的原图标、空统计、
    分页里省略的页码……）。设计层给这些元素写了 display，权重又高，必须在最后把隐藏状态压回去 ---------- */
-html[data-nsmax-theme] body:is(body, #nsmax-s1):is(body, #nsmax-s2) :is([data-nsmax-blocked], [data-nsmax-own-hide], [data-nsmax-header-hide], [data-nsmax-hidden-panel], [data-nsmax-obsolete-stat], [data-nsmax-empty-readme], [data-nsmax-icon-orig], [data-nsmax-action-original], [data-nsmax-meta-original], [data-nsmax-sort-sep], [data-nsmax-md-hint], [data-nsmax-page-skip], [hidden]) {
+html[data-nsmax-theme] body:is(body, #nsmax-s1):is(body, #nsmax-s2) :is([data-nsmax-blocked], [data-nsmax-own-hide], [data-nsmax-header-hide], [data-nsmax-hidden-panel], [data-nsmax-obsolete-stat], [data-nsmax-empty-readme], [data-nsmax-icon-orig], [data-nsmax-action-original], [data-nsmax-sort-sep], [data-nsmax-md-hint], [data-nsmax-page-skip], [hidden]) {
   display: none !important;
 }
 
@@ -6282,9 +6133,6 @@ html[data-nsmax-theme] .nspp-messages {
   border-radius: var(--r) !important;
 }
 html[data-nsmax-theme] .nspp-messages .nspp-messages-search input {
-  border-radius: var(--r-input) !important;
-}
-html[data-nsmax-theme] .nspp-messages .nsmax-notice-nav-icon {
   border-radius: var(--r-input) !important;
 }
 
@@ -7651,25 +7499,6 @@ html[data-nsmax-theme][data-nsmax-mhead] body > header > ul.mobile-nav :is(li.cu
   background: var(--action) !important;
   color: var(--action-text) !important;
   font-weight: 500 !important;
-}
-html[data-nsmax-theme][data-nsmax-mhead] body > header > ul.mobile-nav > li > a.nsmax-essence-tab:is(#nsmax-lv, *):is(#nsmax-b, *) {
-  border-color: var(--mark) !important;
-  background: var(--mark) !important;
-  color: #1c1c1e !important;
-  font-weight: 600 !important;
-}
-html[data-nsmax-theme][data-nsmax-mhead] body > header > ul.mobile-nav .nsmax-essence-badge:is(#nsmax-lv, *):is(#nsmax-b, *) {
-  display: inline-block !important;
-  flex: none !important;
-  width: 13px !important;
-  height: 13px !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  background: currentColor !important;
-  color: inherit !important;
-  font-size: 0 !important;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='9' r='6'/%3E%3Cpath d='M8.6 13.9 7 21.5l5-2.9 5 2.9-1.6-7.6'/%3E%3C/svg%3E") center / contain no-repeat !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='9' r='6'/%3E%3Cpath d='M8.6 13.9 7 21.5l5-2.9 5 2.9-1.6-7.6'/%3E%3C/svg%3E") center / contain no-repeat !important;
 }
 /* 侧滑菜单：站点的 .global-mask + #left-slide-panel（原来是墨绿底、65% 宽、白字）→ sb.sb .mobile-menu-drawer */
 html[data-nsmax-theme] .global-mask:is(#nsmax-lv, *):is(#nsmax-b, *) {
@@ -14933,7 +14762,7 @@ html[data-nsmax-theme] .nsmax-error-places a:is(#nsmax-lv, *):hover {
     padding: 0 10px !important;
     font-size: 13px !important;
   }
-  html[data-nsmax-theme] :is(#user-setting-panel, #nsk-frame, .nsmax-picker-panel) input[type="checkbox"]:is(#nsmax-lv, *) {
+  html[data-nsmax-theme] :is(#user-setting-panel, #nsk-frame) input[type="checkbox"]:is(#nsmax-lv, *) {
     width: 18px !important;
     height: 18px !important;
   }
@@ -14987,31 +14816,6 @@ html[data-nsmax-theme] .nsk-notification .reply-container:is(#nsmax-lv, *) {
 html[data-nsmax-theme] #search-site:is(#nsmax-lv, *) {
   border-radius: var(--r-input) !important;
 }
-/* 资料卡 / 个人主页卡片里的 Telegram 联系方式：和签名里的同一颗小标签，卡片里略小一号、放在按钮栏或名字下面 */
-html[data-nsmax-theme] .nsmax-person-tg:is(#nsmax-lv, *),
-html[data-nsmax-theme] .nsmax-space-tg:is(#nsmax-lv, *) {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  gap: 6px !important;
-  min-width: 0 !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg:is(#nsmax-lv, *) {
-  padding: 0 14px 10px !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg:is(#nsmax-lv, *) {
-  height: 28px !important;
-  padding: 0 2px 0 8px !important;
-  background: transparent !important;
-}
-html[data-nsmax-theme] .nsmax-space-tg:is(#nsmax-lv, *) {
-  margin-top: 8px !important;
-}
-html[data-nsmax-theme] .nsmax-space-tg .nsmax-tg:is(#nsmax-lv, *) {
-  height: 26px !important;
-  border-color: var(--line) !important;
-  background: var(--panel) !important;
-}
 /* ---------- 2026-10-22 第四批：楼中楼一条的时间 / 楼号 / 操作同一基线；资料卡 Telegram 快捷联系重排 ---------- */
 /* 楼中楼一条的头部：时间、#楼号、回复/引用/点赞/鸡腿/反对 全部 12px、行高 21px、同一顶部（以前 .comment-menu 自带外边距，
    菜单项比时间低 3px，看起来一高一低） */
@@ -15049,78 +14853,6 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
   font-size: 12px !important;
   line-height: 21px !important;
 }
-/* 资料卡里的 Telegram：整行一条按钮（图标 + @名字 + 右侧复制），和资料卡其他行同宽同圆角；
-   位置放在统计下面、底栏上面，比之前夹在数字和按钮之间更清楚 */
-html[data-nsmax-theme] .nsmax-person-tg:is(#nsmax-lv, *) {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  margin: 0 !important;
-  padding: 10px 14px 0 !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg:is(#nsmax-lv, *) {
-  flex: 1 1 auto !important;
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  height: 34px !important;
-  min-width: 0 !important;
-  margin: 0 !important;
-  padding: 0 4px 0 10px !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--r-input) !important;
-  background: var(--panel-alt) !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg > svg:is(#nsmax-lv, *) {
-  width: 15px !important;
-  height: 15px !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg-open:is(#nsmax-lv, *) {
-  flex: 1 1 auto !important;
-  min-width: 0 !important;
-  overflow: hidden !important;
-  color: var(--text) !important;
-  font-size: 13px !important;
-  font-weight: 500 !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg-open:is(#nsmax-lv, *)::before {
-  content: "Telegram " !important;
-  color: var(--text-subtle) !important;
-  font-weight: 400 !important;
-}
-html[data-nsmax-theme] .nsmax-person-tg .nsmax-tg-copy:is(#nsmax-lv, *) {
-  flex: none !important;
-  height: 26px !important;
-  padding: 0 10px !important;
-  border-radius: var(--r-sm) !important;
-  font-size: 12px !important;
-}
-/* 个人主页资料卡：名字下面的 Telegram 也排成一条按钮 */
-html[data-nsmax-theme] .nsmax-space-tg:is(#nsmax-lv, *) {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  margin: 10px 0 0 !important;
-  padding: 0 !important;
-}
-html[data-nsmax-theme] .nsmax-space-tg .nsmax-tg:is(#nsmax-lv, *) {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  height: 32px !important;
-  padding: 0 4px 0 10px !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--r-input) !important;
-  background: var(--panel-alt) !important;
-}
-html[data-nsmax-theme] .nsmax-space-tg .nsmax-tg-open:is(#nsmax-lv, *)::before {
-  content: "Telegram " !important;
-  color: var(--text-subtle) !important;
-  font-weight: 400 !important;
-}
-
 /* 资料卡四个按钮一排（关注 / 私信 / Telegram / 主页）：和三个按钮同一套样式，只是均分四列 */
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-actions[data-count="4"]:is(#nsmax-lv, *) {
   grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
