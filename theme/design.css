@@ -3274,9 +3274,18 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-surface > [data-nsmax-editor-pan
   overflow-y: auto !important;
 }
 html[data-nsmax-theme] .md-editor .nsmax-editor-surface > .nsmax-editor-preview {
+  box-sizing: border-box !important;
   border: 1px solid var(--line) !important;
   border-radius: var(--r-input) !important;
   background: var(--panel-alt) !important;
+}
+/* 预览框能滚（2026-12-08 手机用户反馈「预览无法拖动」）：预览框带着站点正文的 .post-content 类，站点给它写了 overflow: hidden，
+   框高又和输入框一样（手机上 150px），长一点的内容只露出头几行，手指怎么划都划不动（电脑上滚轮也一样）。
+   框里自己滚；滚到头接着滚整页（不拦 overscroll），手指不会被困在框里。边框算进高度，和输入框切换时一样高不跳 */
+html[data-nsmax-theme] .md-editor .nsmax-editor-surface > .nsmax-editor-preview:not([hidden]) {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 /* 表情分组：细线框小标签 */
 html[data-nsmax-theme] .md-editor .expression {

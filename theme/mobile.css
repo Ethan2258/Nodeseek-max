@@ -157,6 +157,21 @@ html[data-nsmax-theme][data-nsmax-touch] .nsmax-custom-mde-toolbar :is(button,a)
 html[data-nsmax-theme][data-nsmax-touch] .md-editor :is(button.submit,button[type=submit],.nsmax-reply-cancel,.nsmax-draft-clear,.nsmax-lucky-trigger){box-sizing:border-box!important;min-height:44px!important;padding:8px 16px!important;border-radius:var(--r-pill)!important;font-size:14px!important}
 html[data-nsmax-theme][data-nsmax-touch] .md-editor:not([data-nsmax-resized]){--nsmax-editor-height:150px}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-editor-resize{display:none!important}
+/* 发帖、编辑帖子的正文框（2026-12-08 手机用户反馈「手机编辑网页那里那个框太小了」）：以前和回复框一样 150px，只放得下四五行，手机上又没有拖角能调高。
+   现在默认约半屏：小屏不低于 260px、平板不超过 520px。用 svh（地址栏展开时的可视高度，弹出键盘也不变，框不会跟着跳），不认 svh 的老系统给 320px。
+   发帖页按页面认（首帧占位和搭好后的编辑器读的是同一个变量，高度不跳）；帖子页里楼主就地编辑主帖时按编辑器模式认；回复框还是 150px */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=new] .md-editor:not([data-nsmax-resized]){--nsmax-editor-height:320px}
+html[data-nsmax-theme][data-nsmax-touch] .md-editor[data-nsmax-editor-mode=edit-discussion]:not([data-nsmax-resized]){--nsmax-editor-height:320px}
+@supports (height:1svh){
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=new] .md-editor:not([data-nsmax-resized]){--nsmax-editor-height:clamp(260px,50svh,520px)}
+html[data-nsmax-theme][data-nsmax-touch] .md-editor[data-nsmax-editor-mode=edit-discussion]:not([data-nsmax-resized]){--nsmax-editor-height:clamp(260px,50svh,520px)}
+}
+/* 预览（同一条反馈「预览无法拖动」）：至少和输入框一样高，内容长就跟着长，长到六成屏高再在框里滚——回复框只有 150px，预览也只露 150px 太挤。
+   框里怎么滚见主题「预览框能滚」 */
+html[data-nsmax-theme][data-nsmax-touch] .md-editor .nsmax-editor-surface>.nsmax-editor-preview:not([hidden]){height:auto!important;min-height:var(--nsmax-editor-height,150px)!important;max-height:max(var(--nsmax-editor-height,150px),60vh)!important}
+@supports (height:1svh){
+html[data-nsmax-theme][data-nsmax-touch] .md-editor .nsmax-editor-surface>.nsmax-editor-preview:not([hidden]){max-height:max(var(--nsmax-editor-height,150px),60svh)!important}
+}
 /* 代码复制：44px 触控区贴住右上角，视觉胶囊缩到 30px，代码第一行只让出 44px（以前按钮占满 44px 再空 14px，单行命令要 93px 高）。 */
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-code>[data-nspp-copy]{top:0!important;right:0!important;isolation:isolate!important;box-sizing:border-box!important;min-height:44px!important;padding:0 16px!important;border:0!important;border-radius:var(--r-pill)!important;background:transparent!important;font-size:12.5px!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-code>[data-nspp-copy]::before{content:""!important;position:absolute!important;inset:calc(50% - 14px) 6px!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:var(--panel)!important}
