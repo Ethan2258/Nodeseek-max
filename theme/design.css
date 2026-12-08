@@ -18497,18 +18497,19 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-head > h2.nsmax-editor-heading:i
   html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:last-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     color: var(--text-muted) !important;
   }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #b91c1c !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-dark] .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #f87171 !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="2"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #c2410c !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="3"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #854d0e !important;
-  }
+}
+/* 排行榜前三名的名次数字：浅色下原来的橙、黄在白底上几乎看不清（对比度 2.8 / 1.9），手机和窄窗口也换成深一档的颜色 */
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #b91c1c !important;
+}
+html[data-nsmax-theme][data-nsmax-dark] .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #f87171 !important;
+}
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="2"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #c2410c !important;
+}
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="3"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #854d0e !important;
 }
 /* 正文标题的 1.5em 上边距那条规则带着 #nsk-body-left，特异度高一截：这里多垫两层 */
 html[data-nsmax-theme] dialog.nspp-post-preview .nspp-preview-content article > :first-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *):is(#nsmax-e, *) {
