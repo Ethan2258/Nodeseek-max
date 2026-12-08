@@ -3208,6 +3208,13 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-surface {
   background: transparent !important;
   box-shadow: none !important;
 }
+/* 发帖、编辑帖子的正文框默认更高（2026-12-08，手机用户反馈「框太小了」；电脑上同样只有 150px，写一整篇帖子只露五六行，下面空着一大片）：
+   约四成屏高，最矮 240px、最高 520px。回复框还是 150px。拖右下角调过就按拖的（脚本写在行内的值盖过这里）。
+   首帧占位读的是同一个变量，发帖页打开时高度不跳。手机上另有一档（mobile.css） */
+html[data-nsmax-theme][data-nsmax-page="new"] .md-editor:not([data-nsmax-resized]),
+html[data-nsmax-theme] .md-editor[data-nsmax-editor-mode="edit-discussion"]:not([data-nsmax-resized]) {
+  --nsmax-editor-height: clamp(240px, 40vh, 520px);
+}
 /* 高度只由 --nsmax-editor-height 一个变量决定（默认 150px＝sb.sb 输入框；拖右下角或键盘调整、输入变长时由脚本改它）：
    外框（边框盒）就是这个高度，里面的 CodeMirror 填满除去内边距和边框的部分，不会再撑破外框、吃掉底边 */
 html[data-nsmax-theme] .md-editor .nsmax-editor-surface > textarea,
@@ -3274,9 +3281,18 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-surface > [data-nsmax-editor-pan
   overflow-y: auto !important;
 }
 html[data-nsmax-theme] .md-editor .nsmax-editor-surface > .nsmax-editor-preview {
+  box-sizing: border-box !important;
   border: 1px solid var(--line) !important;
   border-radius: var(--r-input) !important;
   background: var(--panel-alt) !important;
+}
+/* 预览框能滚（2026-12-08 手机用户反馈「预览无法拖动」）：预览框带着站点正文的 .post-content 类，站点给它写了 overflow: hidden，
+   框高又和输入框一样（手机上 150px），长一点的内容只露出头几行，手指怎么划都划不动（电脑上滚轮也一样）。
+   框里自己滚；滚到头接着滚整页（不拦 overscroll），手指不会被困在框里。边框算进高度，和输入框切换时一样高不跳 */
+html[data-nsmax-theme] .md-editor .nsmax-editor-surface > .nsmax-editor-preview:not([hidden]) {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 /* 表情分组：细线框小标签 */
 html[data-nsmax-theme] .md-editor .expression {
@@ -6066,6 +6082,16 @@ html[data-nsmax-theme] .nspp-messages .nspp-messages-composer textarea {
   color: var(--text) !important;
   font-size: 14px !important;
   line-height: 1.6 !important;
+}
+/* 私信「预览」（2026-12-08，和回复框「预览无法拖动」同一类）：输入框最高 180px、超出在框里滚，预览却没有上限，
+   写长一点点「预览」，预览把输入区撑得比聊天卡片还高，聊天卡片超出部分直接截掉（overflow: hidden）——上面的消息被挤没了，预览下半截看不到也滚不动。
+   现在预览和输入框一样高（切换时脚本量好输入框的高度写给预览，见 messages/editor.js），最高 180px，超出在框里滚 */
+html[data-nsmax-theme] .nspp-messages .nspp-message-editor-preview {
+  box-sizing: border-box !important;
+  max-height: 180px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 html[data-nsmax-theme] .nspp-messages .nspp-messages-compose-actions {
   gap: 4px !important;
@@ -18471,18 +18497,19 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-head > h2.nsmax-editor-heading:i
   html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:last-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     color: var(--text-muted) !important;
   }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #b91c1c !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-dark] .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #f87171 !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="2"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #c2410c !important;
-  }
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-dark]) .nsmax-board-row[data-rank="3"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
-    color: #854d0e !important;
-  }
+}
+/* 排行榜前三名的名次数字：浅色下原来的橙、黄在白底上几乎看不清（对比度 2.8 / 1.9），手机和窄窗口也换成深一档的颜色 */
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #b91c1c !important;
+}
+html[data-nsmax-theme][data-nsmax-dark] .nsmax-board-row[data-rank="1"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #f87171 !important;
+}
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="2"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #c2410c !important;
+}
+html[data-nsmax-theme]:not([data-nsmax-dark]) .nsmax-board-row[data-rank="3"] .nsmax-board-rank:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  color: #854d0e !important;
 }
 /* 正文标题的 1.5em 上边距那条规则带着 #nsk-body-left，特异度高一截：这里多垫两层 */
 html[data-nsmax-theme] dialog.nspp-post-preview .nspp-preview-content article > :first-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *):is(#nsmax-e, *) {

@@ -7018,8 +7018,14 @@ function nsmaxTagStructure() {
 			const text = (button?.textContent || "").trim();
 			// 提交中按钮换成灰色的另一个按钮、字也不同：认不出的字沿用上一次的模式，标题栏不跟着闪
 			const replyText = /^(?:发布评论|回复|回复楼主|回复层主)$/.test(text) || /^回复 \S/.test(text);
-			const mode = { "编辑帖子": "edit-discussion", "编辑评论": "edit-comment" }[text] || (replyText ? "reply" : "") || editor.getAttribute("data-nsmax-editor-mode") || "reply";
+			const lastMode = editor.getAttribute("data-nsmax-editor-mode");
+			const mode = { "编辑帖子": "edit-discussion", "编辑评论": "edit-comment" }[text] || (replyText ? "reply" : "") || lastMode || "reply";
 			nsmaxSetAttr(editor, "data-nsmax-editor-mode", mode);
+			// 手机上编辑主帖时正文框从 150px 变成约半屏（主题 mobile.css）：CodeMirror 只画了原来那么高的几行，框变高以后让它按新高度重画一次
+			if (lastMode !== mode && (lastMode === "edit-discussion" || mode === "edit-discussion")) {
+				const cm = editor.querySelector(".CodeMirror")?.CodeMirror;
+				if (cm) requestAnimationFrame(() => cm.refresh());
+			}
 			if (heading) nsmaxSetText(heading, mode === "edit-discussion" ? "编辑帖子" : mode === "edit-comment" ? "编辑回复" : "发表回复");
 			if (button && replyText) nsmaxSetText(button, nsmaxReplyLabel(editor));
 			const title = editor.querySelector(":scope > .title-input");
@@ -8529,8 +8535,10 @@ function nsmaxTagStructure() {
 					submitBtn.before(luckyBtn);
 				}
 				// 纯文本框（没有 CodeMirror）时：内容超过默认高度就跟着长高（最多 800px），删短了再缩回；用户手动拖过就不再自动改
-				// 字只多不少时不用先缩回 150px 再量（2026-11-27）：以前每按一个键都先写一次高度再读 scrollHeight，
+				// 字只多不少时不用先缩回默认高度再量（2026-11-27）：以前每按一个键都先写一次高度再读 scrollHeight，
 				// 回复框连同下面的整块当场重算样式、重排两遍。框里还放得下就什么都不做，放不下直接按内容长高；删了字才缩回去重量
+				// 默认高度归主题 CSS 管（2026-12-08）：回复框 150px，手机上发帖 / 编辑帖子约半屏。以前这里写死 150px，
+				// 一打字就把手机上半屏高的发帖框压回 150px；现在缩回就是去掉行内的值，让 CSS 的默认值生效
 				let measuredLength = 0;
 				// 长高时跟住光标（2026-11-27）：框往下长，光标所在的最后一行跟着被推出窗口底边（一次贴进一大段时能推出去好几百像素）。
 				// Chromium 下一键只滚一点把光标露出来；Safari（WebKit）光标整个看不见时把它滚到窗口正中，页面一下跳近一屏（CI 量到 936px）。
@@ -8552,24 +8560,24 @@ function nsmaxTagStructure() {
 					const length = input.value.length;
 					const shorter = length < measuredLength;
 					measuredLength = length;
+					const current = editor.style.getPropertyValue("--nsmax-editor-height");
 					if (!length) {
-						if (editor.style.getPropertyValue("--nsmax-editor-height") && editor.style.getPropertyValue("--nsmax-editor-height") !== "150px") {
-							editor.style.setProperty("--nsmax-editor-height", "150px");
-						}
+						if (current) editor.style.removeProperty("--nsmax-editor-height");
 						return;
 					}
 					const box = heightBox();
-					const current = editor.style.getPropertyValue("--nsmax-editor-height");
-					if (current && !shorter) {
+					if (!shorter) {
 						if (input.scrollHeight <= input.clientHeight) return;
-						const needed = input.scrollHeight + (box.offsetHeight - input.clientHeight);
-						const target = Math.round(Math.min(800, needed));
-						if (needed > 150 && current !== target + "px") grow(parseFloat(current) || 150, target);
+						const height = box.offsetHeight;
+						const needed = input.scrollHeight + (height - input.clientHeight);
+						const target = Math.round(Math.min(Math.max(800, height), needed));
+						if (current !== target + "px") grow(parseFloat(current) || height, target);
 						return;
 					}
-					editor.style.setProperty("--nsmax-editor-height", "150px");
-					const needed = input.scrollHeight + (box.offsetHeight - input.clientHeight);
-					if (needed > 150) grow(parseFloat(current) || 150, Math.min(800, needed));
+					if (current) editor.style.removeProperty("--nsmax-editor-height");
+					const height = box.offsetHeight;
+					const needed = input.scrollHeight + (height - input.clientHeight);
+					if (needed > height) grow(parseFloat(current) || height, Math.min(Math.max(800, height), needed));
 				};
 				// 只在没有内容时回到顶部（有内容时点进去还跳回第一行会很烦）
 				input?.addEventListener("focus", () => { if (input && !input.value) input.scrollTop = 0; }, { signal: ctx.signal });

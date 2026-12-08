@@ -15,7 +15,7 @@ const longPost=(mobile)=>{
 };
 const editorState=p=>p.evaluate(()=>{
  const input=document.querySelector("#nsk-body-left .md-editor textarea"),editor=input.closest(".md-editor"),status=editor.querySelector(".nsmax-editor-status");
- return{height:editor.style.getPropertyValue("--nsmax-editor-height"),status:status?.textContent,statusNodes:status?.childNodes.length,box:Math.round(input.getBoundingClientRect().height),fits:input.scrollHeight<=input.clientHeight+1};
+ return{height:editor.style.getPropertyValue("--nsmax-editor-height"),pane:Math.round(input.closest("[data-nsmax-editor-pane]")?.getBoundingClientRect().height||0),status:status?.textContent,statusNodes:status?.childNodes.length,box:Math.round(input.getBoundingClientRect().height),fits:input.scrollHeight<=input.clientHeight+1};
 });
 for(const engine of engines){
  let browser;
@@ -90,12 +90,15 @@ for(const engine of engines){
     // 删短：缩回去
     await input.fill("短");
     await page.waitForTimeout(200);
-    assert.equal((await editorState(page)).height,"150px",`${label}：删短了缩回默认高度`);
+    // 默认高度归主题 CSS 管（2026-12-08）：缩回就是去掉行内的值，回复框回到 150px
+    const short=await editorState(page);
+    assert.ok(short.height===""&&short.pane===150,`${label}：删短了缩回默认高度 ${JSON.stringify(short)}`);
     // 用户自己拖过高度以后不再自动改
     await page.evaluate(()=>document.querySelector("#nsk-body-left .md-editor").setAttribute("data-nsmax-resized",""));
     await page.keyboard.type(Array.from({length:10},()=>"\n多一行").join(""));
     await page.waitForTimeout(200);
-    assert.equal((await editorState(page)).height,"150px",`${label}：手动调过高度就不再自动长高`);
+    const manual=await editorState(page);
+    assert.ok(manual.height===""&&manual.pane===150,`${label}：手动调过高度就不再自动长高 ${JSON.stringify(manual)}`);
     assert.deepEqual(errors,[]);
    }finally{await context.close();}
   }

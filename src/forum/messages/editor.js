@@ -206,6 +206,13 @@
 		previewButton.setAttribute("aria-pressed", "false");
 		previewButton.addEventListener("click", () => {
 			previewing = !previewing;
+			// 预览和输入框一样高、内容多在框里滚（2026-12-08）：以前预览按内容长高，聊天卡片高度固定、超出截掉，
+			// 写长一点点「预览」，上面的消息被挤没，预览下半截看不到也滚不动。切换前量一下输入框，切过去高度不变
+			if (previewing) {
+				const height = input.offsetHeight;
+				if (height) preview.style.height = height + "px";
+				else preview.style.removeProperty("height");
+			}
 			input.hidden = previewing;
 			preview.hidden = !previewing;
 			previewButton.textContent = previewing ? "编辑" : "预览";

@@ -285,6 +285,26 @@ for(const engine of engines){
    assert.equal(await reg.page.locator("#agree-tos").isChecked(),true);assert.deepEqual(reg.errors,[]);
   }finally{await reg.context.close();}
  });
+ test(`${engine} 手机排行榜前三名的名次浅色下看得清，私信顶栏「用户主页」有 44px 点击区`,async()=>{
+  // 2026-12-08 第二轮巡检：浅色加深只写在电脑宽屏里，手机上第 2、3 名还是 #f97316 / #eab308（白底对比度 2.8 / 1.9）
+  for(const dark of [false,true]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/board",{...phone(),html:P.boardPage({mobile:true,dark}),colorScheme:dark?"dark":"light"});
+   try{
+    await ready(page);await page.waitForSelector('.nsmax-board-row[data-rank="3"] .nsmax-board-rank');
+    const colors=await page.evaluate(()=>[1,2,3].map(n=>getComputedStyle(document.querySelector(`.nsmax-board-row[data-rank="${n}"] .nsmax-board-rank`)).color));
+    assert.deepEqual(colors,dark?["rgb(248, 113, 113)","rgb(249, 115, 22)","rgb(234, 179, 8)"]:["rgb(185, 28, 28)","rgb(194, 65, 12)","rgb(133, 77, 14)"],dark?"深色和电脑一样":"浅色和电脑一样加深");
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+  // 「用户主页」以前只有字那么大（约 52×21）；撑大点击区后字的位置不动，页面不横向溢出
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification#/message?mode=talk&to=10",{...phone(),html:P.nativeTalkPage({mobile:true})});
+  try{
+   await ready(page);await page.waitForSelector(".nspp-messages-heading .nspp-messages-profile");
+   const s=await page.evaluate(()=>{const a=document.querySelector(".nspp-messages-heading .nspp-messages-profile"),r=a.getBoundingClientRect(),h=a.parentElement.getBoundingClientRect(),t=document.createRange();t.selectNodeContents(a);const tr=t.getBoundingClientRect();return{w:r.width,h:r.height,inHead:r.top>=h.top&&r.bottom<=h.bottom&&r.right<=h.right,textRight:Math.round(h.right-tr.right),overflow:document.documentElement.scrollWidth>innerWidth+1};});
+   assert.ok(s.h>=44&&s.w>=60&&s.inHead,JSON.stringify(s));assert.equal(s.textRight,16,"字仍然离顶栏右边 16px");assert.equal(s.overflow,false);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
  test(`${engine} 手机简洁模式（2026-11-07 用户截图）：头像和名字顶对齐、楼号和名字同一条中线，正文不缩进，操作在正文下面（主楼也是），层间细线两头不弯`,async()=>{
   const simple="if(window.top===window)try{localStorage.setItem('nsmax:post-layout','simple')}catch{}";
   for(const width of [390,320]){
