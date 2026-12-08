@@ -3208,6 +3208,13 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-surface {
   background: transparent !important;
   box-shadow: none !important;
 }
+/* 发帖、编辑帖子的正文框默认更高（2026-12-08，手机用户反馈「框太小了」；电脑上同样只有 150px，写一整篇帖子只露五六行，下面空着一大片）：
+   约四成屏高，最矮 240px、最高 520px。回复框还是 150px。拖右下角调过就按拖的（脚本写在行内的值盖过这里）。
+   首帧占位读的是同一个变量，发帖页打开时高度不跳。手机上另有一档（mobile.css） */
+html[data-nsmax-theme][data-nsmax-page="new"] .md-editor:not([data-nsmax-resized]),
+html[data-nsmax-theme] .md-editor[data-nsmax-editor-mode="edit-discussion"]:not([data-nsmax-resized]) {
+  --nsmax-editor-height: clamp(240px, 40vh, 520px);
+}
 /* 高度只由 --nsmax-editor-height 一个变量决定（默认 150px＝sb.sb 输入框；拖右下角或键盘调整、输入变长时由脚本改它）：
    外框（边框盒）就是这个高度，里面的 CodeMirror 填满除去内边距和边框的部分，不会再撑破外框、吃掉底边 */
 html[data-nsmax-theme] .md-editor .nsmax-editor-surface > textarea,

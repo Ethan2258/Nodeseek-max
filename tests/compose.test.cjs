@@ -132,12 +132,25 @@ for(const engine of engines){
    }finally{await context.close();}
   }
  });
- // 电脑上预览框和输入框一样高，内容长时在框里滚（以前一样被站点的 overflow: hidden 截掉、滚轮滚不动）
- test(`${engine} 电脑预览：长内容在框里滚，框和输入框一样高`,async()=>{
+ // 电脑上预览框和输入框一样高，内容长时在框里滚（以前一样被站点的 overflow: hidden 截掉、滚轮滚不动）。
+ // 电脑上发帖 / 编辑帖子的正文框也不再只有 150px：约四成屏高（240–520px），回复框还是 150px
+ test(`${engine} 电脑发帖：正文框约四成屏高，预览长内容在框里滚，框和输入框一样高`,async()=>{
   if(engine==="webkit")return;
+  const paneHeight=page=>page.locator(".nsmax-editor-surface > [data-nsmax-editor-pane]").first().evaluate(e=>Math.round(e.getBoundingClientRect().height));
+  for(const [edit,expect] of [[false,()=>150],[true,h=>Math.min(520,Math.max(240,h*0.4))]]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{viewport:{width:1280,height:720},seed,html:P.postPage(edit?{editorMode:"edit-discussion"}:{})});
+   try{
+    await page.waitForSelector(".md-editor.nsmax-compact-reply .nsmax-editor-surface > [data-nsmax-editor-pane]");
+    if(edit)await page.waitForSelector(".md-editor[data-nsmax-editor-mode='edit-discussion']");
+    const h=await paneHeight(page);
+    assert.ok(Math.abs(h-expect(720))<=2,`帖子页${edit?"编辑主帖":"回复框"}：正文框 ${h}px`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/new-discussion",{viewport:{width:1440,height:900},seed,html:P.newPostPage()});
   try{
    await page.waitForSelector(".md-editor.nsmax-compact-reply .nsmax-editor-controls");
+   assert.ok(Math.abs(await paneHeight(page)-360)<=2,`发帖页正文框约四成屏高 ${await paneHeight(page)}`);
    await page.locator(".md-editor textarea").first().fill(Array.from({length:60},(_,i)=>`第 ${i+1} 段`).join("\n\n"));
    const pane=await page.locator(".nsmax-editor-surface > [data-nsmax-editor-pane]").evaluate(e=>Math.round(e.getBoundingClientRect().height));
    await page.locator(".nsmax-editor-controls button[aria-label='预览']").click();
