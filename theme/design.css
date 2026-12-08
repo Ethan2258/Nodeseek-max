@@ -6076,6 +6076,16 @@ html[data-nsmax-theme] .nspp-messages .nspp-messages-composer textarea {
   font-size: 14px !important;
   line-height: 1.6 !important;
 }
+/* 私信「预览」（2026-12-08，和回复框「预览无法拖动」同一类）：输入框最高 180px、超出在框里滚，预览却没有上限，
+   写长一点点「预览」，预览把输入区撑得比聊天卡片还高，聊天卡片超出部分直接截掉（overflow: hidden）——上面的消息被挤没了，预览下半截看不到也滚不动。
+   现在预览和输入框一样高（切换时脚本量好输入框的高度写给预览，见 messages/editor.js），最高 180px，超出在框里滚 */
+html[data-nsmax-theme] .nspp-messages .nspp-message-editor-preview {
+  box-sizing: border-box !important;
+  max-height: 180px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
 html[data-nsmax-theme] .nspp-messages .nspp-messages-compose-actions {
   gap: 4px !important;
   padding: 4px 8px 8px !important;

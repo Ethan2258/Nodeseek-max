@@ -152,4 +152,46 @@ for(const engine of engines){
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
+
+ // 私信「预览」（2026-12-08，和回复框「预览无法拖动」同一类）：以前预览按内容长高，聊天卡片高度固定、超出截掉——
+ // 写长一点点「预览」，上面的消息被挤没，预览下半截看不到也滚不动。现在预览和输入框一样高，内容多在框里滚
+ test(`${engine} 私信预览：和输入框一样高，长内容在框里滚，聊天卡片不被撑破`,async()=>{
+  const long=Array.from({length:40},(_,i)=>`第 ${i+1} 段：私信预览里要能一直划到最后一段。`).join("\n\n");
+  for(const [width,height,mobile] of [[390,844,true],[320,568,true],[1440,900,false]]){
+   const options=mobile?{viewport:{width,height},device:{...devices["iPhone 13"],viewport:{width,height}},seed}:{viewport:{width,height},seed};
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification#/message?mode=talk&to=10",{...options,html:P.nativeTalkPage({mobile})});
+   try{
+    await page.waitForSelector(".nspp-message-editor textarea",{timeout:10000});
+    const state=()=>page.evaluate(()=>{const chat=document.querySelector(".nspp-messages-chat"),composer=document.querySelector(".nspp-messages-composer"),p=document.querySelector(".nspp-message-editor-preview");
+     return{composer:Math.round(composer.getBoundingClientRect().height),overflow:chat.scrollHeight-chat.clientHeight,preview:p.hidden?0:Math.round(p.getBoundingClientRect().height),oy:getComputedStyle(p).overflowY,scroll:p.scrollHeight,client:p.clientHeight,top:p.scrollTop};});
+    await page.locator(".nspp-message-editor textarea").first().fill(long);
+    const input=await page.locator(".nspp-message-editor textarea").first().evaluate(t=>Math.round(t.getBoundingClientRect().height));
+    const edit=await state();
+    await page.locator("button.nspp-message-editor-tab",{hasText:"预览"}).click();
+    await page.waitForFunction(()=>document.querySelector(".nspp-message-editor-preview:not([hidden]) p"));
+    const view=await state();
+    const label=`${width}×${height}`;
+    assert.ok(Math.abs(view.preview-input)<=1,`${label}：预览和输入框一样高 ${input} / ${JSON.stringify(view)}`);
+    assert.ok(Math.abs(view.composer-edit.composer)<=1,`${label}：切到预览输入区不变高 ${edit.composer} → ${view.composer}`);
+    assert.ok(view.overflow<=2,`${label}：聊天卡片没被撑破 ${JSON.stringify(view)}`);
+    assert.equal(view.oy,"auto",label);
+    assert.ok(view.scroll>view.client+100,`${label}：${JSON.stringify(view)}`);
+    if(engine!=="webkit"){
+     const preview=page.locator(".nspp-message-editor-preview");
+     if(mobile){
+      const box=await preview.boundingBox(),cdp=await context.newCDPSession(page);
+      const x=Math.round(box.x+box.width/2),from=Math.round(box.y+box.height-10),to=Math.round(box.y+10);
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y:from}]});
+      for(let i=1;i<=10;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y:Math.round(from+(to-from)*i/10)}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+     }else{
+      await preview.hover();
+      await page.mouse.wheel(0,300);
+     }
+     await page.waitForFunction(()=>document.querySelector(".nspp-message-editor-preview").scrollTop>20,null,{timeout:3000});
+    }
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
 }
