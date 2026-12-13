@@ -1,0 +1,131 @@
+"use strict";
+// 帖子页正在看的位置不跳（2026-12-13，iPhone Safari 没有滚动锚定，这些都靠脚本自己补）：
+// - 自动翻页接上来的楼中楼挪进视口上方的楼层时，正在看的那一层不动；
+// - 手机上从别的页面返回帖子时，回到离开时那一层楼（以前按 scrollY 恢复，上面的图片、楼层晚排好，落点差几百像素）。
+//   这条在测试页上旧版也能过（真站上的差距靠 NS-MAX/jump-flash-2026-12-13 的真站复刻测出来），留着防止按楼层对齐以后落错地方
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { webkit, devices } = require("playwright");
+const { launch, open } = require("./harness.cjs");
+const { postPage, listPage } = require("./fixtures/pages.cjs");
+
+const engines = (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").split(",");
+const layouts = { chromium: { viewport: { width: 1280, height: 900 } }, webkit: { viewport: { width: 390, height: 664 }, device: (({ defaultBrowserType, ...device }) => device)(devices["iPhone 13"]) } };
+// iPhone Safari 没有滚动锚定；测试用的 Chromium、WebKit 都有，内容在上面变高时浏览器自己会补。把锚定关掉，看的就是脚本自己补得对不对
+const NO_ANCHOR = "html, body, * { overflow-anchor: none !important; }";
+const IMAGE = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='300'><rect width='600' height='300' fill='#58a'/></svg>";
+
+// 一页帖子：拿测试页第 3 层（作者 curious）当模板，换成 from…to 这些楼层；replies：楼号 → 回复第几层（正文里 @作者 加 #楼号 链接，脚本会收进那一层的楼中楼）
+function postWith(pageNo, from, to, { replies = {}, images = [] } = {}) {
+	const base = postPage({ mobile: true });
+	const template = base.match(/<li class="content-item" id="3">[\s\S]*?<\/li>/)[0];
+	const floors = [];
+	for (let floor = from; floor <= to; floor++) {
+		const target = replies[floor];
+		const text = target ? `<a href="/space/13">@curious</a> <a href="/post-1000-1#${target}">#${target}</a> 回复第 ${target} 层：${"这台机器晚高峰挺稳的。".repeat(3)}` : `第 ${floor} 层：${"线路怎么样？晚高峰丢包吗？".repeat(4)}`;
+		// 没写宽高的图（真站帖子里很常见）：到了才撑开
+		const image = images.includes(floor) ? `<img src="https://img.example.net/${floor}.png" alt="图">` : "";
+		floors.push(template.replaceAll('id="3"', `id="${floor}"`).replaceAll('href="#3"', `href="#${floor}"`).replace(">#3<", `>#${floor}<`).replace("线路怎么样？晚高峰丢包吗？", text + image));
+	}
+	let html = base.replace(/<ul class="comments">[\s\S]*?<\/ul>/, `<ul class="comments">${floors.join("")}</ul>`).replaceAll("/page-2", "/post-1000-2");
+	if (pageNo === 2) html = html.replaceAll('class="pager-pos pager-cur">1', 'class="pager-pos pager-cur">2').replaceAll('class="pager-next"', 'class="pager-end"');
+	return html;
+}
+const topOf = (page, id) => page.evaluate((id) => Math.round(document.getElementById(id).getBoundingClientRect().top), id);
+// 把第 id 层滚到离视口顶 y 像素（不带平滑滚动）
+const bring = (page, id, y) => page.evaluate(([id, y]) => {
+	const root = document.documentElement, old = root.style.scrollBehavior;
+	root.style.scrollBehavior = "auto";
+	window.scrollTo(0, scrollY + document.getElementById(id).getBoundingClientRect().top - y);
+	root.style.scrollBehavior = old;
+}, [id, y]);
+const ready = (page) => page.waitForFunction(() => performance.getEntriesByName("nsmax:deferred-start").length && !document.documentElement.hasAttribute("data-nsmax-mounting"));
+
+for (const engine of engines) {
+	let browser;
+	test.before(async () => { if (!browser) browser = engine === "webkit" ? await webkit.launch() : await launch(); });
+	test.after(async () => { await browser?.close(); });
+
+	test(`${engine} 帖子页接下一页：楼中楼挪进上面的楼层，正在看的那一层不动，接上来的时间当场换成中文`, async () => {
+		const first = postWith(1, 1, 30);
+		const second = postWith(2, 31, 36, { replies: { 31: 1, 32: 1, 33: 2, 34: 2 } });
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: first, pages: { "/post-1000-2": second }, css: NO_ANCHOR, ...layouts[engine] });
+		try {
+			await ready(page);
+			await page.waitForSelector("button.nspp-action");
+			await bring(page, "8", 150);
+			await page.waitForTimeout(300);
+			const before = await topOf(page, "8");
+			// 按「加载下一页」（不经过指针事件：模拟自动翻页，不算用户动过）
+			await page.evaluate(() => [...document.querySelectorAll("button.nspp-action")].find((button) => button.textContent.includes("加载下一页")).click());
+			await page.waitForSelector('li[id="1"] .nsmax-nested-replies > li[id="31"]');
+			await page.waitForSelector('li[id="2"] .nsmax-nested-replies > li[id="34"]');
+			await page.waitForTimeout(800);
+			const after = await topOf(page, "8");
+			assert.ok(Math.abs(after - before) <= 2, `第 8 层离视口顶 ${before} → ${after}px`);
+			assert.doesNotMatch(await page.locator('li[id="31"] time').first().innerText(), /ago/i, "接上来的楼层时间已经是中文");
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	});
+}
+
+for (const engine of engines) test(`${engine} 帖子页看着列表下面的回复框时接下一页：新楼层把它往下推，不跟着它滚`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		const first = postWith(1, 1, 30);
+		const second = postWith(2, 31, 42);
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: first, pages: { "/post-1000-2": second }, css: NO_ANCHOR, ...layouts[engine] });
+		try {
+			await ready(page);
+			await page.waitForSelector("button.nspp-action");
+			// 列表下面整宽的回复框放到视口三成高处（脚本取阅读点的地方）：以前会把它当成正在看的东西，接完跟着它滚，新楼层全到了视口上方，
+			// 「加载下一页」还在原处，接着又接下一页。滚过去这一下就会触发自动接下一页，所以同一时刻量好第 30 层的位置
+			const before = await page.evaluate(() => {
+				const editor = document.querySelector("#nsk-body-left .md-editor");
+				const rect = editor.getBoundingClientRect();
+				document.documentElement.style.scrollBehavior = "auto";
+				window.scrollTo(0, scrollY + rect.top + Math.min(40, rect.height / 2) - innerHeight * 0.3);
+				return Math.round(document.getElementById("30").getBoundingClientRect().top);
+			});
+			await page.waitForTimeout(300);
+			await page.evaluate(() => [...document.querySelectorAll("button.nspp-action")].find((button) => button.textContent.includes("加载下一页"))?.click());
+			await page.waitForSelector('li[id="42"]');
+			await page.waitForTimeout(1000);
+			const after = await topOf(page, "30");
+			// 跟着回复框滚的话差出一整页新楼层的高度（上千像素）；WebKit 上面已经排好的楼层自己还会微调几十像素，不算
+			assert.ok(Math.abs(after - before) < 150, `第 30 层（原来列表里最后一层）没被带着滚走：${before} → ${after}px`);
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
+
+test("webkit 手机从别的页面返回帖子：回到离开时那一层楼，上面的图片晚到也不跳", async () => {
+	if (!engines.includes("webkit")) return;
+	const browser = await webkit.launch();
+	try {
+		const post = postWith(1, 1, 12, { images: [2, 3, 4] });
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", {
+			html: post, pages: { "/page-2": listPage({ mobile: true }) }, css: NO_ANCHOR, ...layouts.webkit,
+			beforeNavigate: (page) => page.route("https://img.example.net/**", async (route) => {
+				await new Promise((resolve) => setTimeout(resolve, 600));
+				await route.fulfill({ status: 200, headers: { "cache-control": "no-store" }, contentType: "image/svg+xml", body: IMAGE }).catch(() => {});
+			})
+		});
+		try {
+			await ready(page);
+			await page.waitForFunction(() => [...document.querySelectorAll("article img")].every((img) => img.complete));
+			await bring(page, "9", 160);
+			await page.waitForTimeout(800);
+			const before = await topOf(page, "9");
+			await page.evaluate(() => { location.href = "/page-2"; });
+			await page.waitForURL(/page-2/);
+			await page.waitForLoadState("load");
+			await page.waitForTimeout(500);
+			await page.goBack({ waitUntil: "load" });
+			await page.waitForTimeout(1500);
+			const after = await topOf(page, "9");
+			assert.ok(Math.abs(after - before) <= 3, `第 9 层离视口顶 ${before} → ${after}px`);
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});

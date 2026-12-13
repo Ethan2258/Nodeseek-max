@@ -1,3 +1,47 @@
+	// 正在看的地方不动（2026-12-13）：接上来的楼层里有回复上面楼层的楼中楼，整理时会挪进视口上方的楼层，把正在看的内容往下顶。
+	// iPhone Safari 没有滚动锚定，接一页跳 150–1058px（实测）；Chrome 自己会补，补过了这里量到的位移就是 0，不会补两次。
+	// 先记下视口三成高处的那个元素，接完、整理完按它的位移滚回去；返回 undefined 表示没找到可以对齐的元素。
+	// 只认列表里面或列表上面的元素：看着列表下面的「加载下一页」、页码、回复框时，接上来的楼层本来就该把它们往下推，
+	// 跟着它们滚的话新楼层全到了视口上方，按钮还在原处，马上又接下一页，一路接到最后一页
+	function nsmaxReadingPoint(list) {
+		const main = document.querySelector("#nsk-body-left");
+		if (!main || !list) return;
+		const box = main.getBoundingClientRect();
+		const el = document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
+		// 包着列表的外层（量到的是空白处）也不要：它的顶不会动，跟着它对齐等于没对齐
+		if (!el || !main.contains(el) || !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
+		const top = el.getBoundingClientRect().top;
+		// 这里自己滚到的位置：之后 scrollY 对不上，就是人在滚（手指拖着、惯性还在滑）或浏览器自己补过了，马上撒手
+		let expected = scrollY;
+		const settle = () => {
+			if (!el.isConnected) return false;
+			const moved = el.getBoundingClientRect().top - top;
+			if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
+			expected = scrollY;
+			return true;
+		};
+		return () => {
+			if (!settle()) return;
+			// 接完以后还有晚一两轮的整理（楼中楼收起、页码收成一行，实测再缩 84–105px）：0.6 秒内人没再动就接着对齐；一滑、一点就撒手
+			nsmaxReadingKeeper?.();
+			const inputs = ["touchstart", "wheel", "pointerdown", "keydown"];
+			const until = performance.now() + 600;
+			let frame = 0;
+			const stop = () => {
+				cancelAnimationFrame(frame);
+				for (const type of inputs) window.removeEventListener(type, stop, true);
+				if (nsmaxReadingKeeper === stop) nsmaxReadingKeeper = null;
+			};
+			const tick = () => {
+				if (performance.now() > until || Math.abs(scrollY - expected) >= 1 || !settle()) return stop();
+				frame = requestAnimationFrame(tick);
+			};
+			for (const type of inputs) window.addEventListener(type, stop, { capture: true, passive: true });
+			nsmaxReadingKeeper = stop;
+			frame = requestAnimationFrame(tick);
+		};
+	}
+	var nsmaxReadingKeeper = null;
 	function infinite(ctx) {
 		const comments = /^\/post-/.test(location.pathname);
 		// 评论下面「加载下一页」那一行第一帧就由 nsmaxReserveMoreRow 放好了（data-nsmax-early）：这里接着用它；这次不用的话收掉
@@ -197,7 +241,11 @@
 				// 否则会先平铺画出来，等页面变化监听 100ms 后再收进楼中楼或整理徽章，看起来就是一跳
 				const tidy = () => {
 					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
+					// 站点写的英文时间（「3 hours ago」）换成中文：以前等下一轮整页整理才换，字变短、楼中楼每条矮 21px，正在看的内容跟着上移
+					nsmaxTry("nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes());
 					if (comments) {
+						// 操作按钮换成主题图标：以前要等下一轮整页整理（约 100–170ms），这期间新楼层露着原站的图标，换完每条楼中楼矮 21px
+						nsmaxTry("nsmaxCleanPostActions", nsmaxCleanPostActions);
 						nsmaxTry("nsmaxGroupFloorActions", nsmaxGroupFloorActions);
 						nsmaxTry("nsmaxGroupNestedReplies", nsmaxGroupNestedReplies);
 						nsmaxTry("nsmaxDecorateFloorBoxes", nsmaxDecorateFloorBoxes);
@@ -217,9 +265,11 @@
 					await nsmaxNextPaint();
 					if (ctx.signal.aborted) return;
 					const started = performance.now();
+					const keep = nsmaxReadingPoint(list);
 					do appendOne(fresh[index++]);
 					while (index < fresh.length && performance.now() - started < 8);
 					tidy();
+					keep?.();
 				}
 				visited.add(url.href);
 				if (!manual) autoLoads++;
@@ -227,8 +277,12 @@
 				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
+					const keep = nsmaxReadingPoint(list);
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
+					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）
+					nsmaxTry("nsmaxTidyPagers", () => nsmaxTidyPagers(targetPager.parentElement || document));
+					keep?.();
 				}
 				const href = (pager || page).querySelector("a.pager-next")?.getAttribute("href");
 				next = href ? new URL(href, url).href : void 0;

@@ -212,6 +212,7 @@
 				nsmaxHoldFirstPaint();
 				if (options.minimalHeader) injectMinimalHeaderStyles();
 				startEarlyPass(options);
+				nsmaxWatchPostMenus();
 				// Userscripts 等设置时盖的那层（nsmaxBootCover）：主题和启动遮罩都放好了，同一个任务里撤，中间不会画出原站
 				nsmaxReleaseBootCover?.();
 			} catch (error) {
@@ -838,6 +839,36 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			observer.disconnect();
 			queueMicrotask(step);
 		}
+	}
+	// 站点（Vue）晚挂上来的操作菜单当场认出来（2026-12-13）：主帖的「点赞 / 收藏…」和楼层的「回复 / 引用…」是站点脚本跑起来以后才放进页面的，
+	// 以前要等下一轮整页整理（一两帧到一百多毫秒）才加上主题认的类名、换成主题图标，这期间露着原站的样式，换完主帖矮 14px、
+	// 每条楼中楼矮 21px（iPhone 实测原样露 60–100ms）。现在菜单一放进页面，画出来之前就整理好
+	function nsmaxWatchPostMenus() {
+		if (nsmaxPageKind() !== "post" || typeof MutationObserver !== "function") return;
+		const tag = (menu) => {
+			if (menu.closest(".nsk-post")) {
+				if (!menu.classList.contains("topic-actions")) menu.classList.add("topic-actions");
+			} else if (menu.parentElement?.matches("ul.comments li.content-item")) {
+				// 收进楼中楼的回复不在 ul.comments 下面一层了，类名照旧只给楼层本身的菜单加（和整页整理一样），图标都换
+				if (menu.parentElement.parentElement?.matches("ul.comments") && !menu.classList.contains("post-ops")) menu.classList.add("post-ops");
+			} else return;
+			nsmaxTry("menus:nsmaxCleanPostActions", () => nsmaxCleanPostActions(menu));
+		};
+		const observer = new MutationObserver((records) => {
+			const menus = new Set();
+			for (const record of records) {
+				// 站点有时先放一个空菜单，再往里加按钮：加按钮时也要整理
+				const host = record.target.nodeType === 1 ? record.target.closest(".comment-menu") : null;
+				if (host) menus.add(host);
+				for (const node of record.addedNodes) {
+					if (node.nodeType !== 1) continue;
+					if (node.classList.contains("comment-menu")) menus.add(node);
+					else if (node.firstElementChild) for (const menu of node.getElementsByClassName("comment-menu")) menus.add(menu);
+				}
+			}
+			for (const menu of menus) tag(menu);
+		});
+		whenBody((body) => observer.observe(body, { childList: true, subtree: true }));
 	}
 	function whenBody(callback) {
 		if (document.body) return callback(document.body);
