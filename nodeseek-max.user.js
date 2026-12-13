@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.106
+// @version      1.9.107
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -890,7 +890,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.106";
+	var NSMAX_VERSION = "1.9.107";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -18084,6 +18084,9 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		// 会话列表上次画的内容：轮询、读完未读数都会调 renderList，内容没变就不重建（以前每次重建，头像图跟着闪一下）
 		let listSignature = "";
 		let threadKey = "", threadBusy = false;
+		// 聊天顶上现在显示的对方名字：「加载更早」按钮会沿用好几轮，点的时候按这个名字重画，不用它建好那一刻的名字
+		// （先按本地存档画、那时还只知道「用户 123」，服务器回来换成真名以后按钮没重建，一点名字又变回「用户 123」）
+		let threadPeer = "";
 		let routeController = new AbortController(), threadController = new AbortController();
 		const owner = () => unsafeWindow$1.__config__?.user?.member_id;
 		const panelValid = () => !ctx.signal.aborted && !root.hidden && owner() === account;
@@ -18354,6 +18357,11 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		}
 		function renderThread(id, peerName, messages, first) {
 			if (!valid() || active !== id) return;
+			if (threadPeer !== peerName) {
+				threadPeer = peerName;
+				// 已经画好的消息行里对方头像的替代文字跟着换（名字从旧名、「用户 123」换成现在的名字时不为这个重建整段消息）
+				for (const avatar of thread.querySelectorAll(":scope > .nspp-messages-message:not(.is-mine) .nspp-messages-avatar")) avatar.alt = peerName;
+			}
 			const system = peerName === "系统通知" || peerName === "系统消息";
 			thread.classList.toggle("is-system-thread", system);
 			name.textContent = peerName === "系统通知" ? "系统消息" : peerName;
@@ -18387,7 +18395,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 					// 早的记录加在上面：原来最上面那条消息留在原处（锚在消息上，不锚在时间分隔线上：前面补上更早的消息以后，分隔线可能就不要了）
 					scroller.hold(thread.querySelector(":scope > .nspp-messages-message"));
 					visibleHistory.set(id, limit + 200);
-					renderThread(id, peerName, histories.get(id) || messages, false);
+					renderThread(id, threadPeer || peerName, histories.get(id) || messages, false);
 				});
 				return earlier;
 			});
