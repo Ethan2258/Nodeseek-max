@@ -1,4 +1,106 @@
 	var nsmax_messages_sb = /* 构建生成：theme/messages.css */ "";
+	// 聊天记录的滚动位置（2026-12-13）：在最底下时一直贴着底，往上翻着看时看的那一条不动。
+	// 以前每次刷新都整块重建、按「离底部多远」临时判断：重建后图片要重新加载，内容先塌后撑，
+	// Chrome 靠浏览器的滚动锚定拉回来，iPhone Safari 没有滚动锚定，撑开后画面就停在上面几屏（发完消息过一会儿就「翻上去」）。
+	// 现在：贴底与否只看用户自己的滚动；内容长高（图片到了、换行）时贴底的跟到底，没贴底的按视口最上面那一条补回位移。
+	// 浏览器自带的滚动锚定关掉（overflow-anchor: none），免得和这里各补一次
+	function nsmaxChatScroller(thread, signal) {
+		const BOTTOM = 48;
+		// held：调用方已经指定了锚点（「加载更早的记录」），接下来那次重画不要换成别的
+		let pinned = true, anchor = null, anchorTop = 0, frame = 0, held = false;
+		// 这里自己滚到的位置：滚动事件要到下一帧才发，那时可能又有图片撑开了；按那时离底多远判断会把「贴底」误判成「用户往上翻了」
+		let ownTop = -1, heldGap = -1;
+		const scrollTo = (top) => {
+			thread.scrollTop = top;
+			ownTop = thread.scrollTop;
+		};
+		thread.style.setProperty("overflow-anchor", "none");
+		const visible = () => thread.clientHeight > 0;
+		const gap = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+		const offset = (el) => el.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+		// 视口最上面露出来的那一条（子元素从上到下排着，二分查找，只量十来个元素）
+		function pick() {
+			anchor = null;
+			if (pinned || !visible()) return;
+			const items = thread.children, base = thread.getBoundingClientRect().top;
+			let lo = 0, hi = items.length - 1, found = -1;
+			while (lo <= hi) {
+				const mid = (lo + hi) >> 1;
+				if (items[mid].getBoundingClientRect().bottom - base > 0) {
+					found = mid;
+					hi = mid - 1;
+				} else lo = mid + 1;
+			}
+			if (found < 0) return;
+			anchor = items[found];
+			anchorTop = offset(anchor);
+		}
+		function settle() {
+			if (!visible()) return;
+			// 指定的锚点被删掉了：保持离底部的距离（和以前「加载更早」的算法一样）
+			const fallback = held && anchor?.parentElement !== thread ? heldGap : -1;
+			held = false;
+			heldGap = -1;
+			if (fallback >= 0 && !pinned) {
+				scrollTo(thread.scrollHeight - fallback);
+				pick();
+				return;
+			}
+			if (pinned) {
+				const bottom = thread.scrollHeight - thread.clientHeight;
+				if (Math.abs(thread.scrollTop - bottom) >= 1) scrollTo(bottom);
+				return;
+			}
+			if (anchor?.parentElement === thread) {
+				const delta = offset(anchor) - anchorTop;
+				if (Math.abs(delta) >= 1) scrollTo(thread.scrollTop + delta);
+			}
+			pick();
+		}
+		thread.addEventListener("scroll", () => {
+			if (!visible()) return;
+			// 是这里自己滚的：贴底与否不变
+			if (ownTop >= 0 && Math.abs(thread.scrollTop - ownTop) < 1) return;
+			ownTop = -1;
+			pinned = gap() < BOTTOM;
+			if (!frame) frame = requestAnimationFrame(() => {
+				frame = 0;
+				pick();
+			});
+		}, { passive: true, signal });
+		const resize = typeof ResizeObserver === "function" ? new ResizeObserver(settle) : void 0;
+		resize?.observe(thread);
+		// 没有 ResizeObserver 的老浏览器：图片加载完时补一次
+		if (!resize) thread.addEventListener("load", settle, { capture: true, signal });
+		signal.addEventListener("abort", () => {
+			resize?.disconnect();
+			cancelAnimationFrame(frame);
+		}, { once: true });
+		return {
+			get pinned() {
+				return pinned;
+			},
+			// 打开会话、自己发消息：回到底部并贴住
+			pin() {
+				pinned = true;
+				anchor = null;
+				settle();
+			},
+			// 改 DOM 之前记下锚点（贴底时不用记）；el：指定锚点（「加载更早的记录」用第一条消息）
+			hold(el) {
+				if (pinned || !visible() || held) return;
+				if (el?.parentElement === thread) {
+					anchor = el;
+					anchorTop = offset(el);
+					held = true;
+					heldGap = thread.scrollHeight - thread.scrollTop;
+				} else pick();
+			},
+			settle,
+			watch: (el) => resize?.observe(el),
+			unwatch: (el) => resize?.unobserve(el)
+		};
+	}
 	function mountChat(ctx, account) {
 		_css(nsmax_messages_sb, true);
 		const lifetime = new AbortController();
@@ -72,6 +174,15 @@
 		thread.tabIndex = 0;
 		const empty = element("div", "nspp-messages-empty", "选择左侧会话，开始聊天");
 		thread.append(empty);
+		const scroller = nsmaxChatScroller(thread, ctx.signal);
+		// 聊天记录里已经画好的节点（每条消息、时间分隔线、「加载更早」按钮）：键 → { node, sig }。
+		// 刷新时内容没变的节点原样留着（图片不重新加载、高度不塌），只补新的、换改了的、删没了的
+		const threadNodes = new Map();
+		const setThread = (...nodes) => {
+			for (const { node } of threadNodes.values()) scroller.unwatch(node);
+			threadNodes.clear();
+			thread.replaceChildren(...nodes);
+		};
 		const status = element("p", "nspp-messages-status");
 		status.setAttribute("role", "status");
 		const retrySync = button("重试", "nspp-messages-sync-retry");
@@ -131,6 +242,8 @@
 		let category;
 		let countsBusy = false;
 		let listPageSignature = "";
+		// 会话列表上次画的内容：轮询、读完未读数都会调 renderList，内容没变就不重建（以前每次重建，头像图跟着闪一下）
+		let listSignature = "";
 		let threadKey = "", threadBusy = false;
 		let routeController = new AbortController(), threadController = new AbortController();
 		const owner = () => unsafeWindow$1.__config__?.user?.member_id;
@@ -270,11 +383,21 @@
 		}
 		function renderList() {
 			const query = search.value.trim().toLocaleLowerCase();
+			const items = [...peers.values()].sort((a, b) => Number(b.name === "系统通知") - Number(a.name === "系统通知") || time(b.latest.created_at) - time(a.latest.created_at)).filter((peer) => (peer.name === "系统通知" || !blockedMembers.has(peer.id, peer.name)) && (!query || `${peer.name} ${peer.latest.content}`.toLocaleLowerCase().includes(query)));
+			const showEmpty = !items.length && listReady && !listBusy && !listStatus.textContent;
+			const signature = JSON.stringify([query, active, showEmpty, items.map((peer) => [peer.id, peer.name, peer.latest.sender_id, peer.latest.content, peer.latest.created_at, !!peer.unread])]);
+			if (signature === listSignature && conversations.isConnected) {
+				// 只有「3 分钟前」这类相对时间会跟着时间变：原地换字
+				for (const date of conversations.querySelectorAll(".nspp-messages-peer-title > time")) {
+					const formatted = forumTime(date.dateTime);
+					if (formatted && date.textContent !== formatted.text) date.textContent = formatted.text;
+				}
+				observeMore();
+				return;
+			}
+			listSignature = signature;
 			conversations.replaceChildren();
-			const items = [...peers.values()].sort((a, b) => Number(b.name === "系统通知") - Number(a.name === "系统通知") || time(b.latest.created_at) - time(a.latest.created_at));
 			for (const peer of items) {
-				if (peer.name !== "系统通知" && blockedMembers.has(peer.id, peer.name)) continue;
-				if (query && !`${peer.name} ${peer.latest.content}`.toLocaleLowerCase().includes(query)) continue;
 				const row = element("div", "nspp-messages-peer");
 				row.tabIndex = 0;
 				row.setAttribute("role", "button");
@@ -315,7 +438,7 @@
 				row.addEventListener("click", () => navigate(peer.id), { signal: ctx.signal });
 				conversations.append(row);
 			}
-			if (!conversations.childElementCount && listReady && !listBusy && !listStatus.textContent) conversations.append(element("p", "nspp-messages-list-status", query ? "没有匹配的会话" : "还没有私信会话"));
+			if (showEmpty) conversations.append(element("p", "nspp-messages-list-status", query ? "没有匹配的会话" : "还没有私信会话"));
 			observeMore();
 		}
 		blockedMembers.subscribe(() => {
@@ -416,68 +539,113 @@
 				])
 			]);
 			if (key === threadKey && !first) return;
-			const nearBottom = first || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 100;
-			const scrollTop = thread.scrollTop;
-			thread.replaceChildren();
-			let previous = 0;
-			if (messages.length > limit) {
+			// 要显示的节点按顺序列出来：内容没变（sig 相同）的沿用已经画好的
+			const wanted = [];
+			const want = (nodeKey, sig, build) => wanted.push({ nodeKey, sig, build });
+			if (messages.length > limit) want("earlier", `${id}:${limit}:${messages.length}`, () => {
 				const earlier = button(`加载更早的本地记录（还有 ${messages.length - limit} 条）`, "nspp-messages-earlier");
 				earlier.addEventListener("click", () => {
-					const oldHeight = thread.scrollHeight, oldTop = thread.scrollTop;
+					// 早的记录加在上面：原来最上面那条消息留在原处（锚在消息上，不锚在时间分隔线上：前面补上更早的消息以后，分隔线可能就不要了）
+					scroller.hold(thread.querySelector(":scope > .nspp-messages-message"));
 					visibleHistory.set(id, limit + 200);
 					renderThread(id, peerName, histories.get(id) || messages, false);
-					thread.scrollTop = oldTop + thread.scrollHeight - oldHeight;
 				});
-				thread.append(earlier);
-			}
+				return earlier;
+			});
+			let previous = 0;
 			for (const message of visible) {
 				const timestamp = time(message.created_at);
+				const rowKey = messageKey(message);
 				if (!system && timestamp && (!previous || timestamp - previous > 3e5)) {
-					const stamp = element("time", "nspp-messages-stamp", forumTime(message.created_at)?.full || "");
-					stamp.dateTime = message.created_at;
-					thread.append(stamp);
+					const text = forumTime(message.created_at)?.full || "";
+					want(`stamp:${rowKey}`, `${text}\n${message.created_at}`, () => {
+						const stamp = element("time", "nspp-messages-stamp", text);
+						stamp.dateTime = message.created_at;
+						return stamp;
+					});
 				}
 				previous = timestamp;
 				const mine = message.sender_id === account;
-				const row = element("div", `nspp-messages-message${mine ? " is-mine" : system ? " is-system" : ""}`);
-				const avatar = element("img", "nspp-messages-avatar");
-				avatar.src = !mine && peerName === "系统通知" ? notificationAvatar("system") : `/avatar/${message.sender_id}.png`;
-				avatar.alt = mine ? "我" : peerName;
-				avatar.loading = "lazy";
-				const bubble = element("div", "nspp-messages-bubble");
 				const isMarkdown = message.is_markdown !== false && message.is_markdown !== 0;
-				bubble.classList.toggle("is-markdown", isMarkdown);
-				bubble.append(renderMessageMarkdown(message.content, isMarkdown));
-				if (system && !mine) {
-					// 左边一列换成种类小标（新帖 / 鸡腿 / 点赞…，各一种颜色）；正文里用户名加粗、「新的帖子」「评论」这类链接用同一种颜色
-					const tag = nsmaxSystemTag(message.content);
-					row.dataset.nsmaxKind = tag.dataset.nsmaxKind;
-					for (const link of bubble.querySelectorAll("a[href]")) {
-						if (link.querySelector("img")) continue;
-						const user = /\/space\/\d+/.test(link.getAttribute("href") || "");
-						link.classList.add(user ? "nspp-messages-system-user" : "nspp-messages-system-target");
-						// 「你关注的用户stgunner发布了」：用户名和汉字之间站点没留空格，补一个（「被用户 heming 投喂鸡腿」本来就有，不重复；挨着标点、括号、@ 时不加）
-						if (!user) continue;
-						const before = link.previousSibling, after = link.nextSibling;
-						if (before?.nodeType === 3 && /[\w\u4e00-\u9fff]$/.test(before.data)) before.data += " ";
-						if (after?.nodeType === 3 && /^[\w\u4e00-\u9fff]/.test(after.data)) after.data = " " + after.data;
-					}
-					row.append(tag, bubble);
-				} else row.append(!mine && peerName === "系统通知" ? avatar : avatarLink(avatar, message.sender_id), bubble);
-				thread.append(row);
-				if (system && !mine) {
-					const date = forumTime(message.created_at);
-					if (date) {
-						const stamp = element("time", "nspp-messages-system-time", date.text);
-						stamp.dateTime = message.created_at;
-						stamp.title = date.full;
-						row.append(stamp);
-					}
+				want(`row:${rowKey}`, JSON.stringify([mine, system, peerName === "系统通知", message.sender_id, message.content, isMarkdown, system && !mine ? message.created_at : ""]), () => messageRow(message, mine, system, isMarkdown, peerName));
+			}
+			if (!messages.length) want("empty", "", () => element("div", "nspp-messages-empty", "还没有聊天记录，发送第一条消息吧"));
+			scroller.hold();
+			// 本地刚发的那条换成服务器回来的同一条（键从 local: 变成 server:）：内容一样就接着用原来的节点，不换掉重画
+			const spare = new Map();
+			const keys = new Set(wanted.map((item) => item.nodeKey));
+			for (const [nodeKey, entry] of threadNodes) if (!keys.has(nodeKey)) {
+				if (!spare.has(entry.sig)) spare.set(entry.sig, entry);
+				threadNodes.delete(nodeKey);
+			}
+			const nodes = wanted.map(({ nodeKey, sig, build }) => {
+				let entry = threadNodes.get(nodeKey);
+				if (entry?.sig !== sig) {
+					const reuse = spare.get(sig);
+					if (reuse) spare.delete(sig);
+					entry = reuse || { node: build(), sig };
+					threadNodes.set(nodeKey, entry);
+				}
+				return entry.node;
+			});
+			const keep = new Set(nodes);
+			for (const child of [...thread.children]) if (!keep.has(child)) {
+				scroller.unwatch(child);
+				child.remove();
+			}
+			let cursor = thread.firstElementChild;
+			for (const node of nodes) {
+				if (node === cursor) {
+					cursor = cursor.nextElementSibling;
+					continue;
+				}
+				thread.insertBefore(node, cursor);
+				scroller.watch(node);
+			}
+			// 系统消息右边的「3 分钟前」：沿用的节点不重建，字在这里跟着时间换
+			if (system) for (const stamp of thread.querySelectorAll("time.nspp-messages-system-time")) {
+				const date = forumTime(stamp.dateTime);
+				if (date && stamp.textContent !== date.text) stamp.textContent = date.text;
+			}
+			threadKey = key;
+			if (first) scroller.pin();
+			else scroller.settle();
+		}
+		function messageRow(message, mine, system, isMarkdown, peerName) {
+			const row = element("div", `nspp-messages-message${mine ? " is-mine" : system ? " is-system" : ""}`);
+			const avatar = element("img", "nspp-messages-avatar");
+			avatar.src = !mine && peerName === "系统通知" ? notificationAvatar("system") : `/avatar/${message.sender_id}.png`;
+			avatar.alt = mine ? "我" : peerName;
+			avatar.loading = "lazy";
+			const bubble = element("div", "nspp-messages-bubble");
+			bubble.classList.toggle("is-markdown", isMarkdown);
+			bubble.append(renderMessageMarkdown(message.content, isMarkdown));
+			if (system && !mine) {
+				// 左边一列换成种类小标（新帖 / 鸡腿 / 点赞…，各一种颜色）；正文里用户名加粗、「新的帖子」「评论」这类链接用同一种颜色
+				const tag = nsmaxSystemTag(message.content);
+				row.dataset.nsmaxKind = tag.dataset.nsmaxKind;
+				for (const link of bubble.querySelectorAll("a[href]")) {
+					if (link.querySelector("img")) continue;
+					const user = /\/space\/\d+/.test(link.getAttribute("href") || "");
+					link.classList.add(user ? "nspp-messages-system-user" : "nspp-messages-system-target");
+					// 「你关注的用户stgunner发布了」：用户名和汉字之间站点没留空格，补一个（「被用户 heming 投喂鸡腿」本来就有，不重复；挨着标点、括号、@ 时不加）
+					if (!user) continue;
+					const before = link.previousSibling, after = link.nextSibling;
+					if (before?.nodeType === 3 && /[\w\u4e00-\u9fff]$/.test(before.data)) before.data += " ";
+					if (after?.nodeType === 3 && /^[\w\u4e00-\u9fff]/.test(after.data)) after.data = " " + after.data;
+				}
+				row.append(tag, bubble);
+			} else row.append(!mine && peerName === "系统通知" ? avatar : avatarLink(avatar, message.sender_id), bubble);
+			if (system && !mine) {
+				const date = forumTime(message.created_at);
+				if (date) {
+					const stamp = element("time", "nspp-messages-system-time", date.text);
+					stamp.dateTime = message.created_at;
+					stamp.title = date.full;
+					row.append(stamp);
 				}
 			}
-			if (!messages.length) thread.append(element("div", "nspp-messages-empty", "还没有聊天记录，发送第一条消息吧"));
-			threadKey = key;
-			thread.scrollTop = nearBottom ? thread.scrollHeight : scrollTop;
+			return row;
 		}
 		async function loadThread(first = false) {
 			const id = active;
@@ -495,7 +663,7 @@
 				else {
 					const loading = element("div", "nspp-messages-empty nspp-sweep-shine", "正在加载聊天记录…");
 					loading.setAttribute("aria-busy", "true");
-					thread.replaceChildren(loading);
+					setThread(loading);
 				}
 				status.textContent = "";
 			}
@@ -568,7 +736,7 @@
 					const cached = histories.get(id) || [];
 					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : nsmaxErrorText(error, "聊天记录读取失败");
 					retrySync.hidden = false;
-					if (first && !cached.length) thread.replaceChildren(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
+					if (first && !cached.length) setThread(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -616,16 +784,15 @@
 				return;
 			}
 			if (!valid() || active !== id) return;
-			const known = new Set((histories.get(id) || []).map((row) => row.id).filter((row) => row.id !== void 0));
-			const fresh = incoming.filter((row) => row.id === void 0 || !known.has(row.id));
+			// 以前这里先取出 id 再按 row.id 过滤，集合永远是空的：每 12 秒都当成有新消息，重画会话列表、整段写一遍本地存档
+			const known = new Set((histories.get(id) || []).map(messageKey));
+			const fresh = incoming.filter((row) => !known.has(messageKey(row)));
 			if (!fresh.length) return;
 			const peerName = peers.get(id)?.name || `用户 ${id}`;
-			const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
 			const messages = mergeMessages(histories.get(id) || [], incoming);
 			histories.set(id, messages);
+			// 在底部就跟到底，正在翻历史时不打断（见 nsmaxChatScroller）
 			renderThread(id, peerName, messages, false);
-			// 原来就在底部才跟到底：用户正在翻历史时不打断
-			if (atBottom) thread.scrollTop = thread.scrollHeight;
 			const latest = messages.at(-1);
 			if (latest) peers.set(id, { id, name: peerName, latest, unread: false });
 			renderList();
@@ -735,6 +902,8 @@
 			threadController.abort();
 			threadBusy = false;
 			threadKey = "";
+			// 换会话：上一个会话画好的节点（包括「加载更早」按钮，它记着是哪个会话）一个都不留
+			setThread();
 			userCard.show(id && peers.get(id)?.name !== "系统通知" ? id : void 0, id ? peers.get(id)?.name : "");
 			retrySync.hidden = true;
 			retrySync.disabled = false;
@@ -752,7 +921,7 @@
 			updateSend();
 			renderList();
 			if (id) loadThread(true);
-			else thread.replaceChildren(empty);
+			else setThread(empty);
 		}
 		composer.addEventListener("submit", async (event) => {
 			event.preventDefault();

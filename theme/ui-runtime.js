@@ -7617,6 +7617,13 @@ function nsmaxTagStructure() {
 			return parsedConfig||config;
 		}};
 	}
+	// 帖子页返回时按哪一层楼对齐（2026-12-13）：只记 scrollY 的话，返回后上面的图片、楼层还没排好，按旧高度滚过去差出几百像素，
+	// 等它们排好又整页一跳（iPhone 实测先跳 150px、再跳 840px，最后还差 314px）。记下视口顶上那一层楼和它离视口顶多远，恢复时对齐这一层
+	function nsmaxTouchScrollAnchor() {
+		if (!/^\/post-/.test(location.pathname)) return null;
+		const el = document.elementFromPoint(innerWidth / 2, Math.min(120, innerHeight / 3))?.closest("#nsk-body-left .content-item[id]");
+		return el?.id ? { id: el.id, top: Math.round(el.getBoundingClientRect().top) } : null;
+	}
 	// 手机历史条目各自保存位置；原生回退偶尔会按重排前的锚点上移 80px，等主布局就绪后校正一次。
 	function nsmaxKeepTouchScroll(ctx, media) {
 		if (!media.matches) return () => {};
@@ -7640,40 +7647,76 @@ function nsmaxTagStructure() {
 			sessionStorage.setItem(indexKey, JSON.stringify(ids.slice(-80)));
 		} catch { return () => {}; }
 		let restoring = media.matches && performance.getEntriesByType("navigation")[0]?.type === "back_forward" && previous?.href === location.href && previous.width === innerWidth && Number.isFinite(previous.y) && previous.y >= 0;
-		let cancelled = false, frame = 0, timer = 0, lastSaved = 0;
+		let cancelled = false, frame = 0, timer = 0, lastSaved = 0, trail = 0;
+		// 离页（pagehide）那一刻浏览器已经不排版了，取不到屏幕上的楼层：沿用同一位置上次量到的
+		let lastAnchor = null;
 		const save = (leaving = false) => {
 			if ((!leaving && !media.matches) || restoring || root.hasAttribute("data-nsmax-mobile-lock")) return;
 			try {
+				let anchor = leaving ? null : nsmaxTouchScrollAnchor();
+				if (anchor) lastAnchor = { y: scrollY, anchor };
+				else if (lastAnchor && Math.abs(lastAnchor.y - scrollY) < 2) anchor = lastAnchor.anchor;
 				// history.state 只保存条目标识；滚动位置更新单独写入会话缓存。
-				sessionStorage.setItem(storageKey, JSON.stringify({ href: location.href, x: scrollX, y: scrollY, width: innerWidth }));
+				sessionStorage.setItem(storageKey, JSON.stringify({ href: location.href, x: scrollX, y: scrollY, width: innerWidth, anchor }));
 				lastSaved = Date.now();
 			} catch {}
 		};
 		nsmaxKeepTouchScroll.save = save;
 		const observer = new MutationObserver(() => schedule());
-		const restore = () => {
-			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
+		// 要滚到哪：记下的那一层楼还在就按它对齐，否则（自动翻页接上来的楼层，返回后没有了）按原来的 scrollY
+		const anchored = () => {
+			const id = previous?.anchor?.id, el = id ? document.getElementById(id) : null;
+			// 藏起来的楼层（返回前拉黑了作者、切到只看楼主）量出来是 0，跟着它会一路往上滚
+			return el?.matches(".content-item") && el.getClientRects().length ? el : null;
+		};
+		const targetY = () => {
+			const el = anchored();
+			return el ? scrollY + el.getBoundingClientRect().top - previous.anchor.top : previous.y;
+		};
+		const jump = (y) => {
 			const old = root.style.getPropertyValue("scroll-behavior"), priority = root.style.getPropertyPriority("scroll-behavior");
 			root.style.setProperty("scroll-behavior", "auto", "important");
-			window.scrollTo(Number(previous.x) || 0, previous.y);
+			window.scrollTo(Number(previous.x) || 0, y);
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
-			if (document.readyState === "complete") { restoring = false; observer.disconnect(); save(); }
 		};
+		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒
+		let pinFrame = 0, pinUntil = 0;
+		const pin = () => {
+			cancelAnimationFrame(pinFrame);
+			if (cancelled || !anchored() || performance.now() > pinUntil) return;
+			const y = targetY();
+			if (Math.abs(y - scrollY) >= 1) jump(y);
+			pinFrame = requestAnimationFrame(pin);
+		};
+		const restore = () => {
+			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
+			jump(targetY());
+			if (document.readyState === "complete") {
+				restoring = false; observer.disconnect(); save();
+				if (anchored()) { pinUntil = Math.min(performance.now() + 1000, pinStarted + 1e4); pin(); }
+			}
+		};
+		const pinStarted = performance.now();
 		const schedule = () => {
 			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
 			cancelAnimationFrame(frame); clearTimeout(timer);
 			frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restore); });
 			timer = setTimeout(restore, 160);
 		};
-		const cancel = event => { cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer); if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) save(); };
+		const cancel = event => { cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer); if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) save(); };
 		for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) window.addEventListener(type, cancel, { capture: true, passive: true, signal: ctx.signal });
-		window.addEventListener("scroll", () => { if (Date.now() - lastSaved >= 1000) save(); }, { passive: true, signal: ctx.signal });
+		// 滚动中最多一秒记一次；停下 0.3 秒再记一次（离页时用的就是停下那一刻的位置和楼层）
+		window.addEventListener("scroll", () => {
+			if (Date.now() - lastSaved >= 1000) save();
+			clearTimeout(trail);
+			trail = setTimeout(save, 300);
+		}, { passive: true, signal: ctx.signal });
 		if (restoring) {
 			observer.observe(root, { attributes: true, attributeFilter: ["data-nsmax-mounting"] });
 			window.addEventListener("load", schedule, { once: true, signal: ctx.signal });
 			schedule();
 		}
-		return () => { if (nsmaxKeepTouchScroll.save === save) delete nsmaxKeepTouchScroll.save; observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer); };
+		return () => { if (nsmaxKeepTouchScroll.save === save) delete nsmaxKeepTouchScroll.save; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer); clearTimeout(trail); };
 	}
 	function nsmaxMountTouchUi(ctx) {
 		const root = document.documentElement;

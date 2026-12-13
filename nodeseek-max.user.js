@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.105
+// @version      1.9.106
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -890,7 +890,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.105";
+	var NSMAX_VERSION = "1.9.106";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -2219,6 +2219,10 @@ var nsmaxRedirecting = false;
 				if (target === document.body && [...record.addedNodes, ...record.removedNodes].every(themedShell)) return false;
 				if (textOnly(record) && target?.closest(".nsmax-author-col, button.nspp-action, time, .info-last-comment-time")) return false;
 				if (iconSwapOnly(record)) return false;
+				// 通知页换成新版消息中心以后，站点原版的私信页还在里面藏着，每 10 秒自己取一次消息、重画一遍：
+				// 藏着的部分怎么变都不用整页整理（以前私信开着时每 10 秒整页整理一轮）
+				// （只在主题开着时：藏起原版页面的样式在主题里，主题关着时原版页面看得见，照常整理）
+				if (themed && target?.closest(".nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs)")) return false;
 				// .xterm：NodeSeek 把 ANSI 代码块渲染成的终端，内部节点频繁重画，和脚本的整理无关
 				const meaningful = !target?.closest(".xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover");
 				// 记下第一条引起整理的变动在哪（nsmax:batch 标记的 detail 里，排查真站上晚到的那一轮是谁引起的）
@@ -3758,6 +3762,50 @@ var nsmaxRedirecting = false;
 			requestAnimationFrame(() => setTimeout(finish, 0));
 		});
 	}
+	// 正在看的地方不动（2026-12-13）：接上来的楼层里有回复上面楼层的楼中楼，整理时会挪进视口上方的楼层，把正在看的内容往下顶。
+	// iPhone Safari 没有滚动锚定，接一页跳 150–1058px（实测）；Chrome 自己会补，补过了这里量到的位移就是 0，不会补两次。
+	// 先记下视口三成高处的那个元素，接完、整理完按它的位移滚回去；返回 undefined 表示没找到可以对齐的元素。
+	// 只认列表里面或列表上面的元素：看着列表下面的「加载下一页」、页码、回复框时，接上来的楼层本来就该把它们往下推，
+	// 跟着它们滚的话新楼层全到了视口上方，按钮还在原处，马上又接下一页，一路接到最后一页
+	function nsmaxReadingPoint(list) {
+		const main = document.querySelector("#nsk-body-left");
+		if (!main || !list) return;
+		const box = main.getBoundingClientRect();
+		const el = document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
+		// 包着列表的外层（量到的是空白处）也不要：它的顶不会动，跟着它对齐等于没对齐
+		if (!el || !main.contains(el) || !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
+		const top = el.getBoundingClientRect().top;
+		// 这里自己滚到的位置：之后 scrollY 对不上，就是人在滚（手指拖着、惯性还在滑）或浏览器自己补过了，马上撒手
+		let expected = scrollY;
+		const settle = () => {
+			if (!el.isConnected) return false;
+			const moved = el.getBoundingClientRect().top - top;
+			if (Math.abs(moved) >= 1) window.scrollBy({ top: moved, behavior: "instant" });
+			expected = scrollY;
+			return true;
+		};
+		return () => {
+			if (!settle()) return;
+			// 接完以后还有晚一两轮的整理（楼中楼收起、页码收成一行，实测再缩 84–105px）：0.6 秒内人没再动就接着对齐；一滑、一点就撒手
+			nsmaxReadingKeeper?.();
+			const inputs = ["touchstart", "wheel", "pointerdown", "keydown"];
+			const until = performance.now() + 600;
+			let frame = 0;
+			const stop = () => {
+				cancelAnimationFrame(frame);
+				for (const type of inputs) window.removeEventListener(type, stop, true);
+				if (nsmaxReadingKeeper === stop) nsmaxReadingKeeper = null;
+			};
+			const tick = () => {
+				if (performance.now() > until || Math.abs(scrollY - expected) >= 1 || !settle()) return stop();
+				frame = requestAnimationFrame(tick);
+			};
+			for (const type of inputs) window.addEventListener(type, stop, { capture: true, passive: true });
+			nsmaxReadingKeeper = stop;
+			frame = requestAnimationFrame(tick);
+		};
+	}
+	var nsmaxReadingKeeper = null;
 	function infinite(ctx) {
 		const comments = /^\/post-/.test(location.pathname);
 		// 评论下面「加载下一页」那一行第一帧就由 nsmaxReserveMoreRow 放好了（data-nsmax-early）：这里接着用它；这次不用的话收掉
@@ -3957,7 +4005,11 @@ var nsmaxRedirecting = false;
 				// 否则会先平铺画出来，等页面变化监听 100ms 后再收进楼中楼或整理徽章，看起来就是一跳
 				const tidy = () => {
 					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
+					// 站点写的英文时间（「3 hours ago」）换成中文：以前等下一轮整页整理才换，字变短、楼中楼每条矮 21px，正在看的内容跟着上移
+					nsmaxTry("nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes());
 					if (comments) {
+						// 操作按钮换成主题图标：以前要等下一轮整页整理（约 100–170ms），这期间新楼层露着原站的图标，换完每条楼中楼矮 21px
+						nsmaxTry("nsmaxCleanPostActions", nsmaxCleanPostActions);
 						nsmaxTry("nsmaxGroupFloorActions", nsmaxGroupFloorActions);
 						nsmaxTry("nsmaxGroupNestedReplies", nsmaxGroupNestedReplies);
 						nsmaxTry("nsmaxDecorateFloorBoxes", nsmaxDecorateFloorBoxes);
@@ -3977,9 +4029,11 @@ var nsmaxRedirecting = false;
 					await nsmaxNextPaint();
 					if (ctx.signal.aborted) return;
 					const started = performance.now();
+					const keep = nsmaxReadingPoint(list);
 					do appendOne(fresh[index++]);
 					while (index < fresh.length && performance.now() - started < 8);
 					tidy();
+					keep?.();
 				}
 				visited.add(url.href);
 				if (!manual) autoLoads++;
@@ -3987,8 +4041,12 @@ var nsmaxRedirecting = false;
 				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
+					const keep = nsmaxReadingPoint(list);
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
+					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）
+					nsmaxTry("nsmaxTidyPagers", () => nsmaxTidyPagers(targetPager.parentElement || document));
+					keep?.();
 				}
 				const href = (pager || page).querySelector("a.pager-next")?.getAttribute("href");
 				next = href ? new URL(href, url).href : void 0;
@@ -15235,15 +15293,35 @@ var nsmaxRedirecting = false;
 			if (result?.success !== true) throw new Error(result?.message || "通知读取失败");
 			return result;
 		}
+		// 上次画的内容：每 60 秒的自动刷新、点开一条标已读都会调 render，内容没变就不重建（以前每次重建，头像图跟着闪一下）
+		let listSignature = "";
 		function render() {
 			const query = search.value.trim().toLocaleLowerCase();
+			const items = [...notices.values()].sort((a, b) => b.id - a.id).filter((item) => {
+				if (blockedMembers.has(item.commenter_id || item.member_id, item.commenter_name)) return false;
+				if (!query) return true;
+				const preview = extractNoticePreview(item);
+				return `${item.commenter_name || "用户"} ${preview.title} ${preview.snippet}`.toLocaleLowerCase().includes(query);
+			});
+			// 列表里只有「还没有通知」和第一次加载的骨架跟读取状态有关，状态字本身不在列表里
+			const showEmpty = !items.length && !busy && loaded && !info.textContent;
+			const skeleton = !items.length && busy && !notices.size && !query;
+			const signature = JSON.stringify([category, query, openInNewTab, showEmpty, skeleton, items.map((item) => [item.id, unread$1(item), item.created_at, item.content, item.post_title, item.title, item.commenter_name, item.commenter_id || item.member_id, noticeFloor(item)])]);
+			if (signature === listSignature && list.isConnected) {
+				// 只有「3 分钟前」这类相对时间会跟着时间变：原地换字
+				for (const stamp of list.querySelectorAll(".nsmax-notice-row time")) {
+					const date = forumTime(stamp.dateTime || "");
+					if (date && stamp.textContent !== date.text) stamp.textContent = date.text;
+				}
+				observeMore();
+				return;
+			}
+			listSignature = signature;
 			list.replaceChildren();
 			let seenUnread = false, divided = false;
-			for (const item of [...notices.values()].sort((a, b) => b.id - a.id)) {
-				if (blockedMembers.has(item.commenter_id || item.member_id, item.commenter_name)) continue;
+			for (const item of items) {
 				const actor = item.commenter_name || "用户";
 				const preview = extractNoticePreview(item);
-				if (query && !`${actor} ${preview.title} ${preview.snippet}`.toLocaleLowerCase().includes(query)) continue;
 				const fresh = unread$1(item);
 				if (fresh) seenUnread = true;
 				else if (seenUnread && !divided) {
@@ -15307,10 +15385,9 @@ var nsmaxRedirecting = false;
 				row.append(main);
 				list.append(row);
 			}
-			if (!list.childElementCount && !busy && loaded && !info.textContent) list.append(node("p", "nspp-messages-list-status nsmax-notice-empty", query ? "没有匹配的通知" : category === "atMe" ? "还没有提到你的通知" : "还没有收到主题回复"));
+			if (showEmpty) list.append(node("p", "nspp-messages-list-status nsmax-notice-empty", query ? "没有匹配的通知" : category === "atMe" ? "还没有提到你的通知" : "还没有收到主题回复"));
 			// 第一次打开（还一条都没有）时照通知行的样子放 6 行骨架（2026-11-21 逐帧记录：进通知页后列表空着约 0.3 秒，只有一行「正在加载…」，
 			// 然后几十行一下子冒出来）。状态字留给读屏，画面上藏起来
-			const skeleton = !list.childElementCount && busy && !notices.size && !query;
 			if (skeleton) {
 				for (const width of ["46%", "62%", "38%", "55%", "68%", "42%"]) {
 					const row = node("div", "nspp-messages-peer nsmax-notice-row nsmax-notice-skel");
@@ -17717,9 +17794,14 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		const card = document.createElement("section");
 		card.className = "nspp-chat-profile";
 		card.hidden = true;
+		// 聊天记录每刷新一次都会调到这里：同一个人就不重建（以前每次换一张新头像图，头像闪一下）
+		let shown = "";
 		return {
 			element: card,
 			show(id, name = "") {
+				const next = id ? `${id}\n${name}` : "";
+				if (next === shown && card.isConnected) return;
+				shown = next;
 				card.hidden = !id;
 				card.replaceChildren();
 				if (!id) return;
@@ -17755,6 +17837,108 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 	};
 	var preview = (text) => text.replace(/!\[[^\]]*\]\([^)]+\)/g, "[图片]").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\s+/g, " ").trim();
 	var unread = (message) => message.viewed === false || message.viewed === 0;
+	// 聊天记录的滚动位置（2026-12-13）：在最底下时一直贴着底，往上翻着看时看的那一条不动。
+	// 以前每次刷新都整块重建、按「离底部多远」临时判断：重建后图片要重新加载，内容先塌后撑，
+	// Chrome 靠浏览器的滚动锚定拉回来，iPhone Safari 没有滚动锚定，撑开后画面就停在上面几屏（发完消息过一会儿就「翻上去」）。
+	// 现在：贴底与否只看用户自己的滚动；内容长高（图片到了、换行）时贴底的跟到底，没贴底的按视口最上面那一条补回位移。
+	// 浏览器自带的滚动锚定关掉（overflow-anchor: none），免得和这里各补一次
+	function nsmaxChatScroller(thread, signal) {
+		const BOTTOM = 48;
+		// held：调用方已经指定了锚点（「加载更早的记录」），接下来那次重画不要换成别的
+		let pinned = true, anchor = null, anchorTop = 0, frame = 0, held = false;
+		// 这里自己滚到的位置：滚动事件要到下一帧才发，那时可能又有图片撑开了；按那时离底多远判断会把「贴底」误判成「用户往上翻了」
+		let ownTop = -1, heldGap = -1;
+		const scrollTo = (top) => {
+			thread.scrollTop = top;
+			ownTop = thread.scrollTop;
+		};
+		thread.style.setProperty("overflow-anchor", "none");
+		const visible = () => thread.clientHeight > 0;
+		const gap = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight;
+		const offset = (el) => el.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+		// 视口最上面露出来的那一条（子元素从上到下排着，二分查找，只量十来个元素）
+		function pick() {
+			anchor = null;
+			if (pinned || !visible()) return;
+			const items = thread.children, base = thread.getBoundingClientRect().top;
+			let lo = 0, hi = items.length - 1, found = -1;
+			while (lo <= hi) {
+				const mid = (lo + hi) >> 1;
+				if (items[mid].getBoundingClientRect().bottom - base > 0) {
+					found = mid;
+					hi = mid - 1;
+				} else lo = mid + 1;
+			}
+			if (found < 0) return;
+			anchor = items[found];
+			anchorTop = offset(anchor);
+		}
+		function settle() {
+			if (!visible()) return;
+			// 指定的锚点被删掉了：保持离底部的距离（和以前「加载更早」的算法一样）
+			const fallback = held && anchor?.parentElement !== thread ? heldGap : -1;
+			held = false;
+			heldGap = -1;
+			if (fallback >= 0 && !pinned) {
+				scrollTo(thread.scrollHeight - fallback);
+				pick();
+				return;
+			}
+			if (pinned) {
+				const bottom = thread.scrollHeight - thread.clientHeight;
+				if (Math.abs(thread.scrollTop - bottom) >= 1) scrollTo(bottom);
+				return;
+			}
+			if (anchor?.parentElement === thread) {
+				const delta = offset(anchor) - anchorTop;
+				if (Math.abs(delta) >= 1) scrollTo(thread.scrollTop + delta);
+			}
+			pick();
+		}
+		thread.addEventListener("scroll", () => {
+			if (!visible()) return;
+			// 是这里自己滚的：贴底与否不变
+			if (ownTop >= 0 && Math.abs(thread.scrollTop - ownTop) < 1) return;
+			ownTop = -1;
+			pinned = gap() < BOTTOM;
+			if (!frame) frame = requestAnimationFrame(() => {
+				frame = 0;
+				pick();
+			});
+		}, { passive: true, signal });
+		const resize = typeof ResizeObserver === "function" ? new ResizeObserver(settle) : void 0;
+		resize?.observe(thread);
+		// 没有 ResizeObserver 的老浏览器：图片加载完时补一次
+		if (!resize) thread.addEventListener("load", settle, { capture: true, signal });
+		signal.addEventListener("abort", () => {
+			resize?.disconnect();
+			cancelAnimationFrame(frame);
+		}, { once: true });
+		return {
+			get pinned() {
+				return pinned;
+			},
+			// 打开会话、自己发消息：回到底部并贴住
+			pin() {
+				pinned = true;
+				anchor = null;
+				settle();
+			},
+			// 改 DOM 之前记下锚点（贴底时不用记）；el：指定锚点（「加载更早的记录」用第一条消息）
+			hold(el) {
+				if (pinned || !visible() || held) return;
+				if (el?.parentElement === thread) {
+					anchor = el;
+					anchorTop = offset(el);
+					held = true;
+					heldGap = thread.scrollHeight - thread.scrollTop;
+				} else pick();
+			},
+			settle,
+			watch: (el) => resize?.observe(el),
+			unwatch: (el) => resize?.unobserve(el)
+		};
+	}
 	var nsmax_messages_sb = "/* ==========================================================================\n   NodeSeek Max 消息与通知中心（对齐 sb.sb 风格 & 1:1 复刻图四双栏架构）\n   ========================================================================== */\n\n/* 1. 宿主容器控制：隐藏原生重复容器与原生切页胶囊，保留单套优雅胶囊分类栏 */\nhtml[data-nsmax-theme] .nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs),\nhtml[data-nsmax-theme] .nspp-messages-container[data-nspp-message-view=native] > .nspp-messages,\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-container > .app-switch,\nhtml[data-nsmax-theme]:root:root:root .nsk-notification .app-switch,\nhtml[data-nsmax-theme]:root:root:root .app-switch {\n  display: none !important;\n}\n\n/* 顶部消息中心外层分类栏（单套优雅分类栏，sb.sb 胶囊风格） */\nhtml[data-nsmax-theme]:root:root:root .nsmax-message-tabs {\n  display: inline-flex !important;\n  align-items: center !important;\n  gap: 4px !important;\n  padding: 4px !important;\n  margin-bottom: 12px !important;\n  border-radius: 999px !important;\n  background: var(--panel, #18191c) !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.08)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nsmax-message-tabs a {\n  display: inline-flex !important;\n  align-items: center !important;\n  gap: 6px !important;\n  padding: 5px 14px !important;\n  border-radius: 999px !important;\n  color: var(--text-muted, rgba(255, 255, 255, 0.7)) !important;\n  font: 500 13px/1.4 var(--font-sans, system-ui, sans-serif) !important;\n  text-decoration: none !important;\n  transition: background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nsmax-message-tabs a:hover {\n  color: var(--text, #fff) !important;\n  background: var(--panel-hover, rgba(255, 255, 255, 0.06)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nsmax-message-tabs a[aria-current=\"page\"] {\n  color: var(--action-text, #fff) !important;\n  background: var(--action, #1c1c1e) !important;\n}\n\n\n/* 2. 消息中心主卡片容器：sb.sb 优雅深色面板 */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages {\n  display: flex !important;\n  flex-direction: column !important;\n  height: min(780px, calc(100dvh - 120px)) !important;\n  min-height: 480px !important;\n  overflow: hidden !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.08)) !important;\n  border-radius: 12px !important;\n  background: var(--panel, #18191c) !important;\n  color: var(--text, #fff) !important;\n  font: 13px/1.6 var(--font-sans, system-ui, sans-serif) !important;\n  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages [hidden],\nhtml[data-nsmax-theme]:root:root:root .nspp-messages[hidden],\nhtml[data-nsmax-theme]:root:root:root .nspp-messages textarea[hidden],\nhtml[data-nsmax-theme]:root:root:root .nspp-messages [hidden] textarea {\n  display: none !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages * {\n  box-sizing: border-box !important;\n  min-width: 0 !important;\n}\n\n/* 基础按钮样式：圆角胶囊、防折字、sb.sb 质感 */\nhtml[data-nsmax-theme] .nspp-messages button {\n  cursor: pointer !important;\n  display: inline-flex !important;\n  align-items: center !important;\n  justify-content: center !important;\n  gap: 5px !important;\n  min-height: 30px !important;\n  padding: 4px 12px !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.08)) !important;\n  border-radius: 999px !important;\n  background: var(--panel, #18191c) !important;\n  color: var(--text-muted, rgba(255, 255, 255, 0.7)) !important;\n  font: 500 12px/20px var(--font-sans, system-ui, sans-serif) !important;\n  white-space: nowrap !important;\n  flex: none !important;\n  min-width: max-content !important;\n}\n\n/* 过渡和下面的轻按下沉要比 sb-adapter.css 的全站动效规则重：那边 [data-nsmax-motion] :is(#nsk-head, #nsk-body-left, …) 里的\n   :is(button, a…) 统一写了 120ms 过渡、button:active 统一 transform: none（构建后带一个 ID 的分量），消息中心就挂在 #nsk-body-left 里，\n   v1.9.84 写在这里的过渡和轻按一直没生效（2026-11-28）。:is(#nsmax-lv, *) 什么都能匹配，只加分量；减弱动态那条再重一级 */\nhtml[data-nsmax-theme] .nspp-messages button:is(#nsmax-lv, *):is(#nsmax-b, *) {\n  transition: background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), border-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 100ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages button:hover {\n  background: var(--panel-hover, rgba(255, 255, 255, 0.06)) !important;\n  color: var(--text, #fff) !important;\n  border-color: var(--line, rgba(255, 255, 255, 0.15)) !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages button:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {\n  transform: translateY(1px) !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages button:disabled {\n  opacity: 0.5 !important;\n  cursor: default !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages svg {\n  width: 15px !important;\n  height: 15px !important;\n  flex: none !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages a {\n  color: var(--link, #60a5fa) !important;\n  text-decoration: none !important;\n}\n\n/* 3. 顶部 Header 栏 */\nhtml[data-nsmax-theme] .nspp-messages-top {\n  display: flex !important;\n  align-items: center !important;\n  justify-content: space-between !important;\n  gap: 12px !important;\n  min-height: 52px !important;\n  padding: 10px 16px !important;\n  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)) !important;\n  flex: none !important;\n  background: var(--panel, #18191c) !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages-heading {\n  display: flex !important;\n  align-items: center !important;\n  gap: 8px !important;\n  flex: 1 1 auto !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages-heading strong {\n  font-weight: 600 !important;\n  font-size: 14px !important;\n  overflow: hidden !important;\n  white-space: nowrap !important;\n  text-overflow: ellipsis !important;\n  color: var(--text, #fff) !important;\n}\n\nhtml[data-nsmax-theme] .nspp-messages-top-actions {\n  display: flex !important;\n  align-items: center !important;\n  gap: 8px !important;\n  margin-left: auto !important;\n  flex: none !important;\n}\n\n/* 4. 工作区双栏布局（左 300px，右 1fr 自适应） */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-workspace {\n  display: grid !important;\n  grid-template-columns: 300px minmax(0, 1fr) !important;\n  min-height: 0 !important;\n  flex: 1 1 auto !important;\n  overflow: hidden !important;\n}\n\n/* 5. 左侧边栏（永驻综合导航） */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-sidebar {\n  display: flex !important;\n  flex-direction: column !important;\n  min-height: 0 !important;\n  border-right: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)) !important;\n  background: var(--panel-alt, #1e2026) !important;\n  overflow: hidden !important;\n}\n\n/* 搜索栏 */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-search {\n  display: flex !important;\n  align-items: center !important;\n  gap: 8px !important;\n  padding: 12px 14px 10px !important;\n  flex: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-search input {\n  flex: 1 1 auto !important;\n  min-width: 0 !important;\n  height: 34px !important;\n  padding: 6px 12px !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.08)) !important;\n  border-radius: 8px !important;\n  background: var(--panel, #18191c) !important;\n  color: var(--text, #fff) !important;\n  font: 12px/20px var(--font-sans) !important;\n  outline: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-search input:focus {\n  border-color: var(--brand, #3b82f6) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-search button,\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-search .nspp-messages-back {\n  height: 34px !important;\n  padding: 0 12px !important;\n  border-radius: 8px !important;\n  white-space: nowrap !important;\n  word-break: keep-all !important;\n  writing-mode: horizontal-tb !important;\n  min-width: max-content !important;\n  flex: none !important;\n}\n\n/* 图四左侧快捷通知分类项导航 */\n\n/* 联系人列表 */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-contact-list {\n  overflow-y: auto !important;\n  overscroll-behavior: contain !important;\n  flex: 1 1 auto !important;\n  min-height: 0 !important;\n  padding: 4px 8px 10px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer {\n  display: flex !important;\n  align-items: center !important;\n  gap: 10px !important;\n  padding: 10px 10px !important;\n  margin: 2px 0 !important;\n  border-radius: 8px !important;\n  color: var(--text, #fff) !important;\n  border: 0 !important;\n  cursor: pointer !important;\n  transition: background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), box-shadow 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer:hover {\n  background: var(--panel-hover, rgba(255, 255, 255, 0.06)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer[aria-pressed=true],\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer[aria-current] {\n  background: var(--brand-soft, rgba(59, 130, 246, 0.12)) !important;\n  box-shadow: inset 3px 0 var(--brand, #3b82f6) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-avatar {\n  display: block !important;\n  width: 34px !important;\n  height: 34px !important;\n  border-radius: 8px !important;\n  object-fit: cover !important;\n  flex: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer-details {\n  display: flex !important;\n  flex-direction: column !important;\n  gap: 3px !important;\n  flex: 1 1 auto !important;\n  overflow: hidden !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer-title {\n  display: flex !important;\n  align-items: center !important;\n  justify-content: space-between !important;\n  gap: 8px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer-title strong {\n  font-size: 13px !important;\n  font-weight: 500 !important;\n  color: var(--text, #fff) !important;\n  overflow: hidden !important;\n  white-space: nowrap !important;\n  text-overflow: ellipsis !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-peer-title time {\n  font-size: 11px !important;\n  color: var(--text-subtle, rgba(255, 255, 255, 0.45)) !important;\n  flex: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-snippet,\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-subject,\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-excerpt {\n  display: block !important;\n  overflow: hidden !important;\n  text-overflow: ellipsis !important;\n  white-space: nowrap !important;\n  color: var(--text-subtle, rgba(255, 255, 255, 0.5)) !important;\n  font-size: 12px !important;\n  line-height: 1.4 !important;\n}\n\n/* 未读徽标：空内容为精致小红点，带数字时为居中胶囊，彻底告别“大红圈中间没有数字” */\nhtml[data-nsmax-theme]:root:root:root :is(.nspp-messages-unread, .notify-count, .unread-count):is(:empty, [data-empty=\"true\"], [data-count=\"0\"]) {\n  display: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-count,\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-unread:not(:empty),\nhtml[data-nsmax-theme]:root:root:root .notify-count:not(:empty) {\n  display: inline-flex !important;\n  align-items: center !important;\n  justify-content: center !important;\n  min-width: 18px !important;\n  height: 18px !important;\n  border-radius: 999px !important;\n  padding: 0 5px !important;\n  background: var(--danger, #ef4444) !important;\n  color: #fff !important;\n  font: 600 11px/1 var(--font-sans, system-ui, sans-serif) !important;\n  line-height: 1 !important;\n  text-align: center !important;\n  flex: none !important;\n  vertical-align: middle !important;\n}\n\n/* 6. 右侧主工作区：通知工作区（inbox）与聊天工作区（chat）协同展示 */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace {\n  grid-column: 2 !important;\n  display: flex !important;\n  flex-direction: column !important;\n  min-height: 0 !important;\n  flex: 1 1 auto !important;\n  overflow: hidden !important;\n  background: var(--panel, #18191c) !important;\n}\n\n/* 在主工作区中的通知列表视图 */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace > .nspp-messages-sidebar {\n  border-right: 0 !important;\n  background: transparent !important;\n  flex: 1 1 auto !important;\n  min-height: 0 !important;\n}\n\n/* 隐藏内层由于外部嵌套遗留的“联系人”返回按钮（杜绝竖排折字！） */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-messages-back {\n  display: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-messages-search {\n  padding: 12px 16px 8px !important;\n  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.05)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-messages-contact-list {\n  padding: 12px 16px !important;\n}\n\n/* 宽屏通知卡片：sb.sb 精美大卡片 */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-messages-peer {\n  display: flex !important;\n  align-items: flex-start !important;\n  gap: 14px !important;\n  padding: 14px 16px !important;\n  margin-bottom: 10px !important;\n  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)) !important;\n  border-radius: 8px !important;\n  background: var(--panel-alt, #1e2026) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-messages-peer:hover {\n  background: var(--panel-hover, rgba(255, 255, 255, 0.08)) !important;\n  border-color: var(--line, rgba(255, 255, 255, 0.12)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-notice-action {\n  font-size: 12px !important;\n  color: var(--text-muted, rgba(255, 255, 255, 0.65)) !important;\n  font-weight: 400 !important;\n  margin-left: 6px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-notice-subject {\n  font-size: 13px !important;\n  font-weight: 500 !important;\n  color: var(--link, #60a5fa) !important;\n  margin-top: 4px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace .nspp-notice-excerpt {\n  margin-top: 4px !important;\n  line-height: 1.5 !important;\n  color: var(--text-subtle, rgba(255, 255, 255, 0.6)) !important;\n}\n\n/* 状态切换：有详情 vs 无详情（绝不死黑！） */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace.has-detail > .nspp-messages-sidebar {\n  display: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace:not(.has-detail) > .nspp-messages-chat {\n  display: none !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-workspace.has-detail > .nspp-messages-chat {\n  display: flex !important;\n  flex: 1 1 auto !important;\n  min-height: 0 !important;\n  background: var(--panel, #18191c) !important;\n}\n\n/* 通知详情卡片 */\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-detail {\n  padding: 24px 32px !important;\n  max-width: 860px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-summary {\n  padding: 0 0 16px !important;\n  margin-bottom: 16px !important;\n  border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.08)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-summary h3 {\n  font-size: 18px !important;\n  font-weight: 600 !important;\n  margin: 0 0 8px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-summary p {\n  color: var(--text-subtle, rgba(255, 255, 255, 0.5)) !important;\n  font-size: 12px !important;\n  margin: 0 !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-notice-body {\n  font-size: 14px !important;\n  line-height: 1.75 !important;\n  color: var(--text, #fff) !important;\n}\n\n/* 7. 私信聊天面板（chat） */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-chat {\n  grid-column: 2 !important;\n  display: flex !important;\n  flex-direction: column !important;\n  min-height: 0 !important;\n  overflow: hidden !important;\n  background: var(--panel, #18191c) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-thread {\n  flex: 1 1 auto !important;\n  min-height: 0 !important;\n  overflow-y: auto !important;\n  overscroll-behavior: contain !important;\n  padding: 20px 24px !important;\n  background: var(--panel-alt, #1b1c21) !important;\n}\n\n/* 对话气泡：他人与自己 */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-message {\n  display: flex !important;\n  align-items: flex-start !important;\n  gap: 10px !important;\n  margin: 12px 0 !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-message.is-mine {\n  flex-direction: row-reverse !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-bubble {\n  max-width: min(78%, 620px) !important;\n  padding: 10px 14px !important;\n  border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)) !important;\n  border-radius: 12px !important;\n  background: var(--panel, #18191c) !important;\n  color: var(--text, #fff) !important;\n  font-size: 13px !important;\n  line-height: 1.65 !important;\n  overflow-wrap: anywhere !important;\n  white-space: pre-wrap !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-message.is-mine .nspp-messages-bubble {\n  background: var(--brand-soft, rgba(59, 130, 246, 0.16)) !important;\n  border-color: var(--brand-border, rgba(59, 130, 246, 0.3)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-message.is-system .nspp-messages-bubble {\n  border: 0 !important;\n  background: transparent !important;\n  padding: 4px 0 !important;\n  max-width: 100% !important;\n}\n\n/* 空状态居中提示（未选会话时绝不死黑） */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-empty {\n  display: flex !important;\n  flex-direction: column !important;\n  align-items: center !important;\n  justify-content: center !important;\n  min-height: 240px !important;\n  height: 100% !important;\n  color: var(--text-subtle, rgba(255, 255, 255, 0.45)) !important;\n  font-size: 14px !important;\n  gap: 12px !important;\n}\n\n/* 底部编辑器：现代化一体式对齐卡片输入框 */\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-composer {\n  padding: 14px 18px 16px !important;\n  background: var(--panel, #18191c) !important;\n  border-top: 1px solid var(--line-soft, rgba(255, 255, 255, 0.08)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-composer textarea {\n  display: block !important;\n  width: 100% !important;\n  min-height: 72px !important;\n  max-height: 160px !important;\n  resize: none !important;\n  padding: 10px 14px !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.1)) !important;\n  border-bottom: 0 !important;\n  border-top-left-radius: 10px !important;\n  border-top-right-radius: 10px !important;\n  border-bottom-left-radius: 0 !important;\n  border-bottom-right-radius: 0 !important;\n  background: var(--panel-alt, #1d1f25) !important;\n  color: var(--text, #fff) !important;\n  font: 13.5px/1.6 var(--font-sans, system-ui, sans-serif) !important;\n  outline: none !important;\n  box-sizing: border-box !important;\n  transition: border-color 0.15s ease !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-composer textarea:focus {\n  border-color: var(--brand, #3b82f6) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-compose-actions {\n  display: flex !important;\n  align-items: center !important;\n  justify-content: space-between !important;\n  gap: 10px !important;\n  padding: 8px 12px !important;\n  border: 1px solid var(--line, rgba(255, 255, 255, 0.1)) !important;\n  border-top: 1px solid var(--line-soft, rgba(255, 255, 255, 0.05)) !important;\n  border-bottom-left-radius: 10px !important;\n  border-bottom-right-radius: 10px !important;\n  background: var(--panel-alt, #1d1f25) !important;\n  box-sizing: border-box !important;\n  color: var(--text-subtle, rgba(255, 255, 255, 0.5)) !important;\n  font-size: 12px !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-send {\n  margin-left: auto !important;\n  height: 30px !important;\n  padding: 0 16px !important;\n  background: var(--action, #1c1c1e) !important;\n  color: var(--action-text, #fff) !important;\n  border-radius: 999px !important;\n  border: 0 !important;\n  font-weight: 500 !important;\n  font-size: 13px !important;\n  display: inline-flex !important;\n  align-items: center !important;\n  justify-content: center !important;\n  cursor: pointer !important;\n  transition: background-color 140ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 100ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-send:hover {\n  background: var(--brand-hover, #2563eb) !important;\n}\n\nhtml[data-nsmax-theme]:root:root:root .nspp-messages-send:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {\n  transform: translateY(1px) !important;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  /* 比上面加了分量的过渡、轻按两条再重一级 */\n  html[data-nsmax-theme]:root:root:root :is(.nsmax-message-tabs a, .nspp-messages button, .nspp-messages-peer, .nspp-messages-composer textarea, .nspp-messages-send):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {\n    transition: none !important;\n    transform: none !important;\n  }\n}\n\n/* 移动端适配 (<=700px) */\n@media (max-width: 700px) {\n  html[data-nsmax-theme]:root:root:root .nspp-messages {\n    min-height: 420px !important;\n    height: calc(100dvh - 100px) !important;\n  }\n  html[data-nsmax-theme]:root:root:root .nspp-messages-workspace {\n    grid-template-columns: minmax(0, 1fr) !important;\n  }\n  /* 手机只有一列：聊天区、通知区也放进第 1 列（宽屏时它们在第 2 列；不改的话手机上会多出一列空白，聊天区左边空出一截） */\n  html[data-nsmax-theme]:root:root:root .nspp-messages-workspace > :is(.nspp-messages-sidebar, .nspp-messages-chat, .nspp-notice-workspace) {\n    grid-column: 1 / -1 !important;\n  }\n  html[data-nsmax-theme]:root:root:root .nspp-messages:not(.has-conversation) > .nspp-messages-workspace > :is(.nspp-messages-chat, .nspp-notice-workspace) {\n    display: none !important;\n  }\n  html[data-nsmax-theme]:root:root:root .nspp-messages.has-conversation > .nspp-messages-workspace > .nspp-messages-sidebar {\n    display: none !important;\n  }\n}\n";
 	function mountChat(ctx, account) {
 		_css(nsmax_messages_sb, true);
@@ -17829,6 +18013,15 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		thread.tabIndex = 0;
 		const empty = element("div", "nspp-messages-empty", "选择左侧会话，开始聊天");
 		thread.append(empty);
+		const scroller = nsmaxChatScroller(thread, ctx.signal);
+		// 聊天记录里已经画好的节点（每条消息、时间分隔线、「加载更早」按钮）：键 → { node, sig }。
+		// 刷新时内容没变的节点原样留着（图片不重新加载、高度不塌），只补新的、换改了的、删没了的
+		const threadNodes = new Map();
+		const setThread = (...nodes) => {
+			for (const { node } of threadNodes.values()) scroller.unwatch(node);
+			threadNodes.clear();
+			thread.replaceChildren(...nodes);
+		};
 		const status = element("p", "nspp-messages-status");
 		status.setAttribute("role", "status");
 		const retrySync = button("重试", "nspp-messages-sync-retry");
@@ -17888,6 +18081,8 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		let category;
 		let countsBusy = false;
 		let listPageSignature = "";
+		// 会话列表上次画的内容：轮询、读完未读数都会调 renderList，内容没变就不重建（以前每次重建，头像图跟着闪一下）
+		let listSignature = "";
 		let threadKey = "", threadBusy = false;
 		let routeController = new AbortController(), threadController = new AbortController();
 		const owner = () => unsafeWindow$1.__config__?.user?.member_id;
@@ -18027,11 +18222,21 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		}
 		function renderList() {
 			const query = search.value.trim().toLocaleLowerCase();
+			const items = [...peers.values()].sort((a, b) => Number(b.name === "系统通知") - Number(a.name === "系统通知") || time(b.latest.created_at) - time(a.latest.created_at)).filter((peer) => (peer.name === "系统通知" || !blockedMembers.has(peer.id, peer.name)) && (!query || `${peer.name} ${peer.latest.content}`.toLocaleLowerCase().includes(query)));
+			const showEmpty = !items.length && listReady && !listBusy && !listStatus.textContent;
+			const signature = JSON.stringify([query, active, showEmpty, items.map((peer) => [peer.id, peer.name, peer.latest.sender_id, peer.latest.content, peer.latest.created_at, !!peer.unread])]);
+			if (signature === listSignature && conversations.isConnected) {
+				// 只有「3 分钟前」这类相对时间会跟着时间变：原地换字
+				for (const date of conversations.querySelectorAll(".nspp-messages-peer-title > time")) {
+					const formatted = forumTime(date.dateTime);
+					if (formatted && date.textContent !== formatted.text) date.textContent = formatted.text;
+				}
+				observeMore();
+				return;
+			}
+			listSignature = signature;
 			conversations.replaceChildren();
-			const items = [...peers.values()].sort((a, b) => Number(b.name === "系统通知") - Number(a.name === "系统通知") || time(b.latest.created_at) - time(a.latest.created_at));
 			for (const peer of items) {
-				if (peer.name !== "系统通知" && blockedMembers.has(peer.id, peer.name)) continue;
-				if (query && !`${peer.name} ${peer.latest.content}`.toLocaleLowerCase().includes(query)) continue;
 				const row = element("div", "nspp-messages-peer");
 				row.tabIndex = 0;
 				row.setAttribute("role", "button");
@@ -18072,7 +18277,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				row.addEventListener("click", () => navigate(peer.id), { signal: ctx.signal });
 				conversations.append(row);
 			}
-			if (!conversations.childElementCount && listReady && !listBusy && !listStatus.textContent) conversations.append(element("p", "nspp-messages-list-status", query ? "没有匹配的会话" : "还没有私信会话"));
+			if (showEmpty) conversations.append(element("p", "nspp-messages-list-status", query ? "没有匹配的会话" : "还没有私信会话"));
 			observeMore();
 		}
 		blockedMembers.subscribe(() => {
@@ -18173,68 +18378,113 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				])
 			]);
 			if (key === threadKey && !first) return;
-			const nearBottom = first || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 100;
-			const scrollTop = thread.scrollTop;
-			thread.replaceChildren();
-			let previous = 0;
-			if (messages.length > limit) {
+			// 要显示的节点按顺序列出来：内容没变（sig 相同）的沿用已经画好的
+			const wanted = [];
+			const want = (nodeKey, sig, build) => wanted.push({ nodeKey, sig, build });
+			if (messages.length > limit) want("earlier", `${id}:${limit}:${messages.length}`, () => {
 				const earlier = button(`加载更早的本地记录（还有 ${messages.length - limit} 条）`, "nspp-messages-earlier");
 				earlier.addEventListener("click", () => {
-					const oldHeight = thread.scrollHeight, oldTop = thread.scrollTop;
+					// 早的记录加在上面：原来最上面那条消息留在原处（锚在消息上，不锚在时间分隔线上：前面补上更早的消息以后，分隔线可能就不要了）
+					scroller.hold(thread.querySelector(":scope > .nspp-messages-message"));
 					visibleHistory.set(id, limit + 200);
 					renderThread(id, peerName, histories.get(id) || messages, false);
-					thread.scrollTop = oldTop + thread.scrollHeight - oldHeight;
 				});
-				thread.append(earlier);
-			}
+				return earlier;
+			});
+			let previous = 0;
 			for (const message of visible) {
 				const timestamp = time(message.created_at);
+				const rowKey = messageKey(message);
 				if (!system && timestamp && (!previous || timestamp - previous > 3e5)) {
-					const stamp = element("time", "nspp-messages-stamp", forumTime(message.created_at)?.full || "");
-					stamp.dateTime = message.created_at;
-					thread.append(stamp);
+					const text = forumTime(message.created_at)?.full || "";
+					want(`stamp:${rowKey}`, `${text}\n${message.created_at}`, () => {
+						const stamp = element("time", "nspp-messages-stamp", text);
+						stamp.dateTime = message.created_at;
+						return stamp;
+					});
 				}
 				previous = timestamp;
 				const mine = message.sender_id === account;
-				const row = element("div", `nspp-messages-message${mine ? " is-mine" : system ? " is-system" : ""}`);
-				const avatar = element("img", "nspp-messages-avatar");
-				avatar.src = !mine && peerName === "系统通知" ? notificationAvatar("system") : `/avatar/${message.sender_id}.png`;
-				avatar.alt = mine ? "我" : peerName;
-				avatar.loading = "lazy";
-				const bubble = element("div", "nspp-messages-bubble");
 				const isMarkdown = message.is_markdown !== false && message.is_markdown !== 0;
-				bubble.classList.toggle("is-markdown", isMarkdown);
-				bubble.append(renderMessageMarkdown(message.content, isMarkdown));
-				if (system && !mine) {
-					// 左边一列换成种类小标（新帖 / 鸡腿 / 点赞…，各一种颜色）；正文里用户名加粗、「新的帖子」「评论」这类链接用同一种颜色
-					const tag = nsmaxSystemTag(message.content);
-					row.dataset.nsmaxKind = tag.dataset.nsmaxKind;
-					for (const link of bubble.querySelectorAll("a[href]")) {
-						if (link.querySelector("img")) continue;
-						const user = /\/space\/\d+/.test(link.getAttribute("href") || "");
-						link.classList.add(user ? "nspp-messages-system-user" : "nspp-messages-system-target");
-						// 「你关注的用户stgunner发布了」：用户名和汉字之间站点没留空格，补一个（「被用户 heming 投喂鸡腿」本来就有，不重复；挨着标点、括号、@ 时不加）
-						if (!user) continue;
-						const before = link.previousSibling, after = link.nextSibling;
-						if (before?.nodeType === 3 && /[\w\u4e00-\u9fff]$/.test(before.data)) before.data += " ";
-						if (after?.nodeType === 3 && /^[\w\u4e00-\u9fff]/.test(after.data)) after.data = " " + after.data;
-					}
-					row.append(tag, bubble);
-				} else row.append(!mine && peerName === "系统通知" ? avatar : avatarLink(avatar, message.sender_id), bubble);
-				thread.append(row);
-				if (system && !mine) {
-					const date = forumTime(message.created_at);
-					if (date) {
-						const stamp = element("time", "nspp-messages-system-time", date.text);
-						stamp.dateTime = message.created_at;
-						stamp.title = date.full;
-						row.append(stamp);
-					}
+				want(`row:${rowKey}`, JSON.stringify([mine, system, peerName === "系统通知", message.sender_id, message.content, isMarkdown, system && !mine ? message.created_at : ""]), () => messageRow(message, mine, system, isMarkdown, peerName));
+			}
+			if (!messages.length) want("empty", "", () => element("div", "nspp-messages-empty", "还没有聊天记录，发送第一条消息吧"));
+			scroller.hold();
+			// 本地刚发的那条换成服务器回来的同一条（键从 local: 变成 server:）：内容一样就接着用原来的节点，不换掉重画
+			const spare = new Map();
+			const keys = new Set(wanted.map((item) => item.nodeKey));
+			for (const [nodeKey, entry] of threadNodes) if (!keys.has(nodeKey)) {
+				if (!spare.has(entry.sig)) spare.set(entry.sig, entry);
+				threadNodes.delete(nodeKey);
+			}
+			const nodes = wanted.map(({ nodeKey, sig, build }) => {
+				let entry = threadNodes.get(nodeKey);
+				if (entry?.sig !== sig) {
+					const reuse = spare.get(sig);
+					if (reuse) spare.delete(sig);
+					entry = reuse || { node: build(), sig };
+					threadNodes.set(nodeKey, entry);
+				}
+				return entry.node;
+			});
+			const keep = new Set(nodes);
+			for (const child of [...thread.children]) if (!keep.has(child)) {
+				scroller.unwatch(child);
+				child.remove();
+			}
+			let cursor = thread.firstElementChild;
+			for (const node of nodes) {
+				if (node === cursor) {
+					cursor = cursor.nextElementSibling;
+					continue;
+				}
+				thread.insertBefore(node, cursor);
+				scroller.watch(node);
+			}
+			// 系统消息右边的「3 分钟前」：沿用的节点不重建，字在这里跟着时间换
+			if (system) for (const stamp of thread.querySelectorAll("time.nspp-messages-system-time")) {
+				const date = forumTime(stamp.dateTime);
+				if (date && stamp.textContent !== date.text) stamp.textContent = date.text;
+			}
+			threadKey = key;
+			if (first) scroller.pin();
+			else scroller.settle();
+		}
+		function messageRow(message, mine, system, isMarkdown, peerName) {
+			const row = element("div", `nspp-messages-message${mine ? " is-mine" : system ? " is-system" : ""}`);
+			const avatar = element("img", "nspp-messages-avatar");
+			avatar.src = !mine && peerName === "系统通知" ? notificationAvatar("system") : `/avatar/${message.sender_id}.png`;
+			avatar.alt = mine ? "我" : peerName;
+			avatar.loading = "lazy";
+			const bubble = element("div", "nspp-messages-bubble");
+			bubble.classList.toggle("is-markdown", isMarkdown);
+			bubble.append(renderMessageMarkdown(message.content, isMarkdown));
+			if (system && !mine) {
+				// 左边一列换成种类小标（新帖 / 鸡腿 / 点赞…，各一种颜色）；正文里用户名加粗、「新的帖子」「评论」这类链接用同一种颜色
+				const tag = nsmaxSystemTag(message.content);
+				row.dataset.nsmaxKind = tag.dataset.nsmaxKind;
+				for (const link of bubble.querySelectorAll("a[href]")) {
+					if (link.querySelector("img")) continue;
+					const user = /\/space\/\d+/.test(link.getAttribute("href") || "");
+					link.classList.add(user ? "nspp-messages-system-user" : "nspp-messages-system-target");
+					// 「你关注的用户stgunner发布了」：用户名和汉字之间站点没留空格，补一个（「被用户 heming 投喂鸡腿」本来就有，不重复；挨着标点、括号、@ 时不加）
+					if (!user) continue;
+					const before = link.previousSibling, after = link.nextSibling;
+					if (before?.nodeType === 3 && /[\w\u4e00-\u9fff]$/.test(before.data)) before.data += " ";
+					if (after?.nodeType === 3 && /^[\w\u4e00-\u9fff]/.test(after.data)) after.data = " " + after.data;
+				}
+				row.append(tag, bubble);
+			} else row.append(!mine && peerName === "系统通知" ? avatar : avatarLink(avatar, message.sender_id), bubble);
+			if (system && !mine) {
+				const date = forumTime(message.created_at);
+				if (date) {
+					const stamp = element("time", "nspp-messages-system-time", date.text);
+					stamp.dateTime = message.created_at;
+					stamp.title = date.full;
+					row.append(stamp);
 				}
 			}
-			if (!messages.length) thread.append(element("div", "nspp-messages-empty", "还没有聊天记录，发送第一条消息吧"));
-			threadKey = key;
-			thread.scrollTop = nearBottom ? thread.scrollHeight : scrollTop;
+			return row;
 		}
 		async function loadThread(first = false) {
 			const id = active;
@@ -18252,7 +18502,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				else {
 					const loading = element("div", "nspp-messages-empty nspp-sweep-shine", "正在加载聊天记录…");
 					loading.setAttribute("aria-busy", "true");
-					thread.replaceChildren(loading);
+					setThread(loading);
 				}
 				status.textContent = "";
 			}
@@ -18325,7 +18575,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 					const cached = histories.get(id) || [];
 					status.textContent = cached.length ? "同步失败，当前显示本地保存的聊天记录" : nsmaxErrorText(error, "聊天记录读取失败");
 					retrySync.hidden = false;
-					if (first && !cached.length) thread.replaceChildren(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
+					if (first && !cached.length) setThread(element("div", "nspp-messages-empty", "聊天记录加载失败，请点击下方重试"));
 				}
 			} finally {
 				if (!requestSignal.aborted) {
@@ -18373,16 +18623,15 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				return;
 			}
 			if (!valid() || active !== id) return;
-			const known = new Set((histories.get(id) || []).map((row) => row.id).filter((row) => row.id !== void 0));
-			const fresh = incoming.filter((row) => row.id === void 0 || !known.has(row.id));
+			// 以前这里先取出 id 再按 row.id 过滤，集合永远是空的：每 12 秒都当成有新消息，重画会话列表、整段写一遍本地存档
+			const known = new Set((histories.get(id) || []).map(messageKey));
+			const fresh = incoming.filter((row) => !known.has(messageKey(row)));
 			if (!fresh.length) return;
 			const peerName = peers.get(id)?.name || `用户 ${id}`;
-			const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
 			const messages = mergeMessages(histories.get(id) || [], incoming);
 			histories.set(id, messages);
+			// 在底部就跟到底，正在翻历史时不打断（见 nsmaxChatScroller）
 			renderThread(id, peerName, messages, false);
-			// 原来就在底部才跟到底：用户正在翻历史时不打断
-			if (atBottom) thread.scrollTop = thread.scrollHeight;
 			const latest = messages.at(-1);
 			if (latest) peers.set(id, { id, name: peerName, latest, unread: false });
 			renderList();
@@ -18492,6 +18741,8 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 			threadController.abort();
 			threadBusy = false;
 			threadKey = "";
+			// 换会话：上一个会话画好的节点（包括「加载更早」按钮，它记着是哪个会话）一个都不留
+			setThread();
 			userCard.show(id && peers.get(id)?.name !== "系统通知" ? id : void 0, id ? peers.get(id)?.name : "");
 			retrySync.hidden = true;
 			retrySync.disabled = false;
@@ -18509,7 +18760,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 			updateSend();
 			renderList();
 			if (id) loadThread(true);
-			else thread.replaceChildren(empty);
+			else setThread(empty);
 		}
 		composer.addEventListener("submit", async (event) => {
 			event.preventDefault();
@@ -22168,6 +22419,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 				nsmaxHoldFirstPaint();
 				if (options.minimalHeader) injectMinimalHeaderStyles();
 				startEarlyPass(options);
+				nsmaxWatchPostMenus();
 				// Userscripts 等设置时盖的那层（nsmaxBootCover）：主题和启动遮罩都放好了，同一个任务里撤，中间不会画出原站
 				nsmaxReleaseBootCover?.();
 			} catch (error) {
@@ -22794,6 +23046,36 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			observer.disconnect();
 			queueMicrotask(step);
 		}
+	}
+	// 站点（Vue）晚挂上来的操作菜单当场认出来（2026-12-13）：主帖的「点赞 / 收藏…」和楼层的「回复 / 引用…」是站点脚本跑起来以后才放进页面的，
+	// 以前要等下一轮整页整理（一两帧到一百多毫秒）才加上主题认的类名、换成主题图标，这期间露着原站的样式，换完主帖矮 14px、
+	// 每条楼中楼矮 21px（iPhone 实测原样露 60–100ms）。现在菜单一放进页面，画出来之前就整理好
+	function nsmaxWatchPostMenus() {
+		if (nsmaxPageKind() !== "post" || typeof MutationObserver !== "function") return;
+		const tag = (menu) => {
+			if (menu.closest(".nsk-post")) {
+				if (!menu.classList.contains("topic-actions")) menu.classList.add("topic-actions");
+			} else if (menu.parentElement?.matches("ul.comments li.content-item")) {
+				// 收进楼中楼的回复不在 ul.comments 下面一层了，类名照旧只给楼层本身的菜单加（和整页整理一样），图标都换
+				if (menu.parentElement.parentElement?.matches("ul.comments") && !menu.classList.contains("post-ops")) menu.classList.add("post-ops");
+			} else return;
+			nsmaxTry("menus:nsmaxCleanPostActions", () => nsmaxCleanPostActions(menu));
+		};
+		const observer = new MutationObserver((records) => {
+			const menus = new Set();
+			for (const record of records) {
+				// 站点有时先放一个空菜单，再往里加按钮：加按钮时也要整理
+				const host = record.target.nodeType === 1 ? record.target.closest(".comment-menu") : null;
+				if (host) menus.add(host);
+				for (const node of record.addedNodes) {
+					if (node.nodeType !== 1) continue;
+					if (node.classList.contains("comment-menu")) menus.add(node);
+					else if (node.firstElementChild) for (const menu of node.getElementsByClassName("comment-menu")) menus.add(menu);
+				}
+			}
+			for (const menu of menus) tag(menu);
+		});
+		whenBody((body) => observer.observe(body, { childList: true, subtree: true }));
 	}
 	function whenBody(callback) {
 		if (document.body) return callback(document.body);
@@ -30655,6 +30937,13 @@ function nsmaxTagStructure() {
 			return parsedConfig||config;
 		}};
 	}
+	// 帖子页返回时按哪一层楼对齐（2026-12-13）：只记 scrollY 的话，返回后上面的图片、楼层还没排好，按旧高度滚过去差出几百像素，
+	// 等它们排好又整页一跳（iPhone 实测先跳 150px、再跳 840px，最后还差 314px）。记下视口顶上那一层楼和它离视口顶多远，恢复时对齐这一层
+	function nsmaxTouchScrollAnchor() {
+		if (!/^\/post-/.test(location.pathname)) return null;
+		const el = document.elementFromPoint(innerWidth / 2, Math.min(120, innerHeight / 3))?.closest("#nsk-body-left .content-item[id]");
+		return el?.id ? { id: el.id, top: Math.round(el.getBoundingClientRect().top) } : null;
+	}
 	// 手机历史条目各自保存位置；原生回退偶尔会按重排前的锚点上移 80px，等主布局就绪后校正一次。
 	function nsmaxKeepTouchScroll(ctx, media) {
 		if (!media.matches) return () => {};
@@ -30678,40 +30967,76 @@ function nsmaxTagStructure() {
 			sessionStorage.setItem(indexKey, JSON.stringify(ids.slice(-80)));
 		} catch { return () => {}; }
 		let restoring = media.matches && performance.getEntriesByType("navigation")[0]?.type === "back_forward" && previous?.href === location.href && previous.width === innerWidth && Number.isFinite(previous.y) && previous.y >= 0;
-		let cancelled = false, frame = 0, timer = 0, lastSaved = 0;
+		let cancelled = false, frame = 0, timer = 0, lastSaved = 0, trail = 0;
+		// 离页（pagehide）那一刻浏览器已经不排版了，取不到屏幕上的楼层：沿用同一位置上次量到的
+		let lastAnchor = null;
 		const save = (leaving = false) => {
 			if ((!leaving && !media.matches) || restoring || root.hasAttribute("data-nsmax-mobile-lock")) return;
 			try {
+				let anchor = leaving ? null : nsmaxTouchScrollAnchor();
+				if (anchor) lastAnchor = { y: scrollY, anchor };
+				else if (lastAnchor && Math.abs(lastAnchor.y - scrollY) < 2) anchor = lastAnchor.anchor;
 				// history.state 只保存条目标识；滚动位置更新单独写入会话缓存。
-				sessionStorage.setItem(storageKey, JSON.stringify({ href: location.href, x: scrollX, y: scrollY, width: innerWidth }));
+				sessionStorage.setItem(storageKey, JSON.stringify({ href: location.href, x: scrollX, y: scrollY, width: innerWidth, anchor }));
 				lastSaved = Date.now();
 			} catch {}
 		};
 		nsmaxKeepTouchScroll.save = save;
 		const observer = new MutationObserver(() => schedule());
-		const restore = () => {
-			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
+		// 要滚到哪：记下的那一层楼还在就按它对齐，否则（自动翻页接上来的楼层，返回后没有了）按原来的 scrollY
+		const anchored = () => {
+			const id = previous?.anchor?.id, el = id ? document.getElementById(id) : null;
+			// 藏起来的楼层（返回前拉黑了作者、切到只看楼主）量出来是 0，跟着它会一路往上滚
+			return el?.matches(".content-item") && el.getClientRects().length ? el : null;
+		};
+		const targetY = () => {
+			const el = anchored();
+			return el ? scrollY + el.getBoundingClientRect().top - previous.anchor.top : previous.y;
+		};
+		const jump = (y) => {
 			const old = root.style.getPropertyValue("scroll-behavior"), priority = root.style.getPropertyPriority("scroll-behavior");
 			root.style.setProperty("scroll-behavior", "auto", "important");
-			window.scrollTo(Number(previous.x) || 0, previous.y);
+			window.scrollTo(Number(previous.x) || 0, y);
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
-			if (document.readyState === "complete") { restoring = false; observer.disconnect(); save(); }
 		};
+		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒
+		let pinFrame = 0, pinUntil = 0;
+		const pin = () => {
+			cancelAnimationFrame(pinFrame);
+			if (cancelled || !anchored() || performance.now() > pinUntil) return;
+			const y = targetY();
+			if (Math.abs(y - scrollY) >= 1) jump(y);
+			pinFrame = requestAnimationFrame(pin);
+		};
+		const restore = () => {
+			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
+			jump(targetY());
+			if (document.readyState === "complete") {
+				restoring = false; observer.disconnect(); save();
+				if (anchored()) { pinUntil = Math.min(performance.now() + 1000, pinStarted + 1e4); pin(); }
+			}
+		};
+		const pinStarted = performance.now();
 		const schedule = () => {
 			if (!restoring || cancelled || root.hasAttribute("data-nsmax-mounting")) return;
 			cancelAnimationFrame(frame); clearTimeout(timer);
 			frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restore); });
 			timer = setTimeout(restore, 160);
 		};
-		const cancel = event => { cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer); if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) save(); };
+		const cancel = event => { cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer); if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) save(); };
 		for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) window.addEventListener(type, cancel, { capture: true, passive: true, signal: ctx.signal });
-		window.addEventListener("scroll", () => { if (Date.now() - lastSaved >= 1000) save(); }, { passive: true, signal: ctx.signal });
+		// 滚动中最多一秒记一次；停下 0.3 秒再记一次（离页时用的就是停下那一刻的位置和楼层）
+		window.addEventListener("scroll", () => {
+			if (Date.now() - lastSaved >= 1000) save();
+			clearTimeout(trail);
+			trail = setTimeout(save, 300);
+		}, { passive: true, signal: ctx.signal });
 		if (restoring) {
 			observer.observe(root, { attributes: true, attributeFilter: ["data-nsmax-mounting"] });
 			window.addEventListener("load", schedule, { once: true, signal: ctx.signal });
 			schedule();
 		}
-		return () => { if (nsmaxKeepTouchScroll.save === save) delete nsmaxKeepTouchScroll.save; observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer); };
+		return () => { if (nsmaxKeepTouchScroll.save === save) delete nsmaxKeepTouchScroll.save; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer); clearTimeout(trail); };
 	}
 	function nsmaxMountTouchUi(ctx) {
 		const root = document.documentElement;

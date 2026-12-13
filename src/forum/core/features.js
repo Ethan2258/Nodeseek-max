@@ -114,6 +114,10 @@
 				if (target === document.body && [...record.addedNodes, ...record.removedNodes].every(themedShell)) return false;
 				if (textOnly(record) && target?.closest(".nsmax-author-col, button.nspp-action, time, .info-last-comment-time")) return false;
 				if (iconSwapOnly(record)) return false;
+				// 通知页换成新版消息中心以后，站点原版的私信页还在里面藏着，每 10 秒自己取一次消息、重画一遍：
+				// 藏着的部分怎么变都不用整页整理（以前私信开着时每 10 秒整页整理一轮）
+				// （只在主题开着时：藏起原版页面的样式在主题里，主题关着时原版页面看得见，照常整理）
+				if (themed && target?.closest(".nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs)")) return false;
 				// .xterm：NodeSeek 把 ANSI 代码块渲染成的终端，内部节点频繁重画，和脚本的整理无关
 				const meaningful = !target?.closest(".xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover");
 				// 记下第一条引起整理的变动在哪（nsmax:batch 标记的 detail 里，排查真站上晚到的那一轮是谁引起的）

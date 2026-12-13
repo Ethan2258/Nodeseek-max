@@ -414,9 +414,14 @@
 		const card = document.createElement("section");
 		card.className = "nspp-chat-profile";
 		card.hidden = true;
+		// 聊天记录每刷新一次都会调到这里：同一个人就不重建（以前每次换一张新头像图，头像闪一下）
+		let shown = "";
 		return {
 			element: card,
 			show(id, name = "") {
+				const next = id ? `${id}\n${name}` : "";
+				if (next === shown && card.isConnected) return;
+				shown = next;
 				card.hidden = !id;
 				card.replaceChildren();
 				if (!id) return;
