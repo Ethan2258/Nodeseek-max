@@ -22,14 +22,15 @@ function server({ count = 40, image = (i) => i % 9 === 4, imageDelay = 300, spac
 		content: image(i) ? `看图 ![图](https://img.example.net/${i}.png)` : `第 ${i} 条消息，${"内容".repeat(i % 5 + 1)}`,
 		viewed: 1, is_markdown: true, created_at: new Date(now - (count - i) * spacing).toISOString()
 	}));
-	const state = { history, nextId: 500, gate: null, sent: [] };
+	// talkName：服务器说的对方名字（测改名）
+	const state = { history, nextId: 500, gate: null, sent: [], talkName: "friend" };
 	state.route = async (page) => {
 		await page.route("https://img.example.net/**", async (route) => {
 			if (state.gate) await state.gate;
 			await new Promise((resolve) => setTimeout(resolve, imageDelay));
 			await route.fulfill({ status: 200, headers: { "cache-control": "no-store" }, contentType: "image/svg+xml", body: IMAGE }).catch(() => {});
 		});
-		await page.route(/\/api\/notification\/message\/with\/10$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, talkTo: { member_id: 10, member_name: "friend" }, msgArray: history }) }));
+		await page.route(/\/api\/notification\/message\/with\/10$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, talkTo: { member_id: 10, member_name: state.talkName }, msgArray: history }) }));
 		await page.route(/\/api\/notification\/message\/send$/, (route) => {
 			const body = JSON.parse(route.request().postData());
 			const row = { id: state.nextId++, sender_id: 1, receiver_id: 10, sender_name: "tester", receiver_name: "friend", content: body.content, viewed: 0, is_markdown: body.markdown, created_at: new Date().toISOString() };
@@ -173,6 +174,28 @@ for (const engine of engines) {
 			await wait(page, 200);
 			assert.ok(Math.abs(await where() - before) <= 2, `原来最上面那条留在原处（${before} → ${await where()}）`);
 			assert.equal(await page.locator(".nspp-messages-earlier").count(), 0, "全部显示出来以后不再有「加载更早」");
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	});
+	// 「加载更早」按钮会沿用好几轮（v1.9.106 起），以前点的时候按建按钮那一刻的名字重画：第二次打开时先按本地存档画（那时还是旧名字），
+	// 服务器回来换成新名字以后消息条数没变、按钮没重建，一点「加载更早」聊天顶上的名字又变回旧的
+	test(`${engine} 私信「加载更早」：对方改了名，点了以后顶上还是新名字，头像的替代文字也跟着换`, async () => {
+		const state = server({ count: 230, image: () => false });
+		const { context, page, errors } = await openTalk(browser, engine, state);
+		try {
+			await page.waitForSelector(".nspp-messages-earlier");
+			// 第一次打开把 230 条存进本地存档；对方改名后再打开同一个会话
+			state.talkName = "friend-new";
+			await page.reload({ waitUntil: "domcontentloaded" });
+			const heading = page.locator(".nspp-messages-heading > strong");
+			await page.waitForFunction(() => document.querySelector(".nspp-messages-heading > strong")?.textContent === "friend-new");
+			await page.waitForSelector(".nspp-messages-earlier");
+			await wait(page, 300);
+			await page.locator(".nspp-messages-earlier").click();
+			await page.waitForFunction(() => document.querySelectorAll(".nspp-messages-thread .nspp-messages-message").length === 230);
+			assert.equal(await heading.textContent(), "friend-new", "点了「加载更早」以后顶上还是新名字");
+			const alts = await page.evaluate(() => [...new Set(Array.from(document.querySelectorAll(".nspp-messages-thread .nspp-messages-message:not(.is-mine) .nspp-messages-avatar"), (img) => img.alt))]);
+			assert.deepEqual(alts, ["friend-new"], "对方头像的替代文字是新名字");
 			assert.deepEqual(errors, []);
 		} finally { await context.close(); }
 	});
