@@ -5547,8 +5547,13 @@ function nsmaxTagStructure() {
 	// 页脚（第 72 节以后那条 content-visibility:auto）在电脑上也排在最后一批里（2026-11-23）：以前滚到页底附近才现排，
 	// 4 倍降速下列表页滚到底那一帧排版 40–50ms（页脚约 90 个元素，第一次排字）。文档顺序里它在所有行、楼层后面，最后才轮到
 	var NSMAX_PRERENDER_FOOTER = "body > footer:not([data-nsmax-cv-done])";
+	// 手机（触屏布局）上楼层和页脚也这样排（2026-12-14，用户：「继续优化浏览体验顺畅度」）：以前手机上第 9 层以后一直是 auto，
+	// 往下滚时每露出一层就在滚动那一帧里现算样式、排版、重画（60 层的帖子 4 倍降速下手指划 15 下：主线程 1.6 秒、掉 15–20 帧，
+	// 不装脚本 0.4 秒）；滚到页底那一帧现排页脚（4 倍降速排版 18ms）。手机上一批从 1 层起（楼层重，见下面 step），
+	// 只排屏幕下面的：屏幕上面没画过的楼层（点楼号、从通知跳到后面某一层时跳过的）排出来的高度和预留的不一样，
+	// iPhone Safari 没有滚动锚定，正在看的内容会跟着挪，这些照旧等滚回去时由 content-visibility:auto 现画
 	function nsmaxPrerenderTargets() {
-		return document.documentElement.hasAttribute("data-nsmax-touch") ? NSMAX_PRERENDER_ROWS : NSMAX_PRERENDER_ROWS + ", " + NSMAX_PRERENDER_FLOORS + ", " + NSMAX_PRERENDER_FOOTER;
+		return NSMAX_PRERENDER_ROWS + ", " + NSMAX_PRERENDER_FLOORS + ", " + NSMAX_PRERENDER_FOOTER;
 	}
 	function nsmaxPrerenderRows(ctx) {
 		const root = document.documentElement;
@@ -5558,26 +5563,37 @@ function nsmaxTagStructure() {
 		// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，
 		// 空闲回调的 timeRemaining 管不到。以前固定 8 行，手机 4 倍降速下离首屏远的行一批要 50–60ms，这一帧里点东西要等。
 		// 现在从 4 行起，上一批那一帧主线程花了 10ms 以上就减半（最少 1 行），不到 4ms 就加倍（最多 16 行）
-		let batch = 4;
-		const least = /^\/post-\d+/.test(location.pathname) ? 4 : 1;
+		// 电脑上帖子页一批至少 4 层（见上面 NSMAX_PRERENDER_FLOORS）；手机上帖子页从 1 层起、最少 1 层：4 倍降速下一层 10ms 上下，
+		// 一批 4 层就是一帧 40ms 多，这时手指按下去要等它排完
+		const post = /^\/post-\d+/.test(location.pathname);
+		const touch = () => root.hasAttribute("data-nsmax-touch");
+		let batch = post && touch() ? 1 : 4;
 		nsmaxTrackScrollTime();
 		const step = (deadline) => {
 			if (ctx.signal.aborted || !root.hasAttribute("data-nsmax-cv")) {
 				running = false;
 				return;
 			}
-			// 电脑上正在滚动时先不排（2026-11-23 真站：帖子页往下滚、自动接上下一页的十层时，空闲回调一下给 4–16 层打上标记，
+			const onTouch = touch(), least = post && !onTouch ? 4 : 1;
+			// 正在滚动时先不排（2026-11-23 真站：帖子页往下滚、自动接上下一页的十层时，空闲回调一下给 4–16 层打上标记，
 			// 下一帧当场算样式、排版这么多层，165Hz 下一帧 55–70ms，正好卡在滚动中间）。滚动停下 0.25 秒再接着排；
-			// 滚动中真要露出来的那一两层由 content-visibility:auto 自己按需画，一帧只多一层。手机不变
-			if (!root.hasAttribute("data-nsmax-touch")) {
+			// 滚动中真要露出来的那一两层由 content-visibility:auto 自己按需画，一帧只多一层。手机上的帖子页也这样（2026-12-14）；
+			// 手机上的列表页照旧（列表行轻，一批 1 行起）
+			if (!onTouch || post) {
 				const wait = nsmaxLastScrollAt + 250 - performance.now();
 				if (wait > 0) {
 					setTimeout(() => idle(step), wait);
 					return;
 				}
 			}
-			let done = 0;
+			let done = 0, below = !onTouch;
 			for (const row of document.querySelectorAll(nsmaxPrerenderTargets())) {
+				// 手机上跳过整个在屏幕上面的楼层（见 nsmaxPrerenderTargets）。楼层按文档顺序从上往下，碰到第一个不在上面的就不用再量了
+				// （再往后量会把这一批刚打上的标记当场排一遍）
+				if (!below) {
+					if (row.localName === "li" && row.classList.contains("content-item") && row.getBoundingClientRect().bottom <= 0) continue;
+					below = true;
+				}
 				row.setAttribute("data-nsmax-cv-done", "");
 				if (++done >= batch || deadline.timeRemaining() < 4) break;
 			}
@@ -7703,13 +7719,28 @@ function nsmaxTagStructure() {
 			frame = requestAnimationFrame(() => { frame = requestAnimationFrame(restore); });
 			timer = setTimeout(restore, 160);
 		};
-		const cancel = event => { cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer); if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) save(); };
+		// 手指按下时 pointerdown、touchstart 前后脚各来一次：同一下只记一次（2026-12-14：记一次要量屏幕上是哪一层，两次一样）
+		let pressedAt = -1e9;
+		const cancel = event => {
+			cancelled = true; restoring = false; observer.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(pinFrame); clearTimeout(timer);
+			if (event.type === "pointerdown" || event.type === "touchstart" || event.type === "keydown" && (event.key === "Enter" || event.key === " ")) {
+				if (event.timeStamp - pressedAt > 100) save();
+				pressedAt = event.timeStamp;
+			}
+		};
 		for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) window.addEventListener(type, cancel, { capture: true, passive: true, signal: ctx.signal });
-		// 滚动中最多一秒记一次；停下 0.3 秒再记一次（离页时用的就是停下那一刻的位置和楼层）
+		// 滚动中最多一秒记一次；停下 0.3 秒再记一次（离页时用的就是停下那一刻的位置和楼层）。
+		// 「停下 0.3 秒」不再每个滚动事件都清掉重设一次定时器（一秒六十次，2026-12-14）：记下最后一次滚动的时间，到点时还在滚就往后顺延
+		let lastScroll = 0;
+		const settle = () => {
+			const wait = lastScroll + 300 - performance.now();
+			if (wait > 1) trail = setTimeout(settle, wait);
+			else { trail = 0; save(); }
+		};
 		window.addEventListener("scroll", () => {
+			lastScroll = performance.now();
 			if (Date.now() - lastSaved >= 1000) save();
-			clearTimeout(trail);
-			trail = setTimeout(save, 300);
+			if (!trail) trail = setTimeout(settle, 300);
 		}, { passive: true, signal: ctx.signal });
 		if (restoring) {
 			observer.observe(root, { attributes: true, attributeFilter: ["data-nsmax-mounting"] });

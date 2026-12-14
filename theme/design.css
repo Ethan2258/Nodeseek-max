@@ -15913,12 +15913,13 @@ html[data-nsmax-theme] section#nsk-frame[data-nsmax-side-page] > :is(.nsk-contai
 html[data-nsmax-theme][data-nsmax-cv] #nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item[data-nsmax-cv-done]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   content-visibility: visible !important;
 }
-/* 电脑上帖子页楼层同样在空闲时排好（第 55 节的 auto 只管第一帧之前；见 nsmaxPrerenderRows）：往下滚时不用在滚动那一帧里现排一层。手机不变 */
-html[data-nsmax-theme][data-nsmax-cv]:not([data-nsmax-touch]) #nsk-body-left ul.comments > li.content-item[data-nsmax-cv-done]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+/* 帖子页楼层同样在空闲时排好（第 55 节的 auto 只管第一帧之前；见 nsmaxPrerenderRows）：往下滚时不用在滚动那一帧里现排一层。
+   手机上也这样（2026-12-14），脚本只给屏幕下面的楼层打标记 */
+html[data-nsmax-theme][data-nsmax-cv] #nsk-body-left ul.comments > li.content-item[data-nsmax-cv-done]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   content-visibility: visible !important;
 }
-/* 页脚也一样（2026-11-23）：电脑上空闲时排在最后一批，滚到页底不用在滚动那一帧里现排 */
-html[data-nsmax-theme][data-nsmax-cv]:not([data-nsmax-touch]) body > footer[data-nsmax-cv-done]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+/* 页脚也一样（2026-11-23；手机 2026-12-14）：空闲时排在最后一批，滚到页底不用在滚动那一帧里现排 */
+html[data-nsmax-theme][data-nsmax-cv] body > footer[data-nsmax-cv-done]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
   content-visibility: visible !important;
 }
 

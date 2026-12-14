@@ -129,3 +129,49 @@ test("webkit 手机从别的页面返回帖子：回到离开时那一层楼，�
 		} finally { await context.close(); }
 	} finally { await browser.close(); }
 });
+
+// 手机上长帖子的楼层也在空闲时提前排好（2026-12-14）：以前手机上第 9 层以后一直是 content-visibility:auto，往下划时每露出一层
+// 就在那一帧里现算样式、排版、重画。现在和电脑一样空闲时一批批打上 data-nsmax-cv-done，但只排屏幕下面的楼层：
+// 点楼号、从通知跳到后面某一层时，跳过的那些楼层排出来高度和预留的不一样，iPhone Safari 没有滚动锚定，正在看的那一层会被顶走
+const phone = { viewport: { width: 390, height: 664 }, device: (({ defaultBrowserType, ...device }) => device)(devices["iPhone 13"]) };
+const floorsOf = (page) => page.evaluate(() => [...document.querySelectorAll("#nsk-body-left ul.comments > li.content-item")].map((li) => {
+	const rect = li.getBoundingClientRect();
+	return { id: li.id, done: li.hasAttribute("data-nsmax-cv-done"), cv: getComputedStyle(li).contentVisibility, top: rect.top, bottom: rect.bottom };
+}));
+for (const engine of engines) test(`${engine} 手机长帖子：屏幕下面的楼层和页脚空闲时提前排好，往下划不用现排`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: postWith(1, 1, 40), css: NO_ANCHOR, ...phone });
+		try {
+			await ready(page);
+			await page.waitForFunction(() => !document.querySelector("#nsk-body-left ul.comments > li.content-item:nth-child(n+9):not([data-nsmax-cv-done]), body > footer:not([data-nsmax-cv-done])"), null, { timeout: 20e3 });
+			const floors = await floorsOf(page);
+			assert.ok(floors.slice(8).every((floor) => floor.cv === "visible"), JSON.stringify(floors.slice(8, 12)));
+			assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("body > footer")).contentVisibility), "visible");
+			assert.equal(await page.evaluate(() => scrollY), 0, "排的时候页面没动");
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
+for (const engine of engines) test(`${engine} 手机跳到后面某一层：只提前排屏幕下面的楼层，上面跳过的不排，正在看的那一层不动`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: postWith(1, 1, 40), css: NO_ANCHOR, ...phone });
+		try {
+			await ready(page);
+			// 打开就跳到第 30 层（提前排是整理完 1.5 秒后才开始的）
+			await bring(page, "30", 120);
+			await page.waitForTimeout(400);
+			const before = await topOf(page, "30");
+			await page.waitForFunction(() => [...document.querySelectorAll("#nsk-body-left ul.comments > li.content-item")].filter((li) => li.getBoundingClientRect().top >= innerHeight).every((li) => li.hasAttribute("data-nsmax-cv-done")), null, { timeout: 20e3 });
+			await page.waitForTimeout(300);
+			const floors = await floorsOf(page);
+			const above = floors.filter((floor) => Number(floor.id) >= 9 && floor.bottom <= 0);
+			assert.ok(above.length >= 10, `屏幕上面有跳过的楼层：${above.length}`);
+			assert.deepEqual(above.filter((floor) => floor.done).map((floor) => floor.id), [], "屏幕上面的楼层不提前排");
+			const after = await topOf(page, "30");
+			assert.ok(Math.abs(after - before) <= 2, `第 30 层离视口顶 ${before} → ${after}px`);
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
