@@ -104,7 +104,7 @@ for(const engine of engines){
    const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...phone(width),html});
    try{
     await ready(page);
-    const s=await page.evaluate(()=>{const li=document.querySelector("ul.comments>li.content-item"),r=e=>e.getBoundingClientRect().toJSON();const items=[...li.querySelectorAll(".comment-menu>.menu-item")].filter(e=>e.getClientRects().length);const art=li.querySelector("article.post-content");return{li:r(li),head:r(li.querySelector(".nsmax-author-col")),time:r(li.querySelector(".nsk-content-meta-info>div:not([class])")),floor:r(li.querySelector(".floor-link")),body:r(art),dashed:getComputedStyle(art).borderTopStyle,items:items.map(r),order:items.map(e=>e.dataset.nsmaxAction),pill:items.map(e=>{const c=getComputedStyle(e,"::after");return c.boxSizing==="border-box"?parseFloat(c.height):parseFloat(c.height)+parseFloat(c.borderTopWidth)*2;})};});
+    const s=await page.evaluate(()=>{const li=document.querySelector("ul.comments>li.content-item"),r=e=>e.getBoundingClientRect().toJSON();const items=[...li.querySelectorAll(".comment-menu>.menu-item")].filter(e=>e.getClientRects().length);const art=li.querySelector("article.post-content");return{li:r(li),head:r(li.querySelector(".nsmax-author-col")),time:r(li.querySelector(".nsk-content-meta-info>div:not([class])")),floor:r(li.querySelector(".floor-link")),body:r(art),dashed:getComputedStyle(art).borderTopStyle,items:items.map(r),order:items.map(e=>e.dataset.nsmaxAction),pill:items.map(e=>{const c=getComputedStyle(e);return parseFloat(c.height)-parseFloat(c.borderTopWidth)-parseFloat(c.borderBottomWidth);}),ring:items.map(e=>getComputedStyle(e).boxShadow),layer:items.map(e=>{const c=getComputedStyle(e);return c.position+"/"+c.isolation+"/"+getComputedStyle(e,"::after").display;})};});
     const mid=b=>(b.top+b.bottom)/2;
     assert.ok(s.time.top>=s.head.bottom-0.5&&Math.abs(s.time.left-s.body.left)<1,`时间在作者栏下面、贴正文左边线：${JSON.stringify(s)}`);
     assert.ok(Math.abs(mid(s.floor)-mid(s.time))<2&&Math.abs(s.floor.right-s.body.right)<1.5,`楼号和时间同一行、贴正文右边线：${JSON.stringify(s)}`);
@@ -112,7 +112,11 @@ for(const engine of engines){
     if(width>=380)assert.ok(s.items.every(i=>Math.abs(mid(i)-mid(s.time))<2)&&s.items[0].left>=s.time.right-0.5&&s.items.at(-1).right<=s.floor.left+0.5,`${width}px 胶囊在时间和楼号中间同一行：${JSON.stringify(s)}`);
     else assert.ok(s.items[0].top>=s.time.top,JSON.stringify(s));
     assert.ok(s.items.every(i=>i.bottom<=s.body.top+0.5&&i.height>=44&&i.left>=s.li.left&&i.right<=s.li.right),`胶囊在正文上面、整个在卡片里，点按区 44px：${JSON.stringify(s)}`);
-    assert.ok(s.pill.every(h=>Math.abs(h-28)<1),"看得见的胶囊 28px");
+    assert.ok(s.pill.every(h=>Math.abs(h-28)<1),`看得见的胶囊 28px：${JSON.stringify(s.pill)}`);
+    // 胶囊画在按钮自己身上（上下 8px 透明边框，细框是内阴影），不再靠绝对定位的 ::after + isolation：一层楼五个按钮各自成一层时，
+    // 手指每按一下浏览器做命中检测都要把整页几百层挨个过一遍（2026-12-14）
+    assert.ok(s.ring.every(v=>/inset/.test(v)),`胶囊细框：${JSON.stringify(s.ring)}`);
+    assert.ok(s.layer.every(v=>v==="static/auto/none"),`按钮不自成一层：${JSON.stringify(s.layer)}`);
     assert.equal(s.dashed,"dashed","正文上面一条虚线");assert.equal(s.order.at(-1),"reply","「回复」在最右边");
     if(width>=360)assert.ok(s.head.bottom-s.head.top<=66,`名字和小标一行放得下时作者栏只高 65px：${JSON.stringify(s)}`);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);assert.deepEqual(errors,[]);
