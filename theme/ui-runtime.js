@@ -5707,7 +5707,7 @@ function nsmaxTagStructure() {
 			if (!data) {
 				const page = hit.page || (hit.no === 0 ? 1 : Math.ceil(hit.no / NSMAX_FLOORS_PER_PAGE));
 				const href = `/post-${postId}-${page}`;
-				if (!pages.has(href)) pages.set(href, ctx.request(href, { responseType: "text", signal: ctx.signal }).then((html) => ({ ok: true, doc: new DOMParser().parseFromString(html, "text/html") })).catch(() => ({ ok: false, doc: null })));
+				if (!pages.has(href)) pages.set(href, ctx.request(href, { responseType: "text", signal: ctx.signal }).then((html) => ({ ok: true, doc: new DOMParser().parseFromString(html, "text/html") })).catch((err) => ({ ok: /\bHTTP\s*404\b/.test(String(err?.message || "")), doc: null })));
 				loadingTimer = setTimeout(() => {
 					loadingTimer = 0;
 					if (current === hit.a && pointerInside) show(hit.a, { no: hit.no, author: "", text: "读取中…" });

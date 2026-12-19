@@ -118,6 +118,7 @@
 						let boxed = null;
 						const inBox = () => boxed ??= a.classList.contains("post-title-link") || !!a.parentElement?.closest(postLinkBoxes);
 						if (!jump && !href.includes("post-")) {
+							if (/^(?:#|(?:https?:\/\/www\.(?:nodeseek|deepflood)\.com)?\/(?:space|member|categor(?:y|ies)|notifications?|credit|progress|fans|setting|board|lucky|ruling)(?:\/|\?|#|$))/.test(href)) continue;
 							// 不用管的链接（用户名、版块、楼号……一页上千个）记下来，地址和位置都没变就不再往上找那几个框（2026-11-29：
 							// 以前每轮整理都对每个这种链接 closest 一遍，帖子页 100 层时每轮约 900 次、4 倍降速下 5–6ms）
 							const last = skipped.get(a);
