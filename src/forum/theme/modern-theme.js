@@ -557,7 +557,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		const head = card.querySelector(":scope > .user-head");
 		const stats = card.querySelector(":scope > .user-stat");
 		if (!head || !stats) return;
-		const name = head.querySelector(".Username,.user-name,a[href*='/space/']:not(:has(img))");
+		const name = head.querySelector(".Username,.user-name") || Array.from(head.querySelectorAll("a[href*='/space/']")).find((a) => !a.querySelector("img"));
 		const avatar = head.querySelector("img");
 		if (!name || !avatar) return;
 		const rankLevel = stats.textContent.match(/Lv\.?\s*(\d+)/)?.[1];

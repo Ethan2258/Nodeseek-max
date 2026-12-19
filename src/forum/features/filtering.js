@@ -207,6 +207,7 @@
 						rerun();
 					},
 					blocks,
+					apply: process,
 					// 侧栏热榜用
 					hides: blocks,
 					count: () => Array.from(filtered.keys()).filter((item) => item.isConnected && hiddenItems.has(item)).length + hotHidden,

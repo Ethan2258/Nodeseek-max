@@ -4,9 +4,11 @@
 		reply: `<path d="${NSMAX_LINE_ICONS.comment}"/><path d="M8 9h8M8 12.5h5"/>`,
 		system: `<path d="${NSMAX_LINE_ICONS.bell}"/>`
 	};
+	function nsmaxDarkModeOn() {
+		return document.documentElement.hasAttribute("data-nsmax-dark") || !!document.body?.classList.contains("dark-layout") || document.documentElement.classList.contains("dark-layout");
+	}
 	function notificationAvatar(kind) {
-		const dark = document.body?.classList.contains("dark-layout") || document.documentElement.classList.contains("dark-layout");
-		const stroke = dark ? "#d4d4d8" : "#3f3f46";
+		const stroke = nsmaxDarkModeOn() ? "#d4d4d8" : "#3f3f46";
 		return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><g transform="translate(9 9) scale(1.25)" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${NOTIFICATION_ICONS[kind] || NOTIFICATION_ICONS.system}</g></svg>`)}`;
 	}
 	var routes = {
@@ -86,15 +88,21 @@
 			if (current()) render();
 		}, ctx.signal);
 		let noticesScrolled = false;
+		let moreVisible = false;
 		const canLoadMore = () => current() && loaded && !busy && !autoPaused && !more.hidden && !search.value.trim();
 		const moreObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting) && noticesScrolled && canLoadMore() && !document.hidden) load(true);
+			moreVisible = entries.some((entry) => entry.isIntersecting);
+			if (moreVisible && noticesScrolled && canLoadMore() && !document.hidden) load(true);
 		}, {
 			root: scrollArea,
 			rootMargin: "0px"
 		}) : void 0;
 		scrollArea.addEventListener("scroll", () => {
 			noticesScrolled = true;
+			if (moreObserver) {
+				if (moreVisible && canLoadMore() && !document.hidden) void load(true);
+				return;
+			}
 			const box = more.getBoundingClientRect(), area = scrollArea.getBoundingClientRect();
 			if (canLoadMore() && !document.hidden && box.top <= area.bottom && box.bottom >= area.top) void load(true);
 		}, { passive: true, signal: ctx.signal });

@@ -220,31 +220,32 @@
 					fresh.push(child);
 				}
 				const native = comments ? findNativeMenu() : null;
-				const appendOne = (child) => {
+				if (!list._nsmaxAppendEndBound) {
+					list._nsmaxAppendEndBound = true;
+					list.addEventListener("animationend", (event) => {
+						if (event.target instanceof Element && event.target.hasAttribute("data-nsmax-append-in")) event.target.removeAttribute("data-nsmax-append-in");
+					}, { passive: true, signal: ctx.signal });
+				}
+				const appendOne = (child, sliceNodes) => {
 					const imported = document.importNode(child, true);
 					for (const image of imported.querySelectorAll("img")) { image.loading = "lazy"; image.decoding = "async"; }
 					imported.setAttribute("data-nsmax-append-in", "");
-					const onAppendEnd = (e) => {
-						if (e.target !== imported) return;
-						clearAppend();
-					};
-					const clearAppend = () => {
-						imported.removeEventListener("animationend", onAppendEnd);
-						imported.removeAttribute("data-nsmax-append-in");
-					};
-					imported.addEventListener("animationend", onAppendEnd);
-					setTimeout(clearAppend, 280);
+					sliceNodes.push(imported);
 					list.append(imported);
 					if (comments) attachActions(imported, data, url, native);
 				};
-				// 接上来的楼层当场按主题整理（楼中楼、楼层作者栏、操作胶囊、图片、代码块；列表页补打置顶 / 等级锁标记）：
-				// 否则会先平铺画出来，等页面变化监听 100ms 后再收进楼中楼或整理徽章，看起来就是一跳
+				// 接上来的楼层与列表行当场按主题整理完再绘制（过滤屏蔽词、别名、中文时间、等级、楼中楼 / 奖品 / 回帖足迹 / 悬停预览绑定）：
+				// 否则会先露出未整理的生肉行，等 100ms 后的整页整理再跳变
 				const tidy = () => {
 					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
+					nsmaxTry("nsmaxContentFilter", () => nsmaxContentFilter?.apply?.());
+					nsmaxTry("nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
 					// 站点写的英文时间（「3 hours ago」）换成中文：以前等下一轮整页整理才换，字变短、楼中楼每条矮 21px，正在看的内容跟着上移
 					nsmaxTry("nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes());
+					nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
 					if (comments) {
 						// 操作按钮换成主题图标：以前要等下一轮整页整理（约 100–170ms），这期间新楼层露着原站的图标，换完每条楼中楼矮 21px
+						nsmaxTry("nsmaxMarkPostLayout", nsmaxMarkPostLayout);
 						nsmaxTry("nsmaxCleanPostActions", nsmaxCleanPostActions);
 						nsmaxTry("nsmaxGroupFloorActions", nsmaxGroupFloorActions);
 						nsmaxTry("nsmaxGroupNestedReplies", nsmaxGroupNestedReplies);
@@ -253,23 +254,33 @@
 						nsmaxTry("nsmaxBuildAuthorColumns", nsmaxBuildAuthorColumns);
 						nsmaxTry("nsmaxClassifyPostImages", nsmaxClassifyPostImages);
 						nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
+						nsmaxTry("nsmaxDecorateQuotes", nsmaxDecorateQuotes);
 					} else {
+						nsmaxTry("nsmaxProcessPostListRows", nsmaxProcessPostListRows);
 						nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
+						nsmaxTry("nsmaxPrizeBadges", () => nsmaxPrizeBadges());
+						nsmaxTry("nsmaxApplyCachedMyReplies", nsmaxApplyCachedMyReplies);
 						nsmaxTry("nsmaxOnListAppended", nsmaxOnListAppended);
+						nsmaxTry("nsmaxBindPreviewScope", () => nsmaxBindPreviewScope?.(list));
+						if (location.pathname === "/search") nsmaxTry("nsmaxPrepareSearch", nsmaxPrepareSearch);
 					}
 				};
-				// 分几帧接（2026-11-26）：一页楼层一口气接上、整理完，真站那一帧要 60–85ms（大多是挂原站的评论按钮和整理作者栏），
-				// 正往下滚时就是一顿。现在每帧最多接约 8ms 的楼层，接完的这几层当场整理好再画，画完一帧再接下一批：
-				// 每一批画出来时都已经是整理好的样子，不会先平铺再一跳。楼层是接在屏幕下方一屏多远的地方，分几帧接完看不出来
+				// 分几帧接：帖子页每帧预算 8ms；列表页每帧最多 15 行且不超过 6ms，且列表只在视口下方追加不需要强制量 nsmaxReadingPoint
 				for (let index = 0; index < fresh.length;) {
 					await nsmaxNextPaint();
 					if (ctx.signal.aborted) return;
 					const started = performance.now();
-					const keep = nsmaxReadingPoint(list);
-					do appendOne(fresh[index++]);
-					while (index < fresh.length && performance.now() - started < 8);
+					const keep = comments ? nsmaxReadingPoint(list) : null;
+					const sliceNodes = [];
+					const maxRows = comments ? Infinity : 15;
+					const budget = comments ? 8 : 6;
+					do appendOne(fresh[index++], sliceNodes);
+					while (index < fresh.length && sliceNodes.length < maxRows && performance.now() - started < budget);
 					tidy();
 					keep?.();
+					setTimeout(() => {
+						for (const node of sliceNodes) node.removeAttribute("data-nsmax-append-in");
+					}, 280);
 				}
 				visited.add(url.href);
 				if (!manual) autoLoads++;
@@ -277,7 +288,7 @@
 				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
-					const keep = nsmaxReadingPoint(list);
+					const keep = comments ? nsmaxReadingPoint(list) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
 					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）

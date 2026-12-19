@@ -872,5 +872,160 @@ for(const engine of engines){
     assert.ok(reduced.active&&reduced.transform==="none"&&reduced.dur.split(",").every(d=>parseFloat(d)===0),JSON.stringify(reduced));
     assert.deepEqual(errors,[]);
    }finally{await context.close();}}
+  });
+ test(`${engine} v1.9.109 全站过渡、滚动与细节回归：/progress 独立分段、手机版块条视图过渡与滚动记忆、导航互斥反馈、翻页降噪、手机楼层锚点零双重偏移、四按钮单行资料卡与深浅色系统通知图标`,async()=>{
+  // 1. /progress 独立分块：关掉 overlay 样式（?nsmax-no-overlay-css）时首帧依然有完整卡片内边距、边框与双列网格式日统计
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/progress?nsmax-no-overlay-css",{viewport:{width:1440,height:900},seed,html:P.progressPage()});
+   try{
+    await ready(page);
+    const s=await page.evaluate(()=>{const panel=document.querySelector("#nsk-body-left > .nsmax-progress"),list=panel?.querySelector(".nsmax-progress-daily-list");if(!panel||!list)return null;const ps=getComputedStyle(panel),ls=getComputedStyle(list);return {padTop:parseFloat(ps.paddingTop),border:parseFloat(ps.borderTopWidth),cols:ls.gridTemplateColumns.split(/\s+/).filter(Boolean).length};});
+    assert.ok(s&&s.padTop>=16&&s.border>=1&&s.cols>=2,`/progress 首帧独立分段失效：${JSON.stringify(s)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  // 2. 手机端：nsmax-mnav 视图过渡规则、版块条首帧 aria-current 与 scrollLeft 恢复、/lucky 隐藏版块条、帖子楼层 scroll-margin-top 为 0
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/categories/tech",{...phone(),html:P.listPage({mobile:true}),init:`sessionStorage.setItem("nsmax:mnav-scroll","96");`});
+   try{
+    await ready(page);
+    const s=await page.evaluate(()=>{
+     const css=[...document.querySelectorAll("style")].map(n=>n.textContent).join("\n");
+     const nav=document.querySelector("body > header > ul.mobile-nav");
+     const cur=nav?.querySelector('a[aria-current="page"]')?.getAttribute("href")||"";
+     return {hasVt:css.includes("view-transition-name:nsmax-mnav")&&css.includes("view-transition-old(nsmax-mnav):only-child"),cur,scrollLeft:nav?Math.round(nav.scrollLeft):0,maxScroll:nav?Math.max(0,nav.scrollWidth-nav.clientWidth):0};
+    });
+    assert.ok(s.hasVt,`缺少手机版块条视图过渡样式：${JSON.stringify(s)}`);
+    assert.equal(s.cur,"/categories/tech",JSON.stringify(s));
+    if(s.maxScroll>0)assert.ok(s.scrollLeft>0,`未恢复手机版块条横向滚动位置：${JSON.stringify(s)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/lucky",{...phone(),html:P.luckyPage({mobile:true})});
+   try{
+    await ready(page);
+    const hidden=await page.evaluate(()=>{const nav=document.querySelector("body > header > ul.mobile-nav");return !nav||getComputedStyle(nav).display==="none";});
+    assert.ok(hidden,"手机 /lucky 应隐藏多余版块条");
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...phone(),html:P.postPage({mobile:true})});
+   try{
+    await ready(page);
+    const smt=await page.evaluate(()=>getComputedStyle(document.querySelector("ul.comments > li.content-item")).scrollMarginTop);
+    assert.equal(smt,"0px",`手机端楼层不应叠桌面 scroll-margin-top：${smt}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  // 3. 导航即时反馈：/award 点击排序标签互斥清理 data-nsmax-kind-on；/fans 切换标签即时高亮且 pagehide 自动还原
+  {const awardHtml=P.listPage().replace('<a data-sort="postTime">','<a href="/?sortBy=postTime" data-sort="postTime">');
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/award",{viewport:{width:1440,height:900},seed,html:awardHtml});
+   try{
+    await ready(page);
+    await page.waitForLoadState("networkidle");
+    await page.route(/nodeseek\.com\/\?sortBy=postTime/,async r=>{await new Promise(ok=>setTimeout(ok,700));await r.fulfill({status:200,contentType:"text/html; charset=utf-8",body:P.listPage()});});
+    const hasKindBefore=await page.evaluate(()=>document.querySelector("#nsk-body-left > .post-list-controler")?.hasAttribute("data-nsmax-kind-on"));
+    assert.ok(hasKindBefore,"进入 /award 应带有 data-nsmax-kind-on");
+    await page.evaluate(()=>{
+     const link=document.querySelector('#nsk-body-left > .post-list-controler > .sorter a[href*="sortBy=postTime"]');
+     setTimeout(()=>{
+      const c=document.querySelector("#nsk-body-left > .post-list-controler");
+      const anyKindOn=[...(c?.querySelectorAll(".nsmax-kind-tab, a.nsmax-essence-tab")||[])].some(el=>el.hasAttribute("data-nsmax-on"));
+      sessionStorage.setItem("__nsmax_v109_award",JSON.stringify({kindOn:c?.hasAttribute("data-nsmax-kind-on"),sorterSelected:link?.classList.contains("selected"),anyKindOn}));
+     },120);
+     link.click();
+    });
+    await page.waitForURL(/sortBy=postTime/,{timeout:5e3});
+    await ready(page);
+    const after=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("__nsmax_v109_award")||"null"));
+    assert.deepEqual(after,{kindOn:false,sorterSelected:true,anyKindOn:false},`点击排序标签应互斥清掉 data-nsmax-kind-on：${JSON.stringify(after)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/fans?type=follow",{viewport:{width:1440,height:900},seed,html:P.fansPage()});
+   try{
+    await ready(page);
+    await page.waitForLoadState("networkidle");
+    await page.route(/nodeseek\.com\/fans\?type=fans/,async r=>{await new Promise(ok=>setTimeout(ok,700));await r.fulfill({status:200,contentType:"text/html; charset=utf-8",body:P.fansPage()});});
+    await page.evaluate(()=>{
+     const tab=document.querySelector('.fans-switcher > a.switcher-item[href*="type=fans"]');
+     setTimeout(()=>{
+      const activeNow={sel:tab.classList.contains("selected"),cur:tab.getAttribute("aria-current")};
+      window.dispatchEvent(new Event("pagehide"));
+      const reverted={sel:tab.classList.contains("selected"),cur:tab.getAttribute("aria-current")};
+      sessionStorage.setItem("__nsmax_v109_fans",JSON.stringify({activeNow,reverted}));
+     },120);
+     tab.click();
+    });
+    await page.waitForURL(/type=fans/,{timeout:5e3});
+    await ready(page);
+    const res=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("__nsmax_v109_fans")||"null"));
+    assert.deepEqual(res,{activeNow:{sel:true,cur:"page"},reverted:{sel:false,cur:null}},`粉丝页签即时高亮与还原：${JSON.stringify(res)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  // 3b. 列表页自动翻页：新接上来的列表行当帧完成关键词屏蔽与中文时间整理，不露生肉
+  {const nextHtml=P.listPage({count:4}).replace(/\/post-100(\d)-1/g,"/post-200$1-1").replace(/求推荐稳定的美西 VPS/,"屏蔽词测试帖").replace(/<time[^>]*>[^<]*<\/time>/,"<time datetime=\"2026-10-01T00:00:00Z\">3 hours ago</time>");
+   const seedFilter={"nspp:settings:www.nodeseek.com":{"attendance":{enabled:false},"modern-theme":{font:"system"},"infinite-scroll":{enabled:true,posts:true,comments:true},"content-filter":{enabled:true,keywords:"屏蔽词测试帖"}}};
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{viewport:{width:1440,height:900},seed:seedFilter,html:P.listPage({count:4})});
+   try{
+    await ready(page);
+    await page.route(/nodeseek\.com\/page-2$/,r=>r.fulfill({status:200,contentType:"text/html; charset=utf-8",body:nextHtml}));
+    await page.locator("button.nspp-action").first().click();
+    await page.waitForFunction(()=>document.querySelectorAll("ul.post-list > li.post-list-item").length>4,null,{timeout:5e3});
+    const res=await page.evaluate(()=>{
+     const rows=[...document.querySelectorAll("ul.post-list > li.post-list-item")];
+     const blocked=rows.find(li=>li.textContent.includes("屏蔽词测试帖"));
+     const englishTime=rows.some(li=>/\b\d+\s+hours?\s+ago\b/i.test(li.textContent));
+     return {total:rows.length,blockedHidden:!!blocked&&getComputedStyle(blocked).display==="none",englishTime};
+    });
+    assert.ok(res.blockedHidden&&!res.englishTime,`列表自动翻页应同步完成屏蔽过滤与中文时间：${JSON.stringify(res)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  // 4. 悬停预览 / 语法高亮内部变动不触发额外 nsmax:batch；个人资料卡 4 按钮稳排单行；编辑器预览与 .readme 代码块包裹 .nsmax-code
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{viewport:{width:1440,height:900},seed,html:P.postPage()});
+   try{
+    await ready(page);
+    await page.waitForTimeout(250);
+    const batches=await page.evaluate(async()=>{
+     const before=performance.getEntriesByName("nsmax:batch").length;
+     const code=document.querySelector("article.post-content pre > code");
+     if(code){code.classList.add("hljs");const sp=document.createElement("span");sp.className="hljs-keyword";sp.textContent="const";code.append(sp);}
+     const pop=document.createElement("section");pop.className="nsmax-person-pop";
+     const actions=document.createElement("div");actions.className="nsmax-person-actions";actions.dataset.count="4";
+     for(const label of ["关注","私信","主页","TG"]){const b=document.createElement("button");b.type="button";b.textContent=label;actions.append(b);}
+     pop.append(actions);document.body.append(pop);
+     await new Promise(r=>setTimeout(r,200));
+     const tops=[...actions.children].map(el=>Math.round(el.getBoundingClientRect().top));
+     const cols=getComputedStyle(actions).gridTemplateColumns.split(/\s+/).filter(Boolean).length;
+     pop.remove();
+     return {delta:performance.getEntriesByName("nsmax:batch").length-before,tops,cols};
+    });
+    assert.equal(batches.delta,0,`code.hljs 与 .nsmax-person-pop 变动不应引起整页扫描：${JSON.stringify(batches)}`);
+    assert.equal(batches.cols,4,`4 按钮资料卡应排成 4 列：${JSON.stringify(batches)}`);
+    assert.equal(new Set(batches.tops).size,1,`4 按钮资料卡应在同一行：${JSON.stringify(batches)}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/space/10#/general",{viewport:{width:1440,height:900},seed,html:P.spaceGeneralPage("<p>介绍</p><pre><code class=\"language-js\">const ok = 1;</code></pre>")});
+   try{
+    await ready(page);
+    const wrapped=await page.evaluate(()=>!!document.querySelector(".selector .readme .nsmax-code > pre > code"));
+    assert.ok(wrapped,"个人主页 .readme 代码块应包裹为 .nsmax-code");
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
+  // 5. 消息中心「系统通知」SVG 头像随 html[data-nsmax-dark] 切换实时刷新描边配色
+  {const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification#/message",{viewport:{width:1440,height:900},seed,html:P.nativeTalkPage(),beforeNavigate:async p=>{
+    await p.route(/\/api\/notification\/message\/list/,r=>r.fulfill({status:200,contentType:"application/json",body:JSON.stringify({success:true,msgArray:[{id:900,max_id:900,sender_id:0,receiver_id:1,sender_name:"系统通知",receiver_name:"tester",content:"欢迎使用",viewed:1,is_markdown:false,created_at:new Date().toISOString()}]})}));
+   }});
+   try{
+    await ready(page);
+    await page.waitForSelector('img[data-system-avatar="system"]',{timeout:5e3});
+    const srcs=await page.evaluate(async()=>{
+     const img=()=>document.querySelector('img[data-system-avatar="system"]')?.getAttribute("src")||"";
+     document.documentElement.removeAttribute("data-nsmax-dark");
+     document.body.classList.remove("dark-layout");
+     await new Promise(r=>setTimeout(r,80));
+     const light=img();
+     document.documentElement.setAttribute("data-nsmax-dark","");
+     await new Promise(r=>setTimeout(r,80));
+     const dark=img();
+     return {light,dark};
+    });
+    assert.ok(srcs.light.includes("%233f3f46"),`浅色系统通知图标描边应为 #3f3f46：${srcs.light}`);
+    assert.ok(srcs.dark.includes("%23d4d4d8"),`深色系统通知图标描边应为 #d4d4d8：${srcs.dark}`);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}}
  });
 }

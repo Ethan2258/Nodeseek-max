@@ -240,29 +240,41 @@ html::view-transition-old(root){animation:nsmax-vt-out 160ms var(--ease-out) bot
 html::view-transition-new(root){animation:nsmax-vt-in 160ms var(--ease-out) both;mix-blend-mode:plus-lighter}
 html[data-nsmax-theme]:not([data-nsmax-mhead]) body>header{view-transition-name:nsmax-head}
 html[data-nsmax-theme][data-nsmax-mhead] #nsk-head{view-transition-name:nsmax-head}
-html::view-transition-group(nsmax-head){animation-duration:0s}}
+html[data-nsmax-theme][data-nsmax-mhead] body>header>ul.mobile-nav{view-transition-name:nsmax-mnav}
+html::view-transition-group(nsmax-head),html::view-transition-group(nsmax-mnav){animation-duration:0s}
+html::view-transition-old(nsmax-mnav):only-child{animation:nsmax-vt-out 130ms var(--ease-out) both}
+html::view-transition-new(nsmax-mnav):only-child{animation:nsmax-vt-in 160ms var(--ease-out) both}}
 @media (prefers-reduced-motion:no-preference) and (min-width:801px){html[data-nsmax-theme] :is(#nsk-body,section#nsk-frame[data-nsmax-side-page])>#nsk-right-panel-container{view-transition-name:nsmax-side}
 html[data-nsmax-theme][data-nsmax-nav="sidebar"] #nsk-left-panel-container{view-transition-name:nsmax-nav}
 html::view-transition-group(nsmax-side),html::view-transition-group(nsmax-nav){animation-duration:0s}
 html::view-transition-old(nsmax-side):only-child,html::view-transition-old(nsmax-nav):only-child{animation:nsmax-vt-out 130ms var(--ease-out) both}
 html::view-transition-new(nsmax-side):only-child,html::view-transition-new(nsmax-nav):only-child{animation:nsmax-vt-in 160ms var(--ease-out) both}}
 html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pending]{color:var(--link-hover)!important}
-html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[data-nsmax-nav-pending]:not([aria-current="page"]){opacity:.72;transition:opacity 100ms var(--ease-out),color 100ms var(--ease-out)}
+html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-slide-panel,dialog.nsmax-mobile-nav) a[data-nsmax-nav-pending]:not([aria-current="page"]){opacity:.72;transition:opacity 100ms var(--ease-out),color 100ms var(--ease-out)}
 @keyframes nsmax-nav-bar{from{transform:scaleX(0)}to{transform:scaleX(.9)}}
 @keyframes nsmax-nav-bar-fade{from{opacity:0}to{opacity:1}}
 #nsmax-nav-progress{position:fixed;top:0;left:0;right:0;z-index:2147483647;height:2px;border-radius:0 2px 2px 0;pointer-events:none;background:var(--mark,#f5c518);box-shadow:0 0 8px color-mix(in srgb,var(--mark,#f5c518) 55%,transparent);transform-origin:0 50%;will-change:transform,opacity}
 #nsmax-nav-progress[data-on]{animation:nsmax-nav-bar 5.5s cubic-bezier(.16,1,.3,1) forwards,nsmax-nav-bar-fade 140ms var(--ease-out) forwards}
 @media (prefers-reduced-motion:reduce){#nsmax-nav-progress[data-on]{transform:scaleX(.6);box-shadow:none;animation:nsmax-nav-bar-fade 140ms ease forwards}}`);
 		window.addEventListener("pagereveal", (event) => {
-			if (!event?.viewTransition) return;
+			const transition = event?.viewTransition;
+			if (!transition) return;
+			const root = document.documentElement;
+			// 新页面还有启动遮罩未撤，或桌面端历史回退未被 pageswap 拦到时直接跳过过渡，避免淡入半成品空白帧
+			if (root && (root.hasAttribute("data-nsmax-boot-body") || root.hasAttribute("data-nsmax-boot-header") || root.hasAttribute("data-nsmax-boot-cover") || (!root.hasAttribute("data-nsmax-touch") && window.navigation?.activation?.navigationType === "traverse"))) {
+				for (const promise of [transition.ready, transition.finished, transition.updateCallbackDone]) promise?.catch?.(() => {});
+				try { transition.skipTransition(); } catch {}
+				return;
+			}
 			nsmaxVtRevealed = true;
-			document.documentElement?.removeAttribute("data-nsmax-boot-fade");
+			root?.removeAttribute("data-nsmax-boot-fade");
 		});
 		nsmaxNavProgress();
 	}
 	// 点了链接、新页面还没回来的这段（2026-11-10 在用户 Chrome 里测：0.8–2 秒，服务器响应 + 脚本管理器注入 + 首屏整理）
 	// 旧页面一动不动，看着像没点到。顶上画一条 2px 的进度条：点下去 0.08 秒后还没换页才出现（往返缓存瞬间回来的不闪），
 	// 并立刻切换顶栏版块/排序/页码的高亮态（往返缓存离开或返回时自动还原），慢慢走到九成；导航被取消或被站点自己拦下就收掉
+	var nsmaxNavStart = null;
 	function nsmaxNavProgress() {
 		let timer = 0, giveUp = 0, revert = [], lastClick = null;
 		const clearBar = () => {
@@ -337,20 +349,26 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			const controller = document.querySelector("#nsk-body-left > .post-list-controler");
 			if (controller) {
 				const sorter = controller.querySelector(":scope > .sorter");
-				if (sorter) {
-					const sorterLinks = Array.from(sorter.querySelectorAll("a"));
-					const matchedSorter = sorterLinks.find((a) => (clicked && a === clicked) || (a.hasAttribute("href") && norm(a.href) === targetFull));
-					if (matchedSorter) {
-						for (const a of sorterLinks) {
-							const on = a === matchedSorter;
-							saveClass(a, "selected", on);
-							saveClass(a, "active", on);
-							saveAttr(a, "aria-current", on ? "page" : null);
-						}
-					}
-				}
+				const sorterLinks = sorter ? Array.from(sorter.querySelectorAll("a")) : [];
+				const matchedSorter = sorterLinks.find((a) => (clicked && a === clicked) || (a.hasAttribute("href") && norm(a.href) === targetFull));
 				const kindLinks = Array.from(controller.querySelectorAll(".nsmax-kind-tab, a.nsmax-essence-tab"));
 				const matchedKind = kindLinks.find((a) => (clicked && a === clicked) || (a.hasAttribute("href") && norm(a.href) === targetFull));
+				if (matchedSorter) {
+					for (const a of sorterLinks) {
+						const on = a === matchedSorter;
+						saveClass(a, "selected", on);
+						saveClass(a, "active", on);
+						saveAttr(a, "aria-current", on ? "page" : null);
+					}
+					if (!matchedKind) {
+						for (const a of kindLinks) {
+							saveAttr(a, "data-nsmax-on", null);
+							saveClass(a, "active", false);
+							saveAttr(a, "aria-current", null);
+						}
+						saveAttr(controller, "data-nsmax-kind-on", null);
+					}
+				}
 				if (matchedKind) {
 					for (const a of kindLinks) {
 						const on = a === matchedKind;
@@ -358,7 +376,38 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 						saveClass(a, "active", on);
 						saveAttr(a, "aria-current", on ? "page" : null);
 					}
+					if (!matchedSorter) {
+						for (const a of sorterLinks) {
+							saveClass(a, "selected", false);
+							saveClass(a, "active", false);
+							saveAttr(a, "aria-current", null);
+						}
+					}
 					saveAttr(controller, "data-nsmax-kind-on", "");
+				}
+			}
+			const fansSwitcher = document.querySelector(".fans-switcher");
+			if (fansSwitcher) {
+				const fansLinks = Array.from(fansSwitcher.querySelectorAll("a.switcher-item[href]"));
+				const matchedFans = fansLinks.find((a) => (clicked && a === clicked) || norm(a.href) === targetFull);
+				if (matchedFans) {
+					for (const a of fansLinks) {
+						const on = a === matchedFans;
+						saveClass(a, "selected", on);
+						saveAttr(a, "aria-current", on ? "page" : null);
+					}
+				}
+			}
+			const mobileCats = document.querySelector("#left-slide-panel .category-mobile");
+			if (mobileCats) {
+				const catLinks = Array.from(mobileCats.querySelectorAll("a[href]"));
+				const matchedCat = catLinks.find((a) => (clicked && a === clicked) || norm(a.href) === targetFull || (norm(a.href).split("?")[0] || "") === targetPath);
+				if (matchedCat) {
+					for (const a of catLinks) {
+						const on = a === matchedCat;
+						saveClass(a, "selected", on);
+						saveAttr(a, "aria-current", on ? "page" : null);
+					}
 				}
 			}
 			for (const pager of document.querySelectorAll(".nsk-pager")) {
@@ -399,7 +448,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 					}
 				}
 			}
-			if (clicked && clicked instanceof Element && clicked.closest("#nsk-body, #nsk-frame, #nsk-left-panel-container") && !clicked.hasAttribute("aria-current")) {
+			if (clicked && clicked instanceof Element && clicked.closest("#nsk-body, #nsk-frame, #nsk-left-panel-container, #left-slide-panel, dialog.nsmax-mobile-nav") && !clicked.hasAttribute("aria-current")) {
 				saveAttr(clicked, "data-nsmax-nav-pending", "");
 			}
 		};
@@ -417,6 +466,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			}, 80);
 			giveUp = setTimeout(stop, 15e3);
 		};
+		nsmaxNavStart = start;
 		window.addEventListener("pageswap", (event) => {
 			clearBar();
 			// 电脑上后退 / 前进不播过渡（2026-11-20；手机布局照旧）：要回去的那页多半在往返缓存里，原样瞬间回来。过渡反而要先给这页截一帧，
@@ -435,7 +485,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 		window.addEventListener("click", (event) => {
 			if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 			const link = event.target instanceof Element ? event.target.closest("a") : null;
-			if (link) lastClick = { el: link, at: performance.now() };
+			if (link && (!link.target || link.target === "_self") && !link.hasAttribute("download")) lastClick = { el: link, at: performance.now() };
 		}, true);
 		const nav = window.navigation;
 		if (nav && typeof nav.addEventListener === "function") {
@@ -660,7 +710,10 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 			if (/^\/space\/\d+/.test(earlyPath)) nsmaxTry("early:nsmaxPrepareSpace", nsmaxPrepareSpace);
 			if (earlyPath === "/search" && parsed(document.getElementById("nsk-body-left"))) nsmaxTry("early:nsmaxPrepareSearch", nsmaxPrepareSearch);
 			if (/^\/board(?:\/|$)/.test(earlyPath) && parsed(document.querySelector(".board-container, #nsk-body-left"))) nsmaxTry("early:nsmaxPrepareBoard", nsmaxPrepareBoard);
-			if (/^\/credit(?:\/|$)/.test(earlyPath)) nsmaxTry("early:nsmaxPrepareCredit", nsmaxPrepareCredit);
+			if (/^\/credit(?:\/|$)/.test(earlyPath)) {
+				nsmaxTry("early:nsmaxPrepareCredit", nsmaxPrepareCredit);
+				nsmaxTry("early:nsmaxWatchCredit", () => nsmaxWatchCredit({ signal: new AbortController().signal }));
+			}
 			// 登录 / 注册页的卡片、设置页的页签：站点表单一解析出来就排好。以前等模块挂载才改，表单先满宽画出来再缩成卡片，
 			// 设置页先画表单再被插进来的页签往下推 50px（2026-10-30）
 			if (NSMAX_AUTH_PAGES[earlyPath]) nsmaxTry("early:nsmaxPrepareAuth", nsmaxPrepareAuth);
@@ -979,7 +1032,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container) a[dat
 	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。只管电脑端
 	var nsmaxEntryScrollBound = false;
 	function nsmaxCalmEntryScroll(root, navigationType) {
-		if (nsmaxEntryScrollBound || nsmaxTouchLayout()) return;
+		if (nsmaxEntryScrollBound) return;
 		nsmaxEntryScrollBound = true;
 		const style = root.style;
 		let holds = 0, owned = false;

@@ -2027,8 +2027,30 @@ html[data-nsmax-theme] .nsmax-code {
   /* 站点给 .post-content > div 加了 3px 内边距，代码块两边会缩进去一点 */
   padding: 0 !important;
 }
-html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-code > pre {
+html[data-nsmax-theme] .nsmax-code > pre {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
   margin: 0 !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  overflow-x: auto !important;
+}
+html[data-nsmax-theme] .nsmax-code > pre::before,
+html[data-nsmax-theme] .nsmax-code > pre::after {
+  content: none !important;
+  display: none !important;
+}
+html[data-nsmax-theme] .nsmax-code > pre > code {
+  display: block !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  color: inherit !important;
+  font-size: 13px !important;
 }
 html[data-nsmax-theme] .nsmax-code > [data-nspp-copy] {
   position: absolute !important;
@@ -8338,6 +8360,11 @@ html[data-nsmax-theme] .msc-confirm .msc-input:is(#nsmax-lv, *):is(#nsmax-b, *) 
   background: var(--panel) !important;
   color: var(--text) !important;
   font-size: 14px !important;
+  transition: border-color 140ms var(--ease-out) !important;
+}
+html[data-nsmax-theme] .msc-confirm .msc-input:focus:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  border-color: var(--focus-ring) !important;
+  outline: none !important;
 }
 /* 按钮：sb.sb 弹窗底部右对齐，主按钮墨色实底、次按钮细线框；「确定」放在右边（站点 DOM 里确定在前，这里反过来排） */
 html[data-nsmax-theme] .msc-confirm .msc-action:is(#nsmax-lv, *):is(#nsmax-b, *) {
@@ -8368,6 +8395,7 @@ html[data-nsmax-theme] .msc-confirm .msc-action > button:is(#nsmax-lv, *):is(#ns
   line-height: 1 !important;
   cursor: pointer !important;
   outline: none !important;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
 }
 html[data-nsmax-theme] .msc-confirm .msc-action > button.msc-ok:is(#nsmax-lv, *):is(#nsmax-b, *) {
   border-color: var(--action) !important;
@@ -8383,8 +8411,11 @@ html[data-nsmax-theme] .msc-confirm .msc-action > button.msc-ok:is(#nsmax-lv, *)
   background: var(--action) !important;
   opacity: 0.88 !important;
 }
+html[data-nsmax-theme] .msc-confirm .msc-action > button:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  transform: translateY(1px) !important;
+}
 html[data-nsmax-theme] .msc-confirm .msc-action > button:is(#nsmax-lv, *):is(#nsmax-b, *):focus-visible {
-  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--brand-border) !important;
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--focus-ring) !important;
 }
 /* 个人介绍：原站概况页的 .readme（用户自己写的 Markdown），照帖子正文排——15px / 1.8，图片最宽占满、表格可横向滚动 */
 html[data-nsmax-theme][data-nsmax-page="space"] .selector > .readme:not([data-nsmax-empty-readme]):is(#nsmax-lv, *):is(#nsmax-b, *),
@@ -8439,6 +8470,42 @@ html[data-nsmax-theme][data-nsmax-page="space"] .selector > .readme > div > :fir
 }
 html[data-nsmax-theme][data-nsmax-page="space"] .selector > .readme p:is(#nsmax-lv, *):is(#nsmax-b, *) {
   margin: 0 0 12px !important;
+}
+html[data-nsmax-theme][data-nsmax-page="space"] .selector .readme :not(pre) > code:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  padding: 2px 6px !important;
+  border: 1px solid var(--line-soft) !important;
+  border-radius: var(--r-xs) !important;
+  background: var(--panel-alt) !important;
+  color: var(--text-strong) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 0.88em !important;
+}
+html[data-nsmax-theme][data-nsmax-page="space"] .selector .readme pre:not(.nsmax-code > pre):is(#nsmax-lv, *):is(#nsmax-b, *) {
+  margin: 12px 0 !important;
+  padding: 12px 14px !important;
+  overflow-x: auto !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-input) !important;
+  background: var(--panel-alt) !important;
+  color: var(--text) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 13px !important;
+  line-height: 1.65 !important;
+}
+html[data-nsmax-theme][data-nsmax-page="space"] .selector .readme blockquote:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  margin: 12px 0 !important;
+  padding: 8px 14px !important;
+  border: 0 !important;
+  border-left: 3px solid var(--line-strong) !important;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0 !important;
+  background: var(--panel-alt) !important;
+  color: var(--text-muted) !important;
+}
+html[data-nsmax-theme][data-nsmax-page="space"] .selector .readme hr:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  height: 1px !important;
+  margin: 16px 0 !important;
+  border: 0 !important;
+  background: var(--line-soft) !important;
 }
 /* ---------- 38. 帖子页编辑主帖：标题框、阅读限制（2026-10-16） ----------
    楼主在帖子页点「编辑」，回复卡片变成「编辑帖子」（标题栏跟着改，见 nsmaxSyncEditorMode）：标题栏下面是标题框——和发帖页一样，
@@ -12522,6 +12589,10 @@ html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-actions[data-count="1"]:i
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-actions[data-count="2"]:is(#nsmax-lv, *):is(#nsmax-b, *) {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
+html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-actions[data-count="4"]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-actions > :is(a, button):is(#nsmax-lv, *):is(#nsmax-b, *) {
   justify-content: center !important;
   min-width: 0 !important;
@@ -12626,6 +12697,7 @@ html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > input:is(#nsm
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > input:is(#nsmax-lv, *):is(#nsmax-b, *):focus {
   border-color: var(--field-focus) !important;
   box-shadow: 0 0 0 3px var(--field-ring) !important;
+  outline: none !important;
 }
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > button:is(#nsmax-lv, *):is(#nsmax-b, *) {
   flex: none !important;
@@ -12639,6 +12711,13 @@ html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > button:is(#ns
   font-size: 12.5px !important;
   font-weight: 500 !important;
   cursor: pointer !important;
+  transition: background-color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+}
+html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > button:hover:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  background: var(--action-hover) !important;
+}
+html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-note-form > button:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  transform: translateY(1px) !important;
 }
 html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-stats + .nsmax-person-status:is(#nsmax-lv, *):is(#nsmax-b, *) {
   padding: 10px 14px 0 !important;
@@ -12667,7 +12746,7 @@ html[data-nsmax-theme] dialog.nsmax-dialog[open]:is(#nsmax-lv, *):is(#nsmax-b, *
   flex-direction: column !important;
 }
 html[data-nsmax-theme] dialog.nsmax-dialog:is(#nsmax-lv, *):is(#nsmax-b, *)::backdrop {
-  background: rgba(15, 23, 42, 0.36) !important;
+  background: var(--backdrop) !important;
 }
 html[data-nsmax-theme] .nsmax-dialog .nsmax-dialog-head:is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: flex !important;
@@ -14914,7 +14993,7 @@ html[data-nsmax-theme] .nsmax-mention:is(#nsmax-lv, *) {
   border: 1px solid var(--line) !important;
   border-radius: var(--r-input) !important;
   background: var(--panel) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+  box-shadow: var(--shadow-medium) !important;
 }
 html[data-nsmax-theme] .nsmax-mention[hidden]:is(#nsmax-lv, *) {
   display: none !important;
@@ -15840,6 +15919,7 @@ html[data-nsmax-theme] .nsmax-floor-hover:is(#nsmax-lv, *) {
   max-width: min(460px, calc(100vw - 32px)) !important;
   max-height: 260px !important;
   overflow-y: auto !important;
+  overscroll-behavior: contain !important;
   padding: 10px 12px !important;
   border: 1px solid var(--line) !important;
   border-radius: var(--r) !important;
@@ -16386,8 +16466,8 @@ html[data-nsmax-theme] .nsmax-code:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c,
 html[data-nsmax-theme] .nsmax-code:not([data-nsmax-lang]):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *)::before {
   content: "代码" !important;
 }
-html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-code > pre:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *),
-html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-code > pre[data-nsmax-copy]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+html[data-nsmax-theme] .nsmax-code > pre:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *),
+html[data-nsmax-theme] .nsmax-code > pre[data-nsmax-copy]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   position: static !important;
   margin: 0 !important;
   padding: 12px 14px !important;
@@ -18274,6 +18354,9 @@ html[data-nsmax-theme] .nspp-confirm-dialog:is(#nsmax-lv, *):is(#nsmax-b, *) {
   color: var(--text) !important;
   font-family: var(--font-sans) !important;
 }
+html[data-nsmax-theme] dialog.nspp-confirm-dialog:is(#nsmax-lv, *):is(#nsmax-b, *)::backdrop {
+  background: var(--backdrop) !important;
+}
 html[data-nsmax-theme] .nspp-confirm-dialog p:is(#nsmax-lv, *):is(#nsmax-b, *) {
   opacity: 1 !important;
   color: var(--text-muted) !important;
@@ -18546,14 +18629,14 @@ html[data-nsmax-theme] #nsk-body-left .nsk-post-wrapper > .award-corner ~ .nsk-p
     vertical-align: top !important;
   }
 }
-/* ---------- 进页面不跳（2026-11-23，用户：「继续 优化我的浏览感受」） ---------- */
+/* ---------- 进页面不跳（2026-11-23，用户：「继续 优化我的浏览感受」；v1.9.109 放开至手机端等比占位） ---------- */
+/* 正文配图没下完时按本机记下的尺寸先占好位置（ui-runtime nsmaxImageSizes）：宽度就是原图宽度（照样被 max-width 收窄），高度按宽高比，
+   下好以后和不占位时一模一样。楼中楼里的小图另有一套宽高（最高 240px），不占 */
+html[data-nsmax-theme] #nsk-body-left :is(.nsk-post > .content-item, ul.comments > li.content-item) > article.post-content img.nsmax-post-image[data-nsmax-sized]:is(#nsmax-lv, *) {
+  width: var(--nsmax-img-w) !important;
+  aspect-ratio: auto var(--nsmax-img-ar) !important;
+}
 @media (min-width: 801px) {
-  /* 正文配图没下完时按本机记下的尺寸先占好位置（ui-runtime nsmaxImageSizes）：宽度就是原图宽度（照样被 max-width 收窄），高度按宽高比，
-     下好以后和不占位时一模一样。楼中楼里的小图另有一套宽高（最高 240px），不占 */
-  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left :is(.nsk-post > .content-item, ul.comments > li.content-item) > article.post-content img.nsmax-post-image[data-nsmax-sized]:is(#nsmax-lv, *) {
-    width: var(--nsmax-img-w) !important;
-    aspect-ratio: auto var(--nsmax-img-ar) !important;
-  }
   /* 正文里带 id 的锚点（脚注、带编号的标题）和楼层一样，跳过去时停在顶栏下面，不被顶栏盖住 */
   html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left article.post-content [id]:is(#nsmax-lv, *) {
     scroll-margin-top: 72px !important;
@@ -18632,4 +18715,111 @@ html[data-nsmax-theme][data-nsmax-motion] #nsk-body-left :is(ul.post-list > li.p
     text-decoration-thickness: 1px !important;
     text-underline-offset: 3px !important;
   }
+}
+/* ---------- v1.9.109：全站交互微动效、按压反馈、焦点环防裁切与伪按钮防误选（按分块独立声明） ---------- */
+html[data-nsmax-theme][data-nsmax-motion] .nsmax-floor-hover:not([hidden]):is(#nsmax-lv, *):is(#nsmax-b, *) {
+  animation: nsmax-chip-in 140ms var(--ease-out) both !important;
+}
+html[data-nsmax-theme][data-nsmax-motion] .nsmax-mention:not([hidden]):is(#nsmax-lv, *):is(#nsmax-b, *) {
+  animation: nsmax-chip-in 140ms var(--ease-out) both !important;
+}
+@media (min-width: 801px) {
+  /* 帖子与楼层交互按钮 */
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left :is(.comment-container .nsmax-layout-toggle, .nsmax-fb-say, .nsmax-fold-toggle, .nsmax-lottery-retry, .vote-panel .op-buttons :is(button, .pure-button, input[type="submit"])):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left :is(.comment-container .nsmax-layout-toggle, .nsmax-fb-say, .nsmax-fold-toggle, .nsmax-lottery-retry, .vote-panel .op-buttons :is(button, .pure-button, input[type="submit"])):not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left .vote-panel .vote-stat:not(.voted):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out) !important;
+  }
+  /* 编辑器底部按钮 */
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left .md-editor :is(button.submit, .submit.btn, button[type="submit"], .nsmax-reply-cancel, .nsmax-draft-clear):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left .md-editor :is(button.submit, .submit.btn, button[type="submit"], .nsmax-reply-cancel, .nsmax-draft-clear):not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  /* 通用代码复制 / 自动翻页 / 过滤折叠胶囊 */
+  html[data-nsmax-theme]:not([data-nsmax-touch]) :is(.nsmax-code > [data-nspp-copy], button.nspp-action, .nsmax-filtered-toggle):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) :is(.nsmax-code > [data-nspp-copy], button.nspp-action, .nsmax-filtered-toggle):not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  /* 浮层（overlay 段）独立按钮与输入框过渡 */
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-lucky-dialog .nsmax-lucky-chip:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-lucky-dialog .nsmax-lucky-chip:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-lucky-dialog .nsmax-lucky-input:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-person-pop .nsmax-person-foot > button:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-person-pop .nsmax-person-foot > button:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-pop :is(button, .nsmax-pop-item):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-pop :is(button, .nsmax-pop-item):not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nspp-post-preview button.nspp-preview-retry:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .nspp-post-preview button.nspp-preview-retry:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  /* 搜索空态页与关注/粉丝页独立分块 */
+  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-page="search"] .nsmax-search-empty-actions > :is(button, a):is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-page="search"] .nsmax-search-empty-actions > :is(button, a):not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-page="fans"] .nsmax-member-actions > .btn:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out), transform 120ms var(--ease-out) !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-page="fans"] .nsmax-member-actions > .btn:not(:disabled):active:is(#nsmax-lv, *):is(#nsmax-b, *) {
+    transform: translateY(1px) !important;
+  }
+}
+/* 键盘 :focus-visible 在 overflow: hidden / auto 容器内向内偏移防止被裁切，补齐 Vue 开关焦点环 */
+html[data-nsmax-theme] #nsk-head > ul.nav-menu > li > a:focus-visible:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline-offset: -2px !important;
+}
+html[data-nsmax-theme] .nsmax-message-tabs > a:focus-visible:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline-offset: -2px !important;
+}
+html[data-nsmax-theme] .nspp-messages-conversations > .nspp-messages-peer:focus-visible:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline-offset: -2px !important;
+}
+html[data-nsmax-theme][data-nsmax-page="space"] .selector :is(.discussion-wrapper, .comments-list) a.discussion-item:focus-visible:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline-offset: -2px !important;
+}
+html[data-nsmax-theme] .search-overlay .glass-tabs > .tab-btn:focus-visible:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline-offset: -2px !important;
+}
+html[data-nsmax-theme] .vue-js-switch .v-switch-input:focus-visible + .v-switch-core:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  outline: 2px solid var(--focus-ring) !important;
+  outline-offset: 2px !important;
+}
+/* 伪按钮 / 开关 / 单选标签禁止双击误选文字 */
+html[data-nsmax-theme] .nsmax-lucky-dialog .nsmax-lucky-check:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+html[data-nsmax-theme] #nsk-body-left .vote-panel .op-buttons .vue-js-switch:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+html[data-nsmax-theme][data-nsmax-page="auth"] [data-nsmax-auth-app] .pure-radio:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
 }

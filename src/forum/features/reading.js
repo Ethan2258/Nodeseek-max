@@ -58,14 +58,14 @@
 					if (!a) return;
 					const href = a.getAttribute("href");
 					if (!href) return;
-					if (a.closest(".tabs, .tabset, [role='tab'], [class*='tab-']") || a.hasAttribute("data-tab") || a.hasAttribute("data-toggle")) return;
+					if (a.closest(".tabs, .tabset, [role='tab'], .tab-select") || a.hasAttribute("data-tab") || a.hasAttribute("data-toggle")) return;
 					// 消息中心的通知行自己处理跳转（要先把这条标为已读）；target 照样由下面的 scanLinks 按站点设置改
 					if (a.closest(".nsmax-notice-list")) return;
 					try {
 						const url = new URL(a.href, location.href);
 						if (url.origin === location.origin) {
 							if (url.pathname === location.pathname && (url.hash || href.startsWith("#") || href.startsWith("javascript:"))) return;
-							const isPost = (/^\/post-\d+/.test(url.pathname) || a.matches(".post-title a, .post-item a, .post-list-item .post-title a, .post-list-item a[href*='/post-'], .nsmax-hot-panel a, .nsmax-recent-list a, .discussion-item a, a.post-title-link, a[href*='/post-']")) && !url.pathname.includes("/space/");
+							const isPost = (/^\/post-\d+/.test(url.pathname) || href.includes("/post-") || a.classList.contains("post-title-link") || !!a.parentElement?.closest(postLinkBoxes)) && !url.pathname.includes("/space/");
 							if (isPost) {
 								if (nsmaxSamePost(url.pathname, location.pathname) || a.closest(".nsk-pager")) return;
 								if (sitePref === null) return;
@@ -83,12 +83,13 @@
 					if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 					const a = event.target instanceof Element ? event.target.closest("a[href]") : null;
 					if (!a) return;
-					if (a.closest(".tabs, .tabset, [role='tab'], [class*='tab-']") || a.hasAttribute("data-tab") || a.hasAttribute("data-toggle")) return;
+					if (a.closest(".tabs, .tabset, [role='tab'], .tab-select") || a.hasAttribute("data-tab") || a.hasAttribute("data-toggle")) return;
 					try {
 						const url = new URL(a.href, location.href);
 						if (url.origin === location.origin) {
 							if (url.pathname === location.pathname && (url.hash || a.getAttribute("href")?.startsWith("#"))) return;
-							const isPost = (/^\/post-\d+/.test(url.pathname) || a.matches(".post-title a, .post-item a, .post-list-item .post-title a, .post-list-item a[href*='/post-'], .nsmax-hot-panel a, .nsmax-recent-list a, .discussion-item a, a.post-title-link, a[href*='/post-']")) && !url.pathname.includes("/space/");
+							const href = a.getAttribute("href") || "";
+							const isPost = (/^\/post-\d+/.test(url.pathname) || href.includes("/post-") || a.classList.contains("post-title-link") || !!a.parentElement?.closest(postLinkBoxes)) && !url.pathname.includes("/space/");
 							if (isPost && sitePref === false) {
 								if (nsmaxSamePost(url.pathname, location.pathname) || a.closest(".nsk-pager")) return;
 								if (a.getAttribute("target") && a.getAttribute("target") !== "_self") a.setAttribute("target", "_self");
@@ -117,6 +118,7 @@
 						let boxed = null;
 						const inBox = () => boxed ??= a.classList.contains("post-title-link") || !!a.parentElement?.closest(postLinkBoxes);
 						if (!jump && !href.includes("post-")) {
+							if (/^(?:#|(?:https?:\/\/www\.(?:nodeseek|deepflood)\.com)?\/(?:space|member|categor(?:y|ies)|notifications?|credit|progress|fans|setting|board|lucky|ruling)(?:\/|\?|#|$))/.test(href)) continue;
 							// 不用管的链接（用户名、版块、楼号……一页上千个）记下来，地址和位置都没变就不再往上找那几个框（2026-11-29：
 							// 以前每轮整理都对每个这种链接 closest 一遍，帖子页 100 层时每轮约 900 次、4 倍降速下 5–6ms）
 							const last = skipped.get(a);
@@ -263,19 +265,42 @@
 					resize.observe(content);
 				}
 			});
+			const hashTargetId = () => {
+				const hash = location.hash;
+				if (!hash || hash.length < 2 || hash.startsWith("#/")) return "";
+				try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
+			};
+			const unfoldTarget = () => {
+				const id = hashTargetId();
+				if (!id) return;
+				const item = document.getElementById(id)?.closest("li.content-item");
+				if (!item) return;
+				for (const [content, toggle] of folds) {
+					if (content.parentElement !== item || !content.hasAttribute("data-nsmax-folded")) continue;
+					content.removeAttribute("data-nsmax-folded");
+					toggle.setAttribute("aria-expanded", "true");
+					toggle.textContent = "收起";
+				}
+			};
+			window.addEventListener("hashchange", unfoldTarget, { signal: ctx.signal });
 			function fold(content) {
-				content.setAttribute("data-nsmax-folded", "");
+				const targeted = !!hashTargetId() && content.closest("li.content-item")?.id === hashTargetId();
+				if (!targeted) content.setAttribute("data-nsmax-folded", "");
 				const toggle = document.createElement("button");
 				toggle.type = "button";
 				toggle.className = "nsmax-fold-toggle";
-				toggle.textContent = "展开全文";
-				toggle.setAttribute("aria-expanded", "false");
+				toggle.textContent = targeted ? "收起" : "展开全文";
+				toggle.setAttribute("aria-expanded", String(targeted));
 				toggle.addEventListener("click", () => {
 					const open = content.hasAttribute("data-nsmax-folded");
+					const beforeTop = !open ? toggle.getBoundingClientRect().top : 0;
 					content.toggleAttribute("data-nsmax-folded", !open);
 					toggle.setAttribute("aria-expanded", String(open));
 					toggle.textContent = open ? "收起" : "展开全文";
-					if (!open) content.closest("li.content-item")?.scrollIntoView({ block: "nearest" });
+					if (!open) {
+						const shift = toggle.getBoundingClientRect().top - beforeTop;
+						if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: "instant" });
+					}
 				}, { signal: ctx.signal });
 				content.after(toggle);
 				folds.push([content, toggle]);
@@ -339,7 +364,7 @@
 		if (button.disabled) button.setAttribute("aria-busy", "true");
 		else button.removeAttribute("aria-busy");
 	});
-	var userHoverSelector = "a:is(.info-author,.post-author), :is(.author-info,.info-author,.post-author,.info-last-commenter) > a[href*=\"/space/\"], .nspp-messages-bubble a[href*=\"/space/\"], a[href*=\"/space/\"]:has(img), a[data-uid]";
+	var userHoverSelector = "a:is(.info-author,.post-author), :is(.author-info,.info-author,.post-author,.info-last-commenter) > a[href*=\"/space/\"], .nspp-messages-bubble a[href*=\"/space/\"], a[data-uid]";
 	var cards = new WeakMap();
 	var reactions = [
 		{

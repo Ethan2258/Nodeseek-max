@@ -21,12 +21,22 @@
 				})) engine.registerLanguage(name, language);
 				return engine;
 			};
+			const supportedLangs = new Set([
+				"js", "javascript", "jsx", "mjs", "cjs",
+				"ts", "typescript", "tsx", "mts", "cts",
+				"json", "jsonc",
+				"sh", "bash", "zsh", "shell", "console",
+				"py", "python", "gyp",
+				"css",
+				"html", "xml", "xhtml", "rss", "atom", "xjb", "xsd", "xsl", "plist", "svg",
+				"sql"
+			]);
 			const processed = new WeakSet();
 			const restore = [];
 			const highlight = (code) => {
 				if (!code.isConnected || code.dataset.highlighted) return;
-				const language = code.className.match(/(?:language|lang)-([\w-]+)/)?.[1];
-				if (!language || (code.textContent?.length || 0) > 1e5 || !hljs().getLanguage(language)) return;
+				const language = code.className.match(/(?:language|lang)-([\w-]+)/)?.[1]?.toLowerCase();
+				if (!language || !supportedLangs.has(language) || (code.textContent?.length || 0) > 1e5 || !hljs().getLanguage(language)) return;
 				const original = code.innerHTML;
 				const hadClass = code.classList.contains("hljs");
 				code.innerHTML = hljs().highlight(code.textContent || "", {

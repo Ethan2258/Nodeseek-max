@@ -407,7 +407,8 @@ const pageMarkers = [
 	["space", /\.discussion-wrapper\b|\.nsmax-space\b|\.head-container\b|\.profile-head\b/],
 	// 手机顶栏的 .nsmax-search-close 每一页都有，不是搜索页专属
 	["search", /\.nsmax-search(?!-close)\b/],
-	["credit", /\.credit-|\.nsmax-credit\b|\.points-/]
+	["credit", /\.credit-|\.nsmax-credit\b|\.points-/],
+	["progress", /#progress-mount\b|\[data-nsmax-progress|\.nsmax-progress\b/]
 ];
 const anchoredPatternOf = (pattern) => new RegExp("^(?:" + pattern.source + ")");
 const topLevelMatch = (selector, pattern) => {
@@ -440,7 +441,7 @@ const pageScopeOf = (selector) => {
 // 用户在那之前就移动鼠标 / 按下键 / 打开弹窗时也会先补上（见 ui-runtime 的 nsmaxEnsureOverlayCss）。
 // 顶栏的 ≡（.nsmax-mobile-menu）不是浮层：它在顶栏里，「版块放得下时藏起来」那条也在这些规则里。2026-10-23 以前它也算浮层，
 // 首帧之后才补上样式，≡ 先露出来把搜索框往左挤 48px、过一会儿再藏回去（顶栏晃一下）；手机上顶栏按钮的样式也跟着晚到
-const overlaySelector = /(^|[\s>+~,(])(?:dialog|\.nspp-post-preview|\.nspp-user-hover|\.hover-user-card|\.nsmax-person-pop|\.nsmax-pop|\.nsmax-toast|\.nsmax-picker|\.nsmax-shortcuts|\.nsmax-mobile-nav|\.nsmax-lightbox|\.nspp-image-preview|\.search-overlay|\.nsmax-progress|\.nsmax-ruling-dialog|\.nsmax-lucky-dialog)/;
+const overlaySelector = /(^|[\s>+~,(])(?:dialog|\.nspp-post-preview|\.nspp-user-hover|\.hover-user-card|\.nsmax-person-pop|\.nsmax-pop|\.nsmax-toast|\.nsmax-picker|\.nsmax-shortcuts|\.nsmax-mobile-nav|\.nsmax-lightbox|\.nspp-image-preview|\.search-overlay|\.nsmax-ruling-dialog|\.nsmax-lucky-dialog)/;
 // :not(浮层) 说的是「不是浮层的元素」，不能因为里面写了浮层的类名就把整条规则当浮层
 const withoutNot = (selector) => selector.replace(/:not\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, "");
 const chunkOfRule = (rule) => {
