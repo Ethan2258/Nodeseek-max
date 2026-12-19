@@ -198,27 +198,36 @@
 			signal: ctx.signal
 		});
 		// 正文比卡片长：底部渐隐，提示还能往下滚；滚到底就不渐隐
-		const updateMore = () => {
-			const more = content.scrollHeight - content.clientHeight - content.scrollTop > 4;
+		const hasMoreContent = () => content.scrollHeight - content.clientHeight - content.scrollTop > 4;
+		const applyMore = (more) => {
 			if (content.hasAttribute("data-more") !== more) content.toggleAttribute("data-more", more);
 		};
+		const updateMore = () => applyMore(hasMoreContent());
 		let contentScrolled = false;
 		content.addEventListener("scroll", () => {
 			contentScrolled = content.scrollTop > 0;
 			updateMore();
 		}, { passive: true, signal: ctx.signal });
+		let positionFrame = 0;
 		const position = () => {
 			if (view.hidden || !source) return;
-			updateMore();
-			if (mobile()) {
+			// 先统一读完几何尺寸与滚动高度，再统一写属性和坐标，避免读写交错触发强制同步回流
+			const more = hasMoreContent();
+			const isMobile = mobile();
+			let anchor, viewRect;
+			if (!isMobile) {
+				anchor = source.getBoundingClientRect();
+				viewRect = view.getBoundingClientRect();
+			}
+			applyMore(more);
+			if (isMobile) {
 				view.style.removeProperty("left");
 				view.style.removeProperty("top");
 				return;
 			}
-			const anchor = source.getBoundingClientRect();
 			const margin = 12, gap = 8;
-			const width = view.getBoundingClientRect().width;
-			const height = view.getBoundingClientRect().height;
+			const width = viewRect.width;
+			const height = viewRect.height;
 			let left, top;
 			if (anchor.left > width + gap + margin && anchor.left > innerWidth * 0.5) {
 				left = anchor.left - width - gap;
@@ -233,6 +242,13 @@
 			view.style.left = `${left}px`;
 			view.style.top = `${top}px`;
 		};
+		const schedulePosition = () => {
+			if (view.hidden || !source || positionFrame) return;
+			positionFrame = requestAnimationFrame(() => {
+				positionFrame = 0;
+				position();
+			});
+		};
 		view.addEventListener("cancel", (event) => {
 			event.preventDefault();
 			hide();
@@ -242,11 +258,16 @@
 			const box = view.getBoundingClientRect();
 			if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) hide();
 		}, { signal: ctx.signal });
-		window.addEventListener("resize", position, { signal: ctx.signal });
-		window.addEventListener("scroll", position, {
+		window.addEventListener("resize", schedulePosition, { passive: true, signal: ctx.signal });
+		window.addEventListener("scroll", (event) => {
+			if (event.target === content) return;
+			schedulePosition();
+		}, {
 			capture: true,
+			passive: true,
 			signal: ctx.signal
 		});
+		ctx.signal.addEventListener("abort", () => cancelAnimationFrame(positionFrame), { once: true });
 		const resize = typeof ResizeObserver === "function" ? new ResizeObserver(position) : void 0;
 		resize?.observe(view);
 		// 作者行和底部数字：列表行里有的先用，主帖里读到的补上（作者、头像、分类以列表为准，发帖时间只有主帖有）

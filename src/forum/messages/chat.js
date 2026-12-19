@@ -388,7 +388,7 @@
 			const query = search.value.trim().toLocaleLowerCase();
 			const items = [...peers.values()].sort((a, b) => Number(b.name === "系统通知") - Number(a.name === "系统通知") || time(b.latest.created_at) - time(a.latest.created_at)).filter((peer) => (peer.name === "系统通知" || !blockedMembers.has(peer.id, peer.name)) && (!query || `${peer.name} ${peer.latest.content}`.toLocaleLowerCase().includes(query)));
 			const showEmpty = !items.length && listReady && !listBusy && !listStatus.textContent;
-			const signature = JSON.stringify([query, active, showEmpty, items.map((peer) => [peer.id, peer.name, peer.latest.sender_id, peer.latest.content, peer.latest.created_at, !!peer.unread])]);
+			const signature = JSON.stringify([nsmaxDarkModeOn(), query, active, showEmpty, items.map((peer) => [peer.id, peer.name, peer.latest.sender_id, peer.latest.content, peer.latest.created_at, !!peer.unread])]);
 			if (signature === listSignature && conversations.isConnected) {
 				// 只有「3 分钟前」这类相对时间会跟着时间变：原地换字
 				for (const date of conversations.querySelectorAll(".nspp-messages-peer-title > time")) {
@@ -416,7 +416,10 @@
 					}
 				});
 				const avatar = element("img", "nspp-messages-avatar");
-				avatar.src = peer.name === "系统通知" ? notificationAvatar("system") : `/avatar/${peer.id}.png`;
+				if (peer.name === "系统通知") {
+					avatar.setAttribute("data-system-avatar", "system");
+					avatar.src = notificationAvatar("system");
+				} else avatar.src = `/avatar/${peer.id}.png`;
 				avatar.alt = "";
 				avatar.loading = "lazy";
 				const details = element("span", "nspp-messages-peer-details");
@@ -622,7 +625,10 @@
 		function messageRow(message, mine, system, isMarkdown, peerName) {
 			const row = element("div", `nspp-messages-message${mine ? " is-mine" : system ? " is-system" : ""}`);
 			const avatar = element("img", "nspp-messages-avatar");
-			avatar.src = !mine && peerName === "系统通知" ? notificationAvatar("system") : `/avatar/${message.sender_id}.png`;
+			if (!mine && peerName === "系统通知") {
+				avatar.setAttribute("data-system-avatar", "system");
+				avatar.src = notificationAvatar("system");
+			} else avatar.src = `/avatar/${message.sender_id}.png`;
 			avatar.alt = mine ? "我" : peerName;
 			avatar.loading = "lazy";
 			const bubble = element("div", "nspp-messages-bubble");
@@ -1091,7 +1097,7 @@
 			if (url.origin !== location.origin || url.pathname !== "/notification" || url.hash && !/^#\/(atMe|reply|message)(?:\?|$)/.test(url.hash) || suppressed || new URLSearchParams(location.hash.split("?")[1] || "").get("native") === "1") return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			history.pushState(null, "", url);
+			if (url.href !== location.href) history.pushState(null, "", url);
 			syncRoute();
 		};
 		document.addEventListener("click", followLink, {
@@ -1113,7 +1119,19 @@
 		const stopMount = ctx.watch(() => {
 			if (!(root.isConnected && root.parentElement === nativeContainer) && attachToNative()) syncRoute();
 		});
+		const syncSystemAvatars = () => {
+			if (!panelValid()) return;
+			const src = notificationAvatar("system");
+			for (const img of root.querySelectorAll("img[data-system-avatar]")) {
+				if (img.src !== src) img.src = src;
+			}
+			if (category === "message") renderList();
+		};
+		const themeObserver = new MutationObserver(syncSystemAvatars);
+		themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-nsmax-dark", "class"] });
+		if (document.body) themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
 		ctx.signal.addEventListener("abort", () => {
+			themeObserver.disconnect();
 			try { archive.close(); } catch {}
 		}, { once: true });
 		syncRoute();

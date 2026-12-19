@@ -63,6 +63,7 @@
 		return true;
 	}
 	function openImagePreview(content, image, onClose) {
+		nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
 		const dialog = document.createElement("dialog");
 		dialog.className = "nspp-image-preview";
 		dialog.setAttribute("aria-label", "图片预览");

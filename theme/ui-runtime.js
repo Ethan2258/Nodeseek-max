@@ -40,6 +40,7 @@
 			if (location.pathname === "/search") keys.add("search");
 			if (/^\/credit(?:\/|$)/.test(location.pathname)) keys.add("credit");
 			if (/^\/ruling(?:\/|$)/.test(location.pathname)) keys.add("ruling");
+			if (/^\/progress(?:\/|$)/.test(location.pathname)) keys.add("progress");
 		}
 		try {
 			// 自测 / 排查：地址上带 ?nsmax-all-css（或在页面里设 window.__NSMAX_ALL_CSS）时注入全部段
@@ -354,6 +355,8 @@
 		}
 		for (const box of selectorNav.querySelectorAll("[data-nsmax-pagerbox]")) if (!box.querySelector(":scope > .nsk-pager")) nsmaxDropAttr(box, "data-nsmax-pagerbox");
 		nsmaxTidyPagers(selectorNav);
+		nsmaxApplyChineseTimes();
+		nsmaxWrapCodeBlocks(null, selectorNav);
 	}
 	function nsmaxPrepareSpace() {
 		if (!/^\/space\/\d+/.test(location.pathname)) return;
@@ -1481,7 +1484,9 @@
 				if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				location.href = "/?sortBy=" + encodeURIComponent(link.dataset.sort);
+				const nextHref = "/?sortBy=" + encodeURIComponent(link.dataset.sort);
+				try { nsmaxNavStart?.(new URL(nextHref, location.href), link); } catch {}
+				location.href = nextHref;
 			}, true);
 		}
 	}
@@ -5486,6 +5491,8 @@ function nsmaxTagStructure() {
 	function nsmaxEarlyVisuals(parsed) {
 		const nav = document.querySelector("ul.nav-menu");
 		if (nav && (!parsed || parsed(nav))) nsmaxTry("early:nsmaxUpdateNavEssence", nsmaxUpdateNavEssence);
+		const mnav = document.querySelector("body > header > ul.mobile-nav");
+		if (mnav && (!parsed || parsed(mnav))) nsmaxTry("early:nsmaxSyncMobileNav", nsmaxSyncMobileNav);
 		nsmaxTry("early:nsmaxEnsureNqEntry", () => nsmaxEnsureNqEntry(parsed));
 		nsmaxTry("early:nsmaxTidyPagers", nsmaxTidyPagers);
 		nsmaxTry("early:nsmaxTagStructure", nsmaxTagStructure);
@@ -5575,21 +5582,16 @@ function nsmaxTagStructure() {
 				return;
 			}
 			const onTouch = touch(), least = post && !onTouch ? 4 : 1;
-			// 正在滚动时先不排（2026-11-23 真站：帖子页往下滚、自动接上下一页的十层时，空闲回调一下给 4–16 层打上标记，
-			// 下一帧当场算样式、排版这么多层，165Hz 下一帧 55–70ms，正好卡在滚动中间）。滚动停下 0.25 秒再接着排；
-			// 滚动中真要露出来的那一两层由 content-visibility:auto 自己按需画，一帧只多一层。手机上的帖子页也这样（2026-12-14）；
-			// 手机上的列表页照旧（列表行轻，一批 1 行起）
-			if (!onTouch || post) {
-				const wait = nsmaxLastScrollAt + 250 - performance.now();
-				if (wait > 0) {
-					setTimeout(() => idle(step), wait);
-					return;
-				}
+			// 正在滚动时先不排（电脑端和手机端列表 / 帖子页统一等滚动停稳 0.25 秒再继续，避免惯性滑动中插入大块排版）
+			const wait = nsmaxLastScrollAt + 250 - performance.now();
+			if (wait > 0) {
+				setTimeout(() => idle(step), wait);
+				return;
 			}
-			let done = 0, below = !onTouch;
+			let done = 0, below = !post && !onTouch;
 			for (const row of document.querySelectorAll(nsmaxPrerenderTargets())) {
-				// 手机上跳过整个在屏幕上面的楼层（见 nsmaxPrerenderTargets）。楼层按文档顺序从上往下，碰到第一个不在上面的就不用再量了
-				// （再往后量会把这一批刚打上的标记当场排一遍）
+				// 跳过整个在屏幕上面的楼层（电脑与手机帖子页均不主动预排视口上方未画楼层，避免上方增高影响阅读锚点）。
+				// 楼层按文档顺序从上往下，碰到第一个不在上面的就不用再量了（再往后量会把这一批刚打上的标记当场排一遍）
 				if (!below) {
 					if (row.localName === "li" && row.classList.contains("content-item") && row.getBoundingClientRect().bottom <= 0) continue;
 					below = true;
@@ -5635,7 +5637,7 @@ function nsmaxTagStructure() {
 		nsmaxFloorHoverBound = true;
 		const postId = location.pathname.match(/^\/post-(\d+)/)[1];
 		const pages = new Map();
-		let card = null, timer = 0, current = null;
+		let card = null, timer = 0, loadingTimer = 0, current = null, pointerInside = false, pendingOver = false;
 		const target = (node) => {
 			const a = node instanceof Element ? node.closest("#nsk-body-left article.post-content a[href], #nsk-body-left .nsmax-fb-who > a.nsmax-fb-target") : null;
 			if (!a || !(/^#\d+$/.test(a.textContent.trim()) || a.matches(".nsmax-fb-target, .nsmax-quote-floor"))) return null;
@@ -5661,17 +5663,25 @@ function nsmaxTagStructure() {
 		};
 		const hide = () => {
 			clearTimeout(timer);
+			clearTimeout(loadingTimer);
 			timer = 0;
+			loadingTimer = 0;
+			pointerInside = false;
 			if (card) card.hidden = true;
 			current = null;
 		};
+		const scheduleHide = () => {
+			clearTimeout(timer);
+			timer = setTimeout(hide, 180);
+		};
 		const show = (a, data) => {
+			nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
 			if (!card) {
 				card = document.createElement("div");
 				card.className = "nsmax-floor-hover";
 				card.setAttribute("role", "tooltip");
-				card.addEventListener("mouseenter", () => { clearTimeout(timer); timer = 0; });
-				card.addEventListener("mouseleave", hide);
+				card.addEventListener("mouseenter", () => { pointerInside = true; clearTimeout(timer); timer = 0; });
+				card.addEventListener("mouseleave", () => { pointerInside = false; scheduleHide(); });
 				document.body.append(card);
 			}
 			const head = document.createElement("div");
@@ -5691,44 +5701,77 @@ function nsmaxTagStructure() {
 		};
 		const open = async (hit) => {
 			current = hit.a;
+			clearTimeout(loadingTimer);
+			loadingTimer = 0;
 			let data = pick(document, hit.no);
 			if (!data) {
 				const page = hit.page || (hit.no === 0 ? 1 : Math.ceil(hit.no / NSMAX_FLOORS_PER_PAGE));
 				const href = `/post-${postId}-${page}`;
-				if (!pages.has(href)) pages.set(href, ctx.request(href, { responseType: "text", signal: ctx.signal }).then((html) => new DOMParser().parseFromString(html, "text/html")).catch(() => null));
-				const doc = await pages.get(href);
-				if (current !== hit.a) return;
-				data = doc ? pick(doc, hit.no) : null;
+				if (!pages.has(href)) pages.set(href, ctx.request(href, { responseType: "text", signal: ctx.signal }).then((html) => ({ ok: true, doc: new DOMParser().parseFromString(html, "text/html") })).catch(() => ({ ok: false, doc: null })));
+				loadingTimer = setTimeout(() => {
+					loadingTimer = 0;
+					if (current === hit.a && pointerInside) show(hit.a, { no: hit.no, author: "", text: "读取中…" });
+				}, 120);
+				const res = await pages.get(href);
+				clearTimeout(loadingTimer);
+				loadingTimer = 0;
+				if (!res.ok) pages.delete(href);
+				if (current !== hit.a || !pointerInside) return;
+				if (!res.ok) {
+					show(hit.a, { no: hit.no, author: "", text: "读取失败，移开再试" });
+					return;
+				}
+				data = res.doc ? pick(res.doc, hit.no) : null;
 			}
+			if (current !== hit.a || !pointerInside) return;
 			show(hit.a, data || { no: hit.no, author: "", text: "这一层不存在或已被删除" });
 		};
 		const options = { signal: ctx.signal };
+		nsmaxHoverFromScroll();
 		// 每次划过都要判断，媒体查询只建一次（以前每个 mouseover 都新建一个）
 		const fine = matchMedia("(hover: hover) and (pointer: fine)");
-		document.addEventListener("mouseover", (event) => {
-			if (!fine.matches) return;
+		const onOver = (event) => {
 			const hit = target(event.target);
-			if (!hit || hit.a === current) return;
+			if (!hit) return;
+			pointerInside = true;
+			if (hit.a === current) {
+				clearTimeout(timer);
+				timer = 0;
+				return;
+			}
 			clearTimeout(timer);
 			// 鼠标停稳 0.14 秒才弹（一路划过正文里的楼号链接不弹，见 nsmaxPointerRestWait）
 			nsmaxPointerRestWait(0);
-			const rest = () => { const wait = nsmaxPointerRestWait(140); if (wait > 1) timer = setTimeout(rest, wait); else open(hit); };
+			const rest = () => { const wait = nsmaxPointerRestWait(140); if (wait > 1) timer = setTimeout(rest, wait); else if (pointerInside) open(hit); };
 			timer = setTimeout(rest, 140);
+		};
+		document.addEventListener("mouseover", (event) => {
+			if (!fine.matches) return;
+			pendingOver = nsmaxHoverFromScroll(event);
+			if (!pendingOver) onOver(event);
 		}, options);
+		document.addEventListener("pointermove", (event) => {
+			if (!pendingOver || !fine.matches || !(event.movementX || event.movementY)) return;
+			pendingOver = false;
+			onOver(event);
+		}, { passive: true, signal: ctx.signal });
 		document.addEventListener("mouseout", (event) => {
 			if (!target(event.target)) return;
-			clearTimeout(timer);
-			timer = setTimeout(hide, 180);
+			pointerInside = false;
+			scheduleHide();
 		}, options);
 		document.addEventListener("focusin", (event) => {
 			if (!fine.matches) return;
 			const hit = target(event.target);
-			if (hit) open(hit);
+			if (hit) { pointerInside = true; open(hit); }
 		}, options);
 		document.addEventListener("focusout", (event) => { if (target(event.target)) hide(); }, options);
 		document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) hide(); }, options);
-		window.addEventListener("scroll", () => { if (current || card && !card.hidden) hide(); }, { passive: true, signal: ctx.signal });
-		ctx.signal.addEventListener("abort", () => card?.remove(), { once: true });
+		window.addEventListener("scroll", (event) => {
+			if (card && (event.target === card || (event.target instanceof Node && card.contains(event.target)))) return;
+			if (current || card && !card.hidden) hide();
+		}, { capture: true, passive: true, signal: ctx.signal });
+		ctx.signal.addEventListener("abort", () => { clearTimeout(timer); clearTimeout(loadingTimer); card?.remove(); }, { once: true });
 	}
 	// 引用（站点「引用」按钮插进回复里的格式：> @某某 [#楼号](地址) 发布于 时间，编辑于 时间，下面是被引用的内容）排成引用卡片。
 	// sb.sb 没有对应的东西：照它通知里的引用卡片（.notify-quote-card：次底色、左边 3px 细线、右边小圆角）和楼号悬停卡片的头
@@ -5838,12 +5881,13 @@ function nsmaxTagStructure() {
 		button.textContent = "加载下一页";
 		list.after(button);
 	}
-	// 正文代码块包进 .nsmax-code（对应 sb.sb 的 .code-block）：「内容增强」的复制按钮放在外层右上角，
+	// 正文、编辑器预览与个人主页介绍里的代码块包进 .nsmax-code（对应 sb.sb 的 .code-block）：「内容增强」的复制按钮放在外层右上角，
 	// 代码横向滚动时按钮不跟着跑。页面解析阶段就包好，之后放进按钮不会让内容跳动。
-	function nsmaxWrapCodeBlocks(parsed) {
+	function nsmaxWrapCodeBlocks(parsed, scope = document) {
+		if (!scope) return;
 		let copy;
-		for (const pre of document.querySelectorAll("article.post-content pre:not(.nsmax-code > pre)")) {
-			if (parsed && !parsed(pre)) continue;
+		for (const pre of scope.querySelectorAll(":is(article.post-content, .nsmax-editor-preview, .selector .readme) pre:not(.nsmax-code > pre)")) {
+			if (scope === document && parsed && !parsed(pre)) continue;
 			// NodeSeek 会把 ANSI 输出（code.language-ansi）整块换成 xterm 终端，这种不包
 			if (pre.querySelector(":scope > code.language-ansi")) continue;
 			const wrap = document.createElement("div");
@@ -5860,6 +5904,51 @@ function nsmaxTagStructure() {
 			if (!copy.enabled) continue;
 			if (!pre.hasAttribute("data-nsmax-copy")) pre.setAttribute("data-nsmax-copy", "");
 			if (copy.always && !pre.hasAttribute("data-nsmax-copy-always")) pre.setAttribute("data-nsmax-copy-always", "");
+		}
+	}
+	// 手机顶栏版块横条：首帧前同步标好当前页 aria-current 并恢复横向滚动位置，跨页切换版块时不跳回最左侧
+	function nsmaxSyncMobileNav() {
+		const nav = document.querySelector("body > header > ul.mobile-nav");
+		if (!nav) return;
+		let activeLink = null;
+		for (const link of nav.querySelectorAll("a[href]")) {
+			const path = new URL(link.href, location.href).pathname;
+			const isCur = path === location.pathname || path !== "/" && location.pathname.startsWith(path + "/");
+			if (isCur) {
+				nsmaxSetAttr(link, "aria-current", "page");
+				if (!activeLink) activeLink = link;
+			} else nsmaxDropAttr(link, "aria-current");
+		}
+		if (!nav._nsmaxMnavBound) {
+			nav._nsmaxMnavBound = true;
+			let saveTimer = 0;
+			const saveScroll = () => {
+				clearTimeout(saveTimer);
+				saveTimer = 0;
+				try { sessionStorage.setItem("nsmax:mnav-scroll", String(Math.round(nav.scrollLeft))); } catch {}
+			};
+			nav.addEventListener("scroll", () => {
+				clearTimeout(saveTimer);
+				saveTimer = setTimeout(saveScroll, 80);
+			}, { passive: true });
+			nav.addEventListener("pointerdown", saveScroll, { passive: true });
+			nav.addEventListener("click", saveScroll, { passive: true });
+		}
+		if (!nav._nsmaxMnavRestored) {
+			try {
+				const saved = Number(sessionStorage.getItem("nsmax:mnav-scroll"));
+				if (Number.isFinite(saved) && saved > 0) nav.scrollLeft = saved;
+			} catch {}
+			if (nav.clientWidth > 0) {
+				nav._nsmaxMnavRestored = true;
+				if (activeLink && nav.scrollWidth > nav.clientWidth) {
+					const navRect = nav.getBoundingClientRect();
+					const linkRect = activeLink.getBoundingClientRect();
+					if (linkRect.left < navRect.left + 8 || linkRect.right > navRect.right - 28) {
+						nav.scrollLeft = Math.max(0, nav.scrollLeft + (linkRect.left - navRect.left) - (navRect.width - linkRect.width) / 2);
+					}
+				}
+			}
 		}
 	}
 	const NSMAX_CODE_LANG_NAMES = { js: "JavaScript", javascript: "JavaScript", ts: "TypeScript", typescript: "TypeScript", py: "Python", python: "Python", sh: "Shell", shell: "Shell", bash: "Bash", zsh: "Zsh", console: "Shell", powershell: "PowerShell", ps1: "PowerShell", json: "JSON", yaml: "YAML", yml: "YAML", toml: "TOML", ini: "INI", xml: "XML", html: "HTML", css: "CSS", sql: "SQL", go: "Go", golang: "Go", rust: "Rust", rs: "Rust", java: "Java", kotlin: "Kotlin", c: "C", cpp: "C++", "c++": "C++", csharp: "C#", cs: "C#", php: "PHP", ruby: "Ruby", rb: "Ruby", lua: "Lua", nginx: "Nginx", dockerfile: "Dockerfile", docker: "Dockerfile", diff: "Diff", markdown: "Markdown", md: "Markdown", plaintext: "文本", text: "文本", txt: "文本" };
@@ -6192,7 +6281,9 @@ function nsmaxTagStructure() {
 					<span>${replies}</span>
 				</span>
 			`;
-				for (const oldViews of postTitle.querySelectorAll(".views, [title*='views'], [title*='浏览'], span:has(>svg:not(.meta-icon)):not(.nsmax-post-stats *)")) {
+				for (const oldViews of postTitle.querySelectorAll(".views, [title*='views'], [title*='浏览'], span")) {
+					if (oldViews.closest(".nsmax-post-stats")) continue;
+					if (oldViews.tagName === "SPAN" && !oldViews.matches(".views, [title*='views'], [title*='浏览']") && !Array.from(oldViews.children).some((child) => child.localName === "svg" && !child.classList.contains("meta-icon"))) continue;
 					oldViews.style.setProperty("display", "none", "important");
 				}
 				if (stats.parentElement !== postTitle) postTitle.append(stats);
@@ -6393,6 +6484,26 @@ function nsmaxTagStructure() {
 			const n = Number(td.textContent.trim().replace(/^\+/, ""));
 			nsmaxFlag(td, "data-nsmax-num", Number.isFinite(n) && n !== 0, n > 0 ? "plus" : "minus");
 		}
+	}
+	var nsmaxCreditWatching = false;
+	function nsmaxWatchCredit(ctx) {
+		if (nsmaxCreditWatching || !/^\/credit(?:\/|$)/.test(location.pathname) || !document.body) return;
+		nsmaxCreditWatching = true;
+		let observer;
+		const run = () => {
+			nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
+			observer?.takeRecords();
+		};
+		observer = new MutationObserver((records) => {
+			if (!records.some((record) => {
+				const el = record.target instanceof Element ? record.target : record.target?.parentElement;
+				return !!el?.closest(".credit-table");
+			})) return;
+			run();
+		});
+		observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+		ctx.signal.addEventListener("abort", () => { observer.disconnect(); nsmaxCreditWatching = false; }, { once: true });
+		run();
 	}
 	// 设置页（/setting）按 sb.sb「个人资料」页：卡片标题用当前分页名；英文字段名改成中文并补一行说明；
 	// 存储位置 Local / Remote 改成「仅本机 / 同步到账号」；和卡片标题重复的分页小标题隐藏；只放了按钮的一行标成操作行。只在值不同时才写 DOM
@@ -6915,7 +7026,7 @@ function nsmaxTagStructure() {
 			// 数字变了（点关注后粉丝数 +1）：只换中间那块字，头像和按钮这排留着原来的节点——整排重建的话，正按着的按钮被换掉、
 			// 键盘焦点掉回页面开头，头像也换成新的 <img>，可能空一帧
 			const head = card.querySelector(":scope > .user-head");
-			const nameLink = head?.querySelector(".Username, a[href*='/space/']:not(:has(img))") || head?.querySelector("a[href*='/space/']");
+			const nameLink = head?.querySelector(".Username") || Array.from(head?.querySelectorAll("a[href*='/space/']") || []).find((a) => !a.querySelector("img")) || head?.querySelector("a[href*='/space/']");
 			const href = nameLink?.getAttribute("href") || head?.querySelector("a[href]")?.getAttribute("href") || "#";
 			const img = head?.querySelector("img");
 			const oldAvatar = row?.querySelector(":scope > .nsmax-member-avatar");
@@ -7016,7 +7127,8 @@ function nsmaxTagStructure() {
 		if (!/^\/notifications?(?:\/|$)/.test(location.pathname)) return;
 		const hasMessages = !!document.querySelector(".nspp-messages, #nspp-messages");
 		if (hasMessages) {
-			for (const sw of document.querySelectorAll(".nsk-notification > .app-switch, #nsk-body-left > .nsk-notification > .app-switch, .app-switch:has(a[href*='#/atMe'])")) {
+			for (const sw of document.querySelectorAll(".nsk-notification > .app-switch, #nsk-body-left > .nsk-notification > .app-switch, .app-switch")) {
+				if (!sw.matches(".nsk-notification > .app-switch, #nsk-body-left > .nsk-notification > .app-switch") && !sw.querySelector("a[href*='#/atMe']")) continue;
 				sw.style.setProperty("display", "none", "important");
 			}
 		}
@@ -7516,7 +7628,15 @@ function nsmaxTagStructure() {
 			const tab = target?.closest(".selector > a.select-item");
 			const pagerLink = !tab && target?.closest(".selector .nsk-pager a:is(.pager-pos, .pager-next, .pager-prev)");
 			const statLink = !tab && !pagerLink && target?.closest('.head-container > .card-block > a.nsmax-user-stat[href^="#/"]');
-			const trigger = tab || pagerLink || statLink;
+			const sideLinkRaw = !tab && !pagerLink && !statLink && target?.closest('.nsmax-sb-account a[href*="#/"]');
+			let sideLink = null;
+			if (sideLinkRaw) {
+				try {
+					const u = new URL(sideLinkRaw.href, location.href);
+					if (u.origin === location.origin && u.pathname === location.pathname && u.hash && u.hash !== (location.hash || "#/general")) sideLink = sideLinkRaw;
+				} catch {}
+			}
+			const trigger = tab || pagerLink || statLink || sideLink;
 			if (!trigger) return;
 			const curHash = location.hash || "#/general";
 			if (tab) {
@@ -7739,9 +7859,11 @@ function nsmaxTagStructure() {
 		};
 		window.addEventListener("scroll", () => {
 			lastScroll = performance.now();
-			if (Date.now() - lastSaved >= 1000) save();
 			if (!trail) trail = setTimeout(settle, 300);
 		}, { passive: true, signal: ctx.signal });
+		document.addEventListener("visibilitychange", () => {
+			if (document.hidden) save();
+		}, { signal: ctx.signal });
 		if (restoring) {
 			observer.observe(root, { attributes: true, attributeFilter: ["data-nsmax-mounting"] });
 			window.addEventListener("load", schedule, { once: true, signal: ctx.signal });
@@ -7858,11 +7980,7 @@ function nsmaxTagStructure() {
 			for (const row of document.querySelectorAll("ul.post-list > li.post-list-item:not(.topic-carousel-item)")) if (!bound.has(row)) { bound.add(row); row.addEventListener("click", openRow, { signal: ctx.signal }); }
 			for (const image of document.querySelectorAll("#nsk-body-left article.post-content img")) if (!bound.has(image)) { bound.add(image); image.addEventListener("click", () => {}, { signal: ctx.signal }); }
 			const input = document.getElementById("search-site2"), form = input?.closest("form");
-			for (const link of document.querySelectorAll("body > header > ul.mobile-nav a[href]")) {
-				const path = new URL(link.href, location.href).pathname;
-				if (path === location.pathname || path !== "/" && location.pathname.startsWith(path + "/")) nsmaxSetAttr(link, "aria-current", "page");
-				else nsmaxDropAttr(link, "aria-current");
-			}
+			nsmaxSyncMobileNav();
 			if (!form || bound.has(form)) return;
 			bound.add(form);
 			input.enterKeyHint = "search"; input.autocapitalize = "none"; input.setAttribute("aria-label", "搜索帖子或用户");
@@ -7874,7 +7992,10 @@ function nsmaxTagStructure() {
 				if (!media.matches) return;
 				event.preventDefault(); event.stopImmediatePropagation();
 				const query = input.value.trim();
-				if (query) location.assign("/search?q=" + encodeURIComponent(query));
+				if (query) {
+					closeSearch();
+					location.assign("/search?q=" + encodeURIComponent(query));
+				}
 			}, { capture: true, signal: ctx.signal });
 		};
 		const observer = new MutationObserver(records => {
@@ -7887,6 +8008,10 @@ function nsmaxTagStructure() {
 		// iOS Safari 要文档上挂着 touchstart 才会触发 :active，否则手机按下反馈不生效
 		document.addEventListener("touchstart", () => {}, { passive: true, signal: ctx.signal });
 		document.addEventListener("pointerdown", event => { if (root.hasAttribute("data-nsmax-search-open") && !event.target.closest("form.search-box,form.search-form")) closeSearch(); }, { passive: true, signal: ctx.signal });
+		window.addEventListener("pagehide", () => {
+			closeSearch();
+			if (panel && parseFloat(panel.style.left) === 0) closeMenu();
+		}, { signal: ctx.signal });
 		// 手机上往下翻时把「回到顶部」收起来，往回翻或到页底再出来：以前它一直浮在右下角，压着正文和回复按钮
 		let lastY = 0, lastYReady = false, scrollFrame = 0;
 		const onScroll = () => {
@@ -8014,6 +8139,7 @@ function nsmaxTagStructure() {
 		nsmaxWatchFans(ctx);
 		nsmaxWatchSpace(ctx);
 		nsmaxWatchSetting(ctx);
+		nsmaxWatchCredit(ctx);
 		nsmaxFloorHover(ctx);
 		nsmaxCalmScrollHover(ctx);
 		nsmaxPrerenderRows(ctx);
@@ -8034,6 +8160,7 @@ function nsmaxTagStructure() {
 			nsmaxTry("nsmaxCleanSearchOverlay", nsmaxCleanSearchOverlay);
 			nsmaxTry("nsmaxCleanPostActions", nsmaxCleanPostActions);
 			nsmaxTry("nsmaxUpdateNavEssence", nsmaxUpdateNavEssence);
+			nsmaxTry("nsmaxSyncMobileNav", nsmaxSyncMobileNav);
 			nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
 			nsmaxTry("nsmaxSetupMarkdownTabs", nsmaxSetupMarkdownTabs);
 			nsmaxTry("nsmaxEnsureNqEntry", nsmaxEnsureNqEntry);
@@ -8101,6 +8228,7 @@ function nsmaxTagStructure() {
 					if (previewing) {
 						preview.replaceChildren(renderMessageMarkdown(cm ? cm.getValue() : input.value));
 						nsmaxTagImageLinks(preview);
+						nsmaxWrapCodeBlocks(null, preview);
 					}
 				};
 				const action = (label, icon, callback) => {
@@ -8697,6 +8825,10 @@ function nsmaxTagStructure() {
 				nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 				return;
 			}
+			if (samePath && /^\/post-\d+/.test(path)) {
+				if (location.hash === "#nsmax-reply") nsmaxTry("nsmaxHandleReplyArrival", nsmaxHandleReplyArrival);
+				return;
+			}
 			nsmaxTry("scan", scan);
 		};
 		const onRouteChange = () => {
@@ -9149,9 +9281,14 @@ function nsmaxTagStructure() {
 			}
 		} catch {}
 	}
+	var nsmaxMyRepliesLiveRender = null;
 	function nsmaxEarlyMyReplies(parsed) {
 		nsmaxLoadEarlyMyReplies();
 		if (nsmaxMyRepliesEarly) nsmaxMyRepliesRender(nsmaxMyRepliesEarly, parsed, nsmaxMyJoinedEarly);
+	}
+	function nsmaxApplyCachedMyReplies() {
+		if (nsmaxMyRepliesLiveRender) nsmaxMyRepliesLiveRender();
+		else nsmaxEarlyMyReplies();
 	}
 	var myRepliesFeature = {
 		id: "sb-my-replies", defaults: { enabled: true }, mount(ctx) {
@@ -9242,6 +9379,7 @@ function nsmaxTagStructure() {
 				} catch {}
 			};
 			const stop = ctx.watch(render);
+			nsmaxMyRepliesLiveRender = render;
 			window.addEventListener("storage", event => {
 				if (event.key !== `nspp:state:${location.hostname}:sb-my-replies` && event.key !== NSMAX_LOTTERY_RULES_KEY) return;
 				if (event.key === NSMAX_LOTTERY_RULES_KEY) nsmaxParticipationRules = undefined;
@@ -9256,6 +9394,7 @@ function nsmaxTagStructure() {
 			}, 2e3);
 			document.addEventListener("visibilitychange", sync, { signal: ctx.signal });
 			return () => {
+				if (nsmaxMyRepliesLiveRender === render) nsmaxMyRepliesLiveRender = null;
 				stop();
 				clearTimeout(timer);
 				nsmaxClearReplyMarkers();
@@ -9531,11 +9670,12 @@ function nsmaxTagStructure() {
 		};
 		const hide = () => { clearTimeout(opening); clearTimeout(closing); serial++; pop?.remove(); pop = null; anchor = null; document.documentElement.removeAttribute("data-nsmax-person-open"); };
 		const closeSoon = () => { if (pop?.querySelector(".nsmax-person-note-form")) return; clearTimeout(opening); clearTimeout(closing); closing = setTimeout(hide,160); };
-		const place = () => { if (!pop || !anchor) return; const box = anchor.getBoundingClientRect(); pop.style.left = Math.max(8,Math.min(box.left,innerWidth-pop.offsetWidth-8))+"px"; pop.style.top = Math.max(8,Math.min(box.bottom+8,innerHeight-pop.offsetHeight-8))+"px"; };
+		const place = (preBox) => { if (!pop || !anchor) return; const box = preBox || anchor.getBoundingClientRect(); pop.style.left = Math.max(8,Math.min(box.left,innerWidth-pop.offsetWidth-8))+"px"; pop.style.top = Math.max(8,Math.min(box.bottom+8,innerHeight-pop.offsetHeight-8))+"px"; };
 		const show = async link => {
 			const url = new URL(link.href,location.href), id = url.pathname.match(/^\/space\/(\d+)\/?$/)?.[1];
 			if (url.origin !== location.origin || !id) return;
 			if (anchor === link && pop) { clearTimeout(closing); return; }
+			nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
 			hide(); anchor = link; const ticket = ++serial;
 			const owner = link.closest(".content-item,.post-list-item,.user-head");
 			const findAvatarSrc = () => {
@@ -9549,7 +9689,7 @@ function nsmaxTagStructure() {
 			const linkText = link.textContent.trim();
 			const name = (!link.querySelector("img") && linkText && !/^用户\s*\d+$/.test(linkText))
 				? linkText
-				: (owner?.querySelector(`a[href*="/space/${id}"]:not(:has(img)),.author-name,.info-author a,.Username`)?.textContent.trim()
+				: ((Array.from(owner?.querySelectorAll(`a[href*="/space/${id}"]`) || []).find((a) => !a.querySelector("img")) || owner?.querySelector(".author-name,.info-author a,.Username"))?.textContent.trim()
 					|| link.querySelector("img")?.alt
 					|| "用户 " + id);
 			pop = document.createElement("section"); pop.className = "nsmax-person-pop"; pop.setAttribute("role","dialog"); pop.setAttribute("aria-label",name+" 的资料");
@@ -9698,7 +9838,8 @@ function nsmaxTagStructure() {
 				term.textContent = label; value.textContent = "…"; item.append(term, value); numbers.append(item); cells[key] = value;
 			}
 			const status = document.createElement("p"); status.className = "nsmax-person-status"; status.setAttribute("role","status");
-			pop.append(header,actions,numbers,foot); pop.addEventListener("pointerenter",()=>clearTimeout(closing),{signal:ctx.signal}); pop.addEventListener("pointerleave",closeSoon,{signal:ctx.signal}); document.body.append(pop); document.documentElement.setAttribute("data-nsmax-person-open",""); place();
+			const anchorRect = anchor.getBoundingClientRect();
+			pop.append(header,actions,numbers,foot); pop.addEventListener("pointerenter",()=>clearTimeout(closing),{signal:ctx.signal}); pop.addEventListener("pointerleave",closeSoon,{signal:ctx.signal}); document.body.append(pop); document.documentElement.setAttribute("data-nsmax-person-open",""); place(anchorRect);
 			try {
 				const data = await personInfo(id);
 				if (ticket !== serial || !pop) return;

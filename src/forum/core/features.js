@@ -101,7 +101,7 @@
 		};
 		document.addEventListener("visibilitychange", visibility);
 		visibility();
-		const themedShell = (node) => node.nodeType !== 1 || node.matches?.("dialog.nsmax-mobile-nav, dialog.nspp-post-preview, .nsmax-scroll-shield, .nsmax-mention, .nsmax-toast, .nsmax-person-pop, .nsmax-floor-hover, #nsmax-nav-progress, body > svg[aria-hidden=true]");
+		const themedShell = (node) => node.nodeType !== 1 || node.matches?.("dialog.nsmax-mobile-nav, dialog.nspp-post-preview, dialog.nspp-image-preview, dialog.nsmax-ruling-dialog, dialog.nsmax-lucky-dialog, .nsmax-scroll-shield, .nsmax-mention, .nsmax-toast, .nsmax-person-pop, .nsmax-floor-hover, #nsmax-nav-progress, body > svg[aria-hidden=true]");
 		const textOnly = (record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 3);
 		const iconSwapOnly = (record) => record.addedNodes.length + record.removedNodes.length > 0 && [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && node.classList?.contains("nsmax-icon"));
 		let batchCause = "";
@@ -118,8 +118,10 @@
 				// 藏着的部分怎么变都不用整页整理（以前私信开着时每 10 秒整页整理一轮）
 				// （只在主题开着时：藏起原版页面的样式在主题里，主题关着时原版页面看得见，照常整理）
 				if (themed && target?.closest(".nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs)")) return false;
-				// .xterm：NodeSeek 把 ANSI 代码块渲染成的终端，内部节点频繁重画，和脚本的整理无关
-				const meaningful = !target?.closest(".xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover");
+				// .xterm：NodeSeek 把 ANSI 代码块渲染成的终端，内部节点频繁重画，和脚本的整理无关；
+				// 悬停预览卡片、看大图灯箱、语法高亮着色、快捷弹窗等内部变动均由各自模块负责，不触发全页整轮扫描
+				if (target?.matches?.("code.hljs") || target?.closest?.("code.hljs")) return false;
+				const meaningful = !target?.closest(".xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover, .nspp-post-preview, .nspp-image-preview, .viewer-container, dialog.nsmax-mobile-nav, .nsmax-mention, .nsmax-ruling-dialog, .nsmax-lucky-dialog");
 				// 记下第一条引起整理的变动在哪（nsmax:batch 标记的 detail 里，排查真站上晚到的那一轮是谁引起的）
 				if (meaningful && !batchCause) batchCause = (target ? target.localName + (target.id ? "#" + target.id : "") + (typeof target.className === "string" && target.className ? "." + target.className.trim().split(/\s+/).slice(0, 2).join(".") : "") : "?") + ` +${record.addedNodes.length}/-${record.removedNodes.length}`;
 				return meaningful;

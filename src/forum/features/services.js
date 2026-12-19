@@ -386,7 +386,7 @@
 					} catch {
 						return null;
 					}
-					if (url.origin !== location.origin || !/^\/(?:post-\d+(?:-\d+)?|page-\d+|award(?:\/page-\d+)?|categor(?:y|ies)\/[\w-]+(?:\/page-\d+)?|space\/\w+|t\/\d+|board|notifications?|credit|progress|fans|setting|new-discussion|lucky|ruling|search)?\/?$/.test(url.pathname)) return null;
+					if (url.origin !== location.origin || !/^\/(?:post-\d+(?:-\d+)?|page-\d+|award(?:\/page-\d+)?|categor(?:y|ies)\/[\w-]+(?:\/page-\d+)?|space\/\w+|t\/\d+|board|notifications?|credit|progress|fans|setting|new-discussion|lucky|ruling|search|providers|friends|member|stardust(?:\/list)?)?\/?$/.test(url.pathname)) return null;
 					url.hash = "";
 					return url.href === location.href.replace(/#.*$/, "") ? null : url.href;
 				};
@@ -419,8 +419,9 @@
 				let timer;
 				let pending = false;
 				nsmaxHoverFromScroll();
-				const chromeNav = "#nsk-head, body > header > ul.mobile-nav, #nsk-left-panel-container, .post-list-controler, .nsk-pager, .nsmax-account-menu";
+				const chromeNav = "#nsk-head, body > header > ul.mobile-nav, #nsk-left-panel-container, .post-list-controler, .nsk-pager, .nsmax-account-menu, .nsmax-crumb, .fans-switcher, .nsmax-account-numbers";
 				const over = (event) => {
+					if (nsmaxBackgroundPaused()) return;
 					const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
 					if (anchor === hovered) return;
 					hovered = anchor;
