@@ -3912,7 +3912,10 @@ var nsmaxRedirecting = false;
 				if (!mount.parentElement) item.append(mount);
 				let component;
 				try {
-					component = new native.constructor({ parent: native.$parent });
+					// 真站帖子页（2026-12-21 查到）每层菜单是 new Vue({ 菜单选项 }) 直接建的，构造器就是空的 Vue：以前只传 parent，建出来的没有菜单的方法，
+					// 每层都退回下面那排「打开该评论原页」的链接。构造器自己带菜单方法时（组件写法）照旧，不带时把菜单选项一起传
+					const Menu = native.constructor;
+					component = new Menu(Menu.options?.methods?.setIndex ? { parent: native.$parent } : { ...native.$options, el: undefined, parent: native.$parent });
 					component.setIndex(index);
 					component.$mount(mount);
 					components.push(component);

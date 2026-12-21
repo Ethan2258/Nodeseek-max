@@ -72,7 +72,7 @@ check 验证版本、锁文件、本地文档链接、脚本语法、主题构�
 | npm run test:mobile | Chromium / WebKit 的 iPhone 触屏布局与操作 |
 | npm run test:userscripts | 异步 GM API、失败重试、隔离世界编辑与原生回退 |
 | npm run test:lottery | 长网址预览、表格边界与开奖链接参数 |
-| npm run test:pagination | 空末页、请求失败重试与标题小页码居中 |
+| npm run test:pagination | 空末页、请求失败重试、标题小页码居中，帖子接上来的楼层操作按钮是原站的 |
 | npm run test:polish | 手机弹窗操作区域、键盘提示与长文本边界 |
 | npm run test:pin | 置顶评论入口、原生事件保留与取消状态 |
 | npm run test:poll | 独立投票卡片、名单展开、已选进度、原生提交与动态结果 |
