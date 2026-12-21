@@ -89,6 +89,8 @@ const rows=n=>[n=>document.querySelectorAll("ul.post-list>.post-list-item").leng
 // 从接第一行到这一下结束（微任务）之间，查找、改属性碰到多少次已经在列表上的旧行；接上的行在下一帧画之前是什么样
 const appendProbe=`(()=>{if(window.top!==window)return;const old=new WeakSet(),touched=window.__touched={};let on=false;window.__painted=[];
  const isOld=el=>{const row=el?.closest0?.(".post-list-item");return !!row&&old.has(row);};
+ // 一行的样子：去掉只做记号的属性（入场标记、抽奖检测的帖子编号、屏幕外的行趁空闲提前排好的 data-nsmax-cv-done）和时间的提示文字
+ window.__look=row=>{const c=row.cloneNode(true);for(const name of ["data-nsmax-append-in","data-nsmax-special-id","data-nsmax-cv-done"])c.removeAttribute(name);for(const t of c.querySelectorAll("time"))t.removeAttribute("title");return c.outerHTML;};
  Element.prototype.closest0=Element.prototype.closest;
  const add=(k,n)=>{if(on&&n)touched[k]=(touched[k]||0)+n;};
  for(const proto of [Document.prototype,Element.prototype]){const all=proto.querySelectorAll,one=proto.querySelector;
@@ -96,7 +98,7 @@ const appendProbe=`(()=>{if(window.top!==window)return;const old=new WeakSet(),t
   proto.querySelector=function(s){if(on&&this!==document&&isOld(this))add("qs "+s,1);return one.call(this,s);};}
  const append=Element.prototype.append;Element.prototype.append=function(...nodes){
   if(window.__probe&&this.matches("ul.post-list")){if(!on){on=true;for(const row of this.children)old.add(row);queueMicrotask(()=>{on=false;});}
-   const html=()=>nodes.map(n=>{const c=n.cloneNode(true);c.removeAttribute("data-nsmax-append-in");c.removeAttribute("data-nsmax-special-id");for(const t of c.querySelectorAll("time"))t.removeAttribute("title");return c.outerHTML;});
+   const html=()=>nodes.map(window.__look);
    requestAnimationFrame(()=>{const first=html();window.__painted.push(...nodes.map((n,i)=>({first:first[i],node:n})));});}
   return append.apply(this,nodes);};})();`;
 test("自动翻页接上下一页：接行的那一下不再翻旧的行，新行画出来之前就整理好，后面的整页整理不再改它们",async()=>{
@@ -104,14 +106,16 @@ test("自动翻页接上下一页：接行的那一下不再翻旧的行，新�
  try{
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPages(1,40),pages:{"/page-2":listPages(2,40),"/page-3":listPages(3,40)},seed:listSeed,viewport:{width:1440,height:900},init:appendProbe});
   try{
-   await ready(page);await more(page);await page.waitForFunction(...rows(80));await page.waitForTimeout(700);
+   await ready(page);await more(page);await page.waitForFunction(...rows(80));
+   // 等屏幕外的行趁空闲提前排好（挂载后 1.5 秒开始）也跑起来：慢的机器上它正好赶在接第 3 页时
+   await page.waitForSelector("ul.post-list>.post-list-item[data-nsmax-cv-done]",{state:"attached"});await page.waitForTimeout(300);
    const before=await page.evaluate(()=>{window.__probe=true;return performance.getEntriesByName("nsmax:batch").length;});
    await more(page);await page.waitForFunction(...rows(120));
    await page.waitForFunction(n=>performance.getEntriesByName("nsmax:batch").length>n,before);await page.waitForTimeout(700);
-   const got=await page.evaluate(()=>({touched:window.__touched,count:window.__painted.length,changed:window.__painted.filter(({first,node})=>{const c=node.cloneNode(true);c.removeAttribute("data-nsmax-append-in");c.removeAttribute("data-nsmax-special-id");for(const t of c.querySelectorAll("time"))t.removeAttribute("title");return c.outerHTML!==first;}).length}));
+   const got=await page.evaluate(()=>({touched:window.__touched,count:window.__painted.length,changed:window.__painted.map(({first,node})=>[first,window.__look(node)]).filter(([first,now])=>first!==now).slice(0,2)}));
    assert.equal(got.count,40,"第 3 页的 40 行都记到了");
    assert.deepEqual(got.touched,{},"接第 3 页时没碰前两页的 80 行");
-   assert.equal(got.changed,0,"画出来以后样子没再变过");
+   assert.deepEqual(got.changed,[],"画出来以后样子没再变过");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  }finally{await browser.close();}
