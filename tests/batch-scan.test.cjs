@@ -80,3 +80,94 @@ test("整页整理里一步出错：后面的步骤照常做（回复框整理�
   }finally{await context.close();}
  }finally{await browser.close();}
 });
+// 自动翻页（2026-12-21）：首页一页近百行，接四页就是四百行。以前每接一小批都把整个列表重扫十来遍，接完最多 0.5 秒又整页整理一轮，越往下滑越顿。
+// 这里不看耗时，数接行的那一下碰了几行旧的，看整页整理有没有等滚动停下
+const listSeed={"nspp:settings:www.nodeseek.com":{"infinite-scroll":{posts:true},"attendance":{enabled:false},"modern-theme":{font:"system"}}};
+const listPages=(current,count,edit=html=>html)=>edit(P.listPage({count}).replace(/<div class="nsk-pager (pager-top|pager-bottom)">[\s\S]*?<\/div><\/div>/g,(_,side)=>`<div class="nsk-pager ${side}"><span class="pager-pos pager-cur">${current}</span><a class="pager-pos" href="/page-${current+1}">${current+1}</a><a class="pager-next" href="/page-${current+1}">下一页</a></div>`)).replace(/\/post-(\d+)-/g,(_,id)=>`/post-${Number(id)+1000*(current-1)}-`);
+const more=page=>page.evaluate(()=>[...document.querySelectorAll("button.nspp-action")].find(b=>/下一页/.test(b.textContent)).click());
+const rows=n=>[n=>document.querySelectorAll("ul.post-list>.post-list-item").length>=n,n];
+// 从接第一行到这一下结束（微任务）之间，查找、改属性碰到多少次已经在列表上的旧行；接上的行在下一帧画之前是什么样
+const appendProbe=`(()=>{if(window.top!==window)return;const old=new WeakSet(),touched=window.__touched={};let on=false;window.__painted=[];
+ const isOld=el=>{const row=el?.closest0?.(".post-list-item");return !!row&&old.has(row);};
+ Element.prototype.closest0=Element.prototype.closest;
+ const add=(k,n)=>{if(on&&n)touched[k]=(touched[k]||0)+n;};
+ for(const proto of [Document.prototype,Element.prototype]){const all=proto.querySelectorAll,one=proto.querySelector;
+  proto.querySelectorAll=function(s){const r=all.call(this,s);if(on)add("qsa "+s,[...r].filter(isOld).length);return r;};
+  proto.querySelector=function(s){if(on&&this!==document&&isOld(this))add("qs "+s,1);return one.call(this,s);};}
+ const append=Element.prototype.append;Element.prototype.append=function(...nodes){
+  if(window.__probe&&this.matches("ul.post-list")){if(!on){on=true;for(const row of this.children)old.add(row);queueMicrotask(()=>{on=false;});}
+   const html=()=>nodes.map(n=>{const c=n.cloneNode(true);c.removeAttribute("data-nsmax-append-in");c.removeAttribute("data-nsmax-special-id");for(const t of c.querySelectorAll("time"))t.removeAttribute("title");return c.outerHTML;});
+   requestAnimationFrame(()=>{const first=html();window.__painted.push(...nodes.map((n,i)=>({first:first[i],node:n})));});}
+  return append.apply(this,nodes);};})();`;
+test("自动翻页接上下一页：接行的那一下不再翻旧的行，新行画出来之前就整理好，后面的整页整理不再改它们",async()=>{
+ const browser=await launch();
+ try{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPages(1,40),pages:{"/page-2":listPages(2,40),"/page-3":listPages(3,40)},seed:listSeed,viewport:{width:1440,height:900},init:appendProbe});
+  try{
+   await ready(page);await more(page);await page.waitForFunction(...rows(80));await page.waitForTimeout(700);
+   const before=await page.evaluate(()=>{window.__probe=true;return performance.getEntriesByName("nsmax:batch").length;});
+   await more(page);await page.waitForFunction(...rows(120));
+   await page.waitForFunction(n=>performance.getEntriesByName("nsmax:batch").length>n,before);await page.waitForTimeout(700);
+   const got=await page.evaluate(()=>({touched:window.__touched,count:window.__painted.length,changed:window.__painted.filter(({first,node})=>{const c=node.cloneNode(true);c.removeAttribute("data-nsmax-append-in");c.removeAttribute("data-nsmax-special-id");for(const t of c.querySelectorAll("time"))t.removeAttribute("title");return c.outerHTML!==first;}).length}));
+   assert.equal(got.count,40,"第 3 页的 40 行都记到了");
+   assert.deepEqual(got.touched,{},"接第 3 页时没碰前两页的 80 行");
+   assert.equal(got.changed,0,"画出来以后样子没再变过");
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});
+test("自动翻页接完：还在滚动时不跑整页整理，停稳了再跑；这期间页面有别的变动照旧马上排",async()=>{
+ const browser=await launch();
+ try{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPages(1,40),pages:{"/page-2":listPages(2,40),"/page-3":listPages(3,40),"/page-4":listPages(4,40)},seed:listSeed,viewport:{width:1440,height:900},
+   init:`(()=>{if(window.top!==window)return;window.__scrolls=[];addEventListener("scroll",()=>window.__scrolls.push(performance.now()),true);
+    window.__roll=ms=>{const end=performance.now()+ms;let d=6;const step=()=>{if(performance.now()>end)return;scrollBy(0,d=-d);requestAnimationFrame(step);};requestAnimationFrame(step);};})();`});
+  try{
+   await ready(page);await page.evaluate(()=>scrollTo(0,300));await page.waitForTimeout(900);
+   const marks=since=>page.evaluate(since=>performance.getEntriesByName("nsmax:batch").map(e=>e.startTime).filter(t=>t>since).map(t=>({at:t-since,quiet:t-Math.max(0,...window.__scrolls.filter(s=>s<=t))})),since);
+   // 1. 一直在滚 1.1 秒：这期间不整理，停下以后整理
+   let since=await page.evaluate(()=>{window.__roll(1100);return performance.now();});
+   await more(page);await page.waitForFunction(...rows(80));
+   await page.waitForFunction(since=>performance.getEntriesByName("nsmax:batch").some(e=>e.startTime>since),since);
+   const first=(await marks(since))[0];
+   assert.ok(first.quiet>=200||first.at>=1400,`整页整理在滚动停稳以后（离最后一下滚动 ${Math.round(first.quiet)}ms，离开始 ${Math.round(first.at)}ms）`);
+   await page.waitForTimeout(700);
+   // 2. 一直滚着不停：最多等 1.5 秒也会整理，不会一直欠着
+   since=await page.evaluate(()=>{window.__roll(4000);return performance.now();});
+   await more(page);await page.waitForFunction(...rows(120));
+   await page.waitForFunction(since=>performance.getEntriesByName("nsmax:batch").some(e=>e.startTime>since),since,{timeout:3500});
+   await page.waitForTimeout(3000);
+   // 3. 滚着的时候页面别处也变了（站点插了东西）：不跟着等
+   since=await page.evaluate(()=>{window.__roll(1300);return performance.now();});
+   await more(page);await page.waitForFunction(...rows(160));
+   const inserted=await page.evaluate(()=>{document.querySelector("#nsk-body-left").append(Object.assign(document.createElement("div"),{className:"probe"}));return performance.now();});
+   await page.waitForFunction(since=>performance.getEntriesByName("nsmax:batch").some(e=>e.startTime>since),inserted);
+   const urgent=(await marks(inserted))[0];
+   assert.ok(urgent.at<900,`别的变动照旧马上整理（${Math.round(urgent.at)}ms）`);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});
+// 取来的下一页不直接放进来：清理改成接一行清一行以后，危险的东西照样一个不留（列表、评论都是）
+test("自动翻页取来的页面：行内事件、srcdoc、脚本、框架和 javascript: 地址都去掉，相对地址补全",async()=>{
+ const bad='<b id="bad" onclick="window.__hit=1">x</b><img id="bad-img" src="/missing.png" onerror="window.__hit=1"><a id="bad-link" href="javascript:window.__hit=1">x</a><a id="rel" href="../space/9">x</a><a id="hash" href="#7">x</a><iframe srcdoc="<script>parent.__hit=1</script>"></iframe><script>window.__hit=1</script><object data="/x"></object><form id="bad-form" action="javascript:window.__hit=1"></form><svg><a id="bad-svg" xlink:href="javascript:window.__hit=1"></a></svg>';
+ const browser=await launch();
+ try{
+  for(const kind of ["list","post"]){
+   const post=P.postPage().replace(/<div class="nsk-pager post-(top|bottom)-pager">[\s\S]*?<\/div><\/div>/g,(_,s)=>`<div class="nsk-pager post-${s}-pager"><span class="pager-pos pager-cur">1</span><a class="pager-next" href="/post-1000-2">下一页</a></div>`);
+   const url=kind==="list"?"https://www.nodeseek.com/":"https://www.nodeseek.com/post-1000-1";
+   const html=kind==="list"?listPages(1,3):post;
+   const pages=kind==="list"?{"/page-2":listPages(2,3,h=>h.replace('class="post-title">','class="post-title">'+bad))}:{"/post-1000-2":P.postPage().replace(/<ul class="comments">[\s\S]*?<\/ul>/,`<ul class="comments"><li class="content-item" id="51" onmouseover="window.__hit=1"><article class="post-content">${bad}</article></li></ul>`)};
+   const {context,page,errors}=await open(browser,url,{html,pages,seed:listSeed,viewport:{width:1440,height:900}});
+   try{
+    await ready(page);await more(page);await page.waitForSelector("#bad",{state:"attached"});await page.waitForTimeout(300);
+    const got=await page.evaluate(()=>{const row=document.querySelector("#bad").closest("li");const all=[row,...row.querySelectorAll("*")];
+     for(const el of row.querySelectorAll("#bad"))el.click();row.dispatchEvent(new MouseEvent("mouseover",{bubbles:true}));
+     return {events:all.flatMap(el=>[...el.attributes].filter(a=>/^on/i.test(a.name)||a.name==="srcdoc"||/^\s*javascript:/i.test(a.value)).map(a=>a.name)),tags:row.querySelectorAll("script,iframe,object,embed").length,
+      link:row.querySelector("#bad-link").hasAttribute("href"),rel:row.querySelector("#rel").getAttribute("href"),hash:row.querySelector("#hash").getAttribute("href"),hit:window.__hit};});
+    assert.deepEqual(got,{events:[],tags:0,link:false,rel:"https://www.nodeseek.com/space/9",hash:"#7",hit:undefined},kind);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ }finally{await browser.close();}
+});

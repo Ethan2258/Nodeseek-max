@@ -5,16 +5,28 @@
 		const controllers = [];
 		let timer;
 		let dirty = false;
+		// 列表自动翻页接上来的行，接的时候已经当场整理好了（infinite-scroll.js 的 tidy）：只有这种变动时，跟着的整页整理等滚动停稳 0.25 秒
+		// 再跑（最多等 1.5 秒）。以前接完最多 0.5 秒就跑，正往下滑时又是一顿，列表越长越久。夹着别的变动就照旧马上排
+		let urgent = false, waitingSince = 0;
 		const flush = () => {
 			timer = void 0;
 			if (document.hidden || idleHandle !== void 0) return;
+			if (dirty && !urgent) {
+				const now = performance.now(), wait = Math.min(nsmaxLastScrollAt + 250, (waitingSince ||= now) + 1500) - now;
+				if (wait > 1) {
+					timer = setTimeout(flush, wait);
+					return;
+				}
+			}
 			idleHandle = idle(() => {
 				idleHandle = void 0;
 				void runBatch();
 			});
 		};
 		nsmaxTriggerFlush = () => {
-			dirty = true;
+			// 正等着滚动停下的那次不等了
+			if (timer && !urgent) { clearTimeout(timer); timer = void 0; }
+			dirty = urgent = true;
 			if (!timer && !document.hidden) timer = setTimeout(flush, 50);
 		};
 		// 各模块登记的页面变化回调是哪个模块的（出错时记模块名，诊断信息里才看得出是谁）
@@ -63,7 +75,8 @@
 		};
 		const runBatchNow = async () => {
 			flushing = true;
-			dirty = false;
+			dirty = urgent = false;
+			waitingSince = 0;
 			// 每轮整理打一个标记（排查「哪些变动引起了整页整理」用，测试也靠它数轮次）
 			try { performance.mark("nsmax:batch", { detail: batchCause || "" }); } catch {}
 			batchCause = "";
@@ -72,7 +85,7 @@
 				for (const callback of Array.from(callbacks)) {
 					if (stopped) break;
 					if (callbacks.has(callback)) {
-						if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+						noteRecords(observer.takeRecords());
 						run(callback);
 						observer.takeRecords();
 					}
@@ -127,12 +140,25 @@
 				return meaningful;
 			});
 		};
+		// 自动翻页接上来的行（和换上来的页码条）自己的变动
+		const appendedOnly = (record) => {
+			const target = record.target instanceof Element ? record.target : record.target.parentElement;
+			for (let node = target; node && node !== document.body; node = node.parentElement) if (nsmaxAppendedNodes.has(node)) return true;
+			return record.addedNodes.length > 0 && !record.removedNodes.length && Array.from(record.addedNodes).every((node) => nsmaxAppendedNodes.has(node));
+		};
+		const noteRecords = (records) => {
+			if (!hasMeaningfulRecords(records)) return false;
+			dirty = true;
+			if (!urgent && !records.every((record) => appendedOnly(record) || !hasMeaningfulRecords([record]))) urgent = true;
+			return true;
+		};
 		const observer = new MutationObserver((records) => {
 			// 不用跟着把所有模块整理一遍的变动（2026-10-23）：
 			// - 首页顶上站点自己的置顶轮播：主题开着时整块藏着（各项整理也都跳过它），它每隔几秒换一条；
 			// - 脚本自己插进页面的空壳（弹窗、进度条、@ 提示框）和站点的图标精灵表：插进来时是空的，里面以后的变化照常整理；
 			// - 脚本自己的组件里只换了文字：作者栏读到资料后填等级和数字（一页十几个作者，每回来一个填一次）、按钮上的字
-			if (!hasMeaningfulRecords(records)) return;
+			const waiting = timer && !urgent;
+			if (!noteRecords(records)) return;
 			// 资料页：整块主栏被替换（站点水合）时，先遮住这一帧，整理完再显示（每次加载最多遮一次）。
 			// 资料卡已经被 nsmaxWatchSpace 当场改好时不用遮（遮了反而整块闪一下）
 			if (!spaceSwap && document.documentElement.getAttribute("data-nsmax-page") === "space" && !document.querySelector(".head-container > .nsmax-space-top") && records.some((record) => {
@@ -146,7 +172,8 @@
 				document.documentElement.setAttribute("data-nsmax-space-swap", "");
 				if (!timer) timer = setTimeout(flush, 0);
 			}
-			dirty = true;
+			// 正等着滚动停下，来了别的变动：不等了
+			if (waiting && urgent) { clearTimeout(timer); timer = void 0; }
 			if (timer || document.hidden) return;
 			timer = setTimeout(flush, 100);
 		});
@@ -233,7 +260,7 @@
 					signal: controller.signal
 				};
 				try {
-					if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+					noteRecords(observer.takeRecords());
 					const cleanup = feature.mount(ctx);
 					observer.takeRecords();
 					if (cleanup) cleanups.push(cleanup);
@@ -247,7 +274,7 @@
 			for (let round = 0; round < 3 && !stopped && !document.hidden; round++) {
 				if (flushing) await batchRun;
 				if (stopped || document.hidden) break;
-				if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+				noteRecords(observer.takeRecords());
 				if (!dirty) break;
 				if (timer) { clearTimeout(timer); timer = void 0; }
 				if (idleHandle !== void 0) { cancelIdle(idleHandle); idleHandle = void 0; }

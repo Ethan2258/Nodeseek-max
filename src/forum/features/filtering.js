@@ -147,11 +147,11 @@
 					return Number.isInteger(level) ? level : NaN;
 				};
 				const changed = (type) => document.dispatchEvent(new CustomEvent(type));
-				const process = () => {
+				const process = (items) => {
 					const level = ctx.get("lockedAbove") === true ? myLevel() : NaN;
 					const comments = ctx.get("comments") === true;
 					const before = filtered.size;
-					document.querySelectorAll(".post-list-item, .comments .content-item").forEach((item) => {
+					items.forEach((item) => {
 						if (seen.has(item)) return;
 						seen.add(item);
 						const anchor = item.querySelector(".post-title a");
@@ -164,6 +164,7 @@
 					});
 					if (filtered.size !== before) changed("nsmax:filter-count");
 				};
+				const processAll = () => process(document.querySelectorAll(".post-list-item, .comments .content-item"));
 				const reset = () => {
 					filtered.forEach((undo) => undo());
 					filtered.clear();
@@ -171,7 +172,7 @@
 				};
 				const rerun = () => {
 					reset();
-					process();
+					processAll();
 					changed("nsmax:filter-change");
 				};
 				// 顶栏「关键词屏蔽」弹窗与侧栏热榜通过它读写关键词；模块关闭时为 null，顶栏不显示屏蔽按钮。
@@ -207,6 +208,7 @@
 						rerun();
 					},
 					blocks,
+					// 自动翻页接上来的行 / 楼层：只看这几个，不把整个列表再过一遍
 					apply: process,
 					// 侧栏热榜用
 					hides: blocks,
@@ -217,7 +219,7 @@
 						changed("nsmax:filter-count");
 					}
 				};
-				const stop = ctx.watch(process);
+				const stop = ctx.watch(processAll);
 				changed("nsmax:filter-change");
 				return () => {
 					stop();

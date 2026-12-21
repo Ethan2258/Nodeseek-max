@@ -50,6 +50,7 @@
 		const selector = comments ? "ul.comments" : "ul.post-list:not(.topic-carousel-panel)";
 		const list = document.querySelector(selector);
 		if (!list) return early?.remove();
+		nsmaxTrackScrollTime();
 		let next = document.querySelector(comments ? ".post-bottom-pager a.pager-next" : ".nsk-pager a.pager-next")?.href;
 		let busy = false, failed = false, paused = false;
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
@@ -67,19 +68,42 @@
 			const controller = new AbortController();
 			const promise = ctx.request(href, { responseType: "text", signal: nsmaxSignalAny([ctx.signal, controller.signal]), priority: "low" });
 			promise.catch(() => { if (prefetch?.href === href) prefetch = null; });
-			// 评论下一页取好以后，空下来时顺手把那一页楼层作者的资料也读好：接上来时作者栏就是完整的
-			if (comments) promise.then((html) => (typeof requestIdleCallback === "function" ? requestIdleCallback : setTimeout)(() => {
-				nsmaxTry("nsmaxWarmAuthors", () => nsmaxWarmAuthors(new DOMParser().parseFromString(html, "text/html"), 10));
-			})).catch(() => {});
 			const queued = prefetch = { href, promise, controller };
-			if (!comments) promise.then(html => {
+			// 取好以后，空下来时先解析好（一页列表 4 倍降速下约 30ms）：接的时候直接用，不和接第一批行挤在同一下里。
+			// 评论：顺手把那一页楼层作者的资料也读好，接上来时作者栏就是完整的；列表：空的就是末页
+			promise.then((html) => (typeof requestIdleCallback === "function" ? (fn) => requestIdleCallback(fn, { timeout: 1000 }) : setTimeout)(() => {
 				if (prefetch !== queued || next !== href || ctx.signal.aborted || controller.signal.aborted) return;
-				queued.page = new DOMParser().parseFromString(html, "text/html");
-				const source = queued.page.querySelector(selector);
-				if (source && !source.children.length) finishList(href);
-			}).catch(() => {});
+				nsmaxTry("prefetch-parse", () => {
+					queued.page = new DOMParser().parseFromString(html, "text/html");
+					if (comments) return nsmaxTry("nsmaxWarmAuthors", () => nsmaxWarmAuthors(queued.page, 10));
+					const source = queued.page.querySelector(selector);
+					if (source && !source.children.length) finishList(href);
+				});
+			})).catch(() => {});
 		};
 		const visited = new Set([location.href.split("#")[0]]);
+		// 列表上每个标题链接是哪一篇：算过的记下来，接下一页时只算新的（以前每次把整个列表的地址重新解析一遍）
+		const linkKeys = new WeakMap();
+		const keyOf = (link) => {
+			let key = linkKeys.get(link);
+			if (key === undefined) linkKeys.set(link, key = postPath(link.href, location.href) || "");
+			return key;
+		};
+		// 取来的页面不直接放进来：去掉行内事件、srcdoc 和不是网页 / 邮件 / 电话的地址，相对地址补全。
+		// 一次只处理一行 / 一层，放到接它的那一帧里做（以前整页一口气处理完才开始接，正往下滚时就是一顿）
+		const sanitize = (item, url) => {
+			for (const el of [item, ...item.querySelectorAll("*")]) for (const attr of Array.from(el.attributes)) {
+				if (/^on/i.test(attr.name) || attr.name === "srcdoc") el.removeAttribute(attr.name);
+				else if (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name)) try {
+					const resolved = new URL(attr.value, url);
+					if (!["http:", "https:", "mailto:", "tel:"].includes(resolved.protocol)) el.removeAttribute(attr.name);
+					else if (!attr.value.startsWith("#")) el.setAttribute(attr.name, resolved.href);
+				} catch {
+					el.removeAttribute(attr.name);
+				}
+			}
+			return item;
+		};
 		const components = [];
 		// 原站评论菜单的 Vue 实例：每接一页找一次（以前每接一层楼都把整页的菜单翻一遍）
 		const findNativeMenu = () => Array.from(document.querySelectorAll(".comment-menu")).map(menu => menu.__vue__).find(instance => typeof instance?.setIndex === "function");
@@ -188,23 +212,8 @@
 				if (!comments && source && !source.children.length) { finishList(url.href); return; }
 				if (!source || !source.children.length) throw new Error("页面内容不可用");
 				source.querySelectorAll("script, iframe, object, embed, base, link, style").forEach((el) => el.remove());
-				source.querySelectorAll("*").forEach((el) => {
-					for (const attr of Array.from(el.attributes)) if (/^on/i.test(attr.name) || attr.name === "srcdoc") el.removeAttribute(attr.name);
-					else if (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name)) try {
-						const resolved = new URL(attr.value, url);
-						if (![
-							"http:",
-							"https:",
-							"mailto:",
-							"tel:"
-						].includes(resolved.protocol)) el.removeAttribute(attr.name);
-						else if (!attr.value.startsWith("#")) el.setAttribute(attr.name, resolved.href);
-					} catch {
-						el.removeAttribute(attr.name);
-					}
-				});
 				// 已经在列表上的帖子先记成一张表（以前每接一行都把整个列表的标题链接翻一遍）
-				const listed = comments ? null : new Set(Array.from(list.querySelectorAll(".post-title a"), (a) => postPath(a.href, location.href)));
+				const listed = comments ? null : new Set(Array.from(list.querySelectorAll(".post-title a"), keyOf));
 				const fresh = [];
 				for (const child of Array.from(source.children)) {
 					const id = child.id;
@@ -213,7 +222,7 @@
 						const href = child.querySelector(".post-title a")?.getAttribute("href");
 						if (href) {
 							const key = postPath(href, url.href);
-							if (listed.has(key)) continue;
+							if (key && listed.has(key)) continue;
 							listed.add(key);
 						}
 					}
@@ -227,22 +236,25 @@
 					}, { passive: true, signal: ctx.signal });
 				}
 				const appendOne = (child, sliceNodes) => {
-					const imported = document.importNode(child, true);
+					const imported = document.importNode(sanitize(child, url), true);
 					for (const image of imported.querySelectorAll("img")) { image.loading = "lazy"; image.decoding = "async"; }
 					imported.setAttribute("data-nsmax-append-in", "");
 					sliceNodes.push(imported);
+					if (!comments) nsmaxAppendedNodes.add(imported);
 					list.append(imported);
 					if (comments) attachActions(imported, data, url, native);
 				};
 				// 接上来的楼层与列表行当场按主题整理完再绘制（过滤屏蔽词、别名、中文时间、等级、楼中楼 / 奖品 / 回帖足迹 / 悬停预览绑定）：
 				// 否则会先露出未整理的生肉行，等 100ms 后的整页整理再跳变
-				const tidy = () => {
+				// 能按行整理的只看刚接上的这几行（2026-12-21）：以前每接一批就把整个列表重扫十来遍，一页分七八批接，列表越长越慢
+				const tidy = (rows) => {
+					const each = (name, step) => nsmaxTry(name, () => { for (const row of rows) step(row); });
 					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
-					nsmaxTry("nsmaxContentFilter", () => nsmaxContentFilter?.apply?.());
-					nsmaxTry("nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
+					nsmaxTry("nsmaxContentFilter", () => nsmaxContentFilter?.apply(rows));
+					each("nsmaxApplySbSuiteAliases", comments ? nsmaxAliasFloor : nsmaxAliasListRow);
 					// 站点写的英文时间（「3 hours ago」）换成中文：以前等下一轮整页整理才换，字变短、楼中楼每条矮 21px，正在看的内容跟着上移
-					nsmaxTry("nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes());
-					nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
+					each("nsmaxApplyChineseTimes", (row) => nsmaxApplyChineseTimes(undefined, row));
+					each("nsmaxMarkLevels", nsmaxMarkLevels);
 					if (comments) {
 						// 操作按钮换成主题图标：以前要等下一轮整页整理（约 100–170ms），这期间新楼层露着原站的图标，换完每条楼中楼矮 21px
 						nsmaxTry("nsmaxMarkPostLayout", nsmaxMarkPostLayout);
@@ -256,12 +268,12 @@
 						nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
 						nsmaxTry("nsmaxDecorateQuotes", nsmaxDecorateQuotes);
 					} else {
-						nsmaxTry("nsmaxProcessPostListRows", nsmaxProcessPostListRows);
-						nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
-						nsmaxTry("nsmaxPrizeBadges", () => nsmaxPrizeBadges());
-						nsmaxTry("nsmaxApplyCachedMyReplies", nsmaxApplyCachedMyReplies);
+						nsmaxTry("nsmaxProcessPostListRows", () => nsmaxProcessPostListRows(rows));
+						each("nsmaxTagTitleMark", (row) => row.querySelectorAll(".post-title > span").forEach(nsmaxTagTitleMark));
+						each("nsmaxPrizeBadges", (row) => row.querySelectorAll(".post-title").forEach(nsmaxPrizeBadgeTitle));
+						nsmaxTry("nsmaxApplyCachedMyReplies", () => nsmaxApplyCachedMyReplies(rows));
 						nsmaxTry("nsmaxOnListAppended", nsmaxOnListAppended);
-						nsmaxTry("nsmaxBindPreviewScope", () => nsmaxBindPreviewScope?.(list));
+						each("nsmaxBindPreviewScope", (row) => nsmaxBindPreviewScope?.(row));
 						if (location.pathname === "/search") nsmaxTry("nsmaxPrepareSearch", nsmaxPrepareSearch);
 					}
 				};
@@ -276,7 +288,7 @@
 					const budget = comments ? 8 : 6;
 					do appendOne(fresh[index++], sliceNodes);
 					while (index < fresh.length && sliceNodes.length < maxRows && performance.now() - started < budget);
-					tidy();
+					tidy(sliceNodes);
 					keep?.();
 					setTimeout(() => {
 						for (const node of sliceNodes) node.removeAttribute("data-nsmax-append-in");
@@ -288,6 +300,7 @@
 				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
+					if (!comments) nsmaxAppendedNodes.add(targetPager);
 					const keep = comments ? nsmaxReadingPoint(list) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;

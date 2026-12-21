@@ -588,13 +588,31 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			dedupe: options.dedupe
 		};
 	}
+	function nsmaxAddClasses(element, ...names) {
+		if (!element) return;
+		for (const name of names) if (!element.classList.contains(name)) element.classList.add(name);
+	}
+	// 列表的一行、评论的一层（还没解析完的先不动，下一遍再来）。自动翻页接上来的只整理新的这几个，不再把整页过一遍
+	function nsmaxAliasListRow(item) {
+		if (!nsmaxParsedPast(item)) return;
+		nsmaxAddClasses(item, "post-item");
+		if (item.querySelector(".post-title svg.pined, .post-title .pined")) nsmaxAddClasses(item, "topic-pinned");
+		nsmaxAddClasses(item.querySelector(".post-list-content"), "post-body");
+		nsmaxAddClasses(item.querySelector(".post-info"), "post-meta");
+		nsmaxAddClasses(item.querySelector(".post-category"), "post-forum-badge");
+	}
+	function nsmaxAliasFloor(item) {
+		if (!nsmaxParsedPast(item)) return;
+		nsmaxAddClasses(item, "comment-item");
+		nsmaxAddClasses(item.querySelector(".nsk-content-meta-info"), "post-head");
+		nsmaxAddClasses(item.querySelector(".author-info > a.author-name, .author-info > a"), "post-author");
+		nsmaxAddClasses(item.querySelector(".floor-link"), "post-reply-no");
+		nsmaxAddClasses(item.querySelector(".comment-menu"), "post-ops");
+	}
 	// 把真实 NodeSeek DOM 映射到 SB Theme UI 套件的语义类名，让套件的帖子、正文、导航和组件规则直接复用。
 	function nsmaxApplySbSuiteAliases() {
 		for (const hint of document.querySelectorAll('.md-editor .tab-select > div:not([data-nsmax-md-hint])')) if (/^支持\s*markdown\s*语法$/i.test(hint.textContent?.trim() || "")) hint.setAttribute('data-nsmax-md-hint','');
-		const add = (element, ...names) => {
-			if (!element) return;
-			for (const name of names) if (!element.classList.contains(name)) element.classList.add(name);
-		};
+		const add = nsmaxAddClasses;
 		const header = pickSiteHeader();
 		add(header, "top");
 		const head = document.querySelector("#nsk-head");
@@ -619,27 +637,13 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		// 每一行、每一层只整理一次（2026-10-23：以前解析阶段每一遍、之后每次扫描都把 95 行各查 4 遍）：行上已经有 post-item /
 		// comment-item 就是整理过了——站点重画这一行时这个类会跟着没了，那时再整理；还没解析完的行先不动，下一遍再来
 		if (document.getElementsByClassName("post-list-item").length) {
-			for (const item of document.querySelectorAll("ul.post-list > li.post-list-item:not(.post-item)")) {
-				if (!nsmaxParsedPast(item)) continue;
-				add(item, "post-item");
-				if (item.querySelector(".post-title svg.pined, .post-title .pined")) add(item, "topic-pinned");
-				add(item.querySelector(".post-list-content"), "post-body");
-				add(item.querySelector(".post-info"), "post-meta");
-				add(item.querySelector(".post-category"), "post-forum-badge");
-			}
+			for (const item of document.querySelectorAll("ul.post-list > li.post-list-item:not(.post-item)")) nsmaxAliasListRow(item);
 		}
 
 		const post = document.querySelector(".nsk-post");
 		add(post, "post-entry");
 		if (document.getElementsByClassName("content-item").length) {
-			for (const item of document.querySelectorAll("ul.comments > li.content-item:not(.comment-item)")) {
-				if (!nsmaxParsedPast(item)) continue;
-				add(item, "comment-item");
-				add(item.querySelector(".nsk-content-meta-info"), "post-head");
-				add(item.querySelector(".author-info > a.author-name, .author-info > a"), "post-author");
-				add(item.querySelector(".floor-link"), "post-reply-no");
-				add(item.querySelector(".comment-menu"), "post-ops");
-			}
+			for (const item of document.querySelectorAll("ul.comments > li.content-item:not(.comment-item)")) nsmaxAliasFloor(item);
 		}
 		add(document.querySelector(".nsk-post .comment-menu"), "topic-actions");
 
@@ -1029,7 +1033,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	// 返回列表页时浏览器要按原位置恢复，没有滚动锚定时（Safari）也变成从顶上滑下来。现在：
 	// - 页面加载完之前（load 之后两帧，或者人先动了）html 上临时写 scroll-behavior:auto；点本页锚点的那一下也一样；
 	// - 落到目标以后钉住它一会儿：上面的图片下好、楼层排好变高时，页面跟着滚同样的距离（Chrome 自己已经锚定好了，这里量到差 0 不动；
-	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。只管电脑端
+	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。v1.9.109 起手机上也这样
 	var nsmaxEntryScrollBound = false;
 	function nsmaxCalmEntryScroll(root, navigationType) {
 		if (nsmaxEntryScrollBound) return;

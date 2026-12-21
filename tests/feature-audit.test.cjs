@@ -157,6 +157,28 @@ test("输入法候选词还开着时按 Esc：关键词弹窗、资料卡备注�
 	} finally { await context.close(); }
 });
 
+// 2026-12-21：窗口变大变小时重新摆卡片，以前把 resize 事件当成量好的尺寸用，算出来的位置无效，卡片停在原处、窗口变窄就露出一截在外面
+test("资料卡开着时改窗口大小：卡片跟着名字重新摆好，不留在窗口外面", async () => {
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), viewport: { width: 1440, height: 900 } });
+	try {
+		await ready(page);
+		const author = page.locator("ul.post-list>li .info-author a").first();
+		await author.hover();
+		await page.waitForSelector(".nsmax-person-pop dd");
+		await page.waitForTimeout(300);
+		// 只改大小，不动鼠标、不滚动（一滚卡片就收起）
+		await page.evaluate(() => { const pop = document.querySelector(".nsmax-person-pop"); pop.style.left = "1100px"; dispatchEvent(new Event("resize")); });
+		const at = () => page.evaluate(() => {
+			const pop = document.querySelector(".nsmax-person-pop").getBoundingClientRect(), name = document.querySelector("ul.post-list>li .info-author a").getBoundingClientRect();
+			return { left: pop.left, right: pop.right, top: pop.top, bottom: pop.bottom, nameLeft: name.left, nameTop: name.top, nameBottom: name.bottom, width: innerWidth, height: innerHeight };
+		});
+		const box = await at();
+		assert.ok(box.left < 1000, `卡片摆回名字旁边：${JSON.stringify(box)}`);
+		assert.ok(Math.min(Math.abs(box.top - box.nameBottom), Math.abs(box.bottom - box.nameTop)) <= 24, `紧挨着名字：${JSON.stringify(box)}`);
+		assert.ok(box.left >= 0 && box.right <= box.width && box.top >= 0 && box.bottom <= box.height, JSON.stringify(box));
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
 test("资料卡缓存：过期的那些写新的时顺手清掉，不在会话存储里越攒越多", async () => {
 	const init = `if (window.top === window && !sessionStorage.getItem("nsmax:test-seeded")) { sessionStorage.setItem("nsmax:test-seeded", "1"); for (let i = 0; i < 300; i++) sessionStorage.setItem("nsmax:person:" + (90000 + i), JSON.stringify({ at: Date.now() - 36e5, data: { member_name: "old" + i } })); sessionStorage.setItem("nsmax:person:777", JSON.stringify({ at: Date.now() - 1000, data: { member_name: "fresh" } })); }`;
 	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), init, viewport: { width: 1440, height: 900 } });
