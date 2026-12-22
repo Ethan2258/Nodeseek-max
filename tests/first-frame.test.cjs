@@ -113,6 +113,50 @@ for(const engine of engines){
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
+ test(`${engine} 线条图标合成一张图：每一格的位置和图里对得上，用它的盒子都是正方形`,async()=>{
+  for(const [url,options] of [["https://www.nodeseek.com/",{...phone(),html:P.listPage({mobile:true,count:12})}],["https://www.nodeseek.com/",{viewport:{width:1440,height:900},seed,html:P.listPage({count:12})}],["https://www.nodeseek.com/post-1000-1",{...phone(),html:P.postPage({mobile:true})}],["https://www.nodeseek.com/post-1000-1",{viewport:{width:1440,height:900},seed,html:P.postPage()}]]){
+   const {context,page,errors}=await open(browser,url,options);
+   try{
+    await ready(page);
+    const state=await page.evaluate(()=>{
+     const root=getComputedStyle(document.documentElement),svg=new DOMParser().parseFromString(decodeURIComponent(root.getPropertyValue("--nsmax-icons").trim().replace(/^url\("data:image\/svg\+xml,|"\)$/g,"")),"image/svg+xml").documentElement;
+     const cells=[...svg.children].map(g=>Number(/translate\((\d+)/.exec(g.getAttribute("transform"))?.[1]));
+     const used=[],loose=new Set();
+     for(const el of document.querySelectorAll("body *")){
+      for(const pseudo of ["::before","::after"]){
+       const style=getComputedStyle(el,pseudo),mask=style.maskImage||style.webkitMaskImage||"";
+       if(!mask.startsWith("url(")||style.content==="none"||style.display==="none"||!el.checkVisibility())continue;
+       if(mask.includes("0 0 408 24"))used.push({who:el.className||el.id||el.localName,w:style.width,h:style.height,at:parseFloat(style.maskPosition||style.webkitMaskPosition)});
+      }
+      if(el.closest(".comment-menu,.post-info,.mobile-nav,#toggle-left-panel")){const mask=getComputedStyle(el,"::before").maskImage||"";if(mask.startsWith("url(")&&!mask.includes("0 0 408 24"))loose.add(el.className||el.localName);}
+     }
+     return{error:!!svg.querySelector("parsererror")||svg.localName!=="svg",viewBox:svg.getAttribute("viewBox"),cells,used,loose:[...loose]};
+    });
+    assert.equal(state.error,false,"图能解析");
+    assert.equal(state.viewBox,"0 0 408 24");
+    assert.deepEqual(state.cells,Array.from({length:16},(_,n)=>n*24),"16 个图标一格一个，最后一格空着");
+    assert.ok(state.used.length>=4,`这一页用到了：${JSON.stringify(state.used)}`);
+    assert.deepEqual(state.used.filter(item=>item.w!==item.h),[],"盒子不是正方形会露出隔壁的图标");
+    assert.deepEqual(state.used.filter(item=>!(item.at>=0&&item.at<100&&Number.isInteger(item.at/6.25))),[],"位置都落在格子上");
+    assert.deepEqual(state.loose,[],"列表、楼层里的图标不再各开一张图");
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
+ test(`${engine} 手机版块横条：恢复横向位置放在第一帧自己的回调里，不在解析途中逼整页排版`,async()=>{
+  // 记下脚本每次读横条宽度时是不是在 requestAnimationFrame 里、第一帧画出来没有
+  const init=`sessionStorage.setItem("nsmax:mnav-scroll","96");window.__reads=[];(()=>{let inFrame=false;const raf=window.requestAnimationFrame;window.requestAnimationFrame=fn=>raf.call(window,time=>{inFrame=true;try{return fn(time);}finally{inFrame=false;}});const own=Object.getOwnPropertyDescriptor(Element.prototype,"clientWidth");Object.defineProperty(Element.prototype,"clientWidth",{...own,get(){if(this.matches("ul.mobile-nav"))window.__reads.push({inFrame,painted:performance.getEntriesByType("paint").length});return own.get.call(this);}});})();`;
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/categories/tech",{...phone(),html:P.listPage({mobile:true}),init});
+  try{
+   await ready(page);
+   const state=await page.evaluate(()=>{const reads=window.__reads.slice(),nav=document.querySelector("body > header > ul.mobile-nav");return{reads,left:Math.round(nav.scrollLeft),max:nav.scrollWidth-nav.clientWidth};});
+   assert.ok(state.reads.length>=1,"读过一次");
+   assert.ok(state.reads.every(read=>read.inFrame),JSON.stringify(state.reads));
+   assert.equal(state.reads[0].painted,0,"第一帧画出来之前位置就对了");
+   if(state.max>0)assert.ok(state.left>0,JSON.stringify(state));
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
  test(`${engine} 手机侧栏抽屉：第一次搭侧栏不写 scrollTop（不逼整页排版），切换标签仍回到顶部`,async()=>{
   // 记下每次给 #left-slide-panel 写 scrollTop
   const init=`window.__panelScrollWrites=0;(()=>{const d=Object.getOwnPropertyDescriptor(Element.prototype,"scrollTop");Object.defineProperty(Element.prototype,"scrollTop",{configurable:true,get(){return d.get.call(this);},set(v){if(this.id==="left-slide-panel")window.__panelScrollWrites++;d.set.call(this,v);}});})();`;

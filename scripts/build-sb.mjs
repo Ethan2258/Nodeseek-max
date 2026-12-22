@@ -386,6 +386,13 @@ ast.walkRules(rule => {
   for (const selector of rule.selectors) if (/\[class[~|^$*]?=[^\]]*\]\s*[\s>+~]/.test(selector)) classAncestors.push(selector);
 });
 if (classAncestors.length) throw new Error("主题里不能把 [class*=…] 写在祖先 / 兄弟位置（任何 class 变动都会整棵子树重算样式），请改成具体的类名：\n" + classAncestors.join("\n"));
+// 2026-12-22：div:not([class]) .author-name 这种「有没有 class」也一样（手机帖子 60 层，body 上加减一个类要重算 369 个元素），改成排除旁边有名字的那几个
+const bareClassAncestors = [];
+ast.walkRules(rule => {
+  if (rule.parent.type === "atrule" && /keyframes$/.test(rule.parent.name)) return;
+  for (const selector of rule.selectors) if (/\[class\]\)*[^\s>+~,()]*[\s>+~]/.test(selector)) bareClassAncestors.push(selector);
+});
+if (bareClassAncestors.length) throw new Error("主题里不能把 [class] / :not([class]) 写在祖先 / 兄弟位置（任何 class 变动都会重算底下的元素），请写清楚要排除的类名：\n" + bareClassAncestors.join("\n"));
 // 按页面分块（2026-10-22）：整份主题 CSS 有 860KB+，但每个页面只用得到一部分。构建时把规则按「只在某个页面用得到」
 // 拆成有序段：[base 段, 页面专属段, base 段, ……]。运行时按当前页面把需要的段拼起来再注入，规则顺序和整份 CSS 一致
 // （层叠结果不变），别的页面的规则完全不参与解析：列表页 / 帖子页 / 通知页这类常用页面少解析 25%–50% 的 CSS。

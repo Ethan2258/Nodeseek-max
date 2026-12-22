@@ -107,7 +107,7 @@ test("自动翻页接上下一页：接行的那一下不再翻旧的行，新�
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPages(1,40),pages:{"/page-2":listPages(2,40),"/page-3":listPages(3,40)},seed:listSeed,viewport:{width:1440,height:900},init:appendProbe});
   try{
    await ready(page);await more(page);await page.waitForFunction(...rows(80));
-   // 等屏幕外的行趁空闲提前排好（挂载后 1.5 秒开始）也跑起来：慢的机器上它正好赶在接第 3 页时
+   // 等屏幕外的行趁空闲提前排好（挂载后 0.8 秒开始）也跑起来：慢的机器上它正好赶在接第 3 页时
    await page.waitForSelector("ul.post-list>.post-list-item[data-nsmax-cv-done]",{state:"attached"});await page.waitForTimeout(300);
    const before=await page.evaluate(()=>{window.__probe=true;return performance.getEntriesByName("nsmax:batch").length;});
    await more(page);await page.waitForFunction(...rows(120));
