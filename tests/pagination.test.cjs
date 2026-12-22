@@ -75,4 +75,35 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
    assert.deepEqual(errors,[]);
   } finally {await context.close();}
  });
+ // 2026-12-21（真站查到）：每层的「点赞 加鸡腿 反对 引用 回复」是 new Vue({ 菜单选项 }) 直接建的，构造器就是空的 Vue；以前照着构造器建，
+ // 建出来的没有菜单的方法，自动翻页接上来的楼层全退回「打开该评论原页」的链接，点一下就跳走。这里用同样结构的小 Vue 顶替，两种建法都试
+ test(`${engine} 帖子自动翻页接上来的楼层：操作按钮是原站的，在原地点赞、引用，不跳到别的页`, async () => {
+  const comments=ids=>ids.map(id=>({commentId:9000+id,floorIndex:id,likeCount:id,poster:{uid:1,name:"a",isMe:false}}));
+  const base=P.postPage(),floor=base.match(/<li class="content-item" id="3">[\s\S]*?<\/li>/)[0];
+  const next=base.replace(/<ul class="comments">[\s\S]*?<\/ul>/,`<ul class="comments">${[11,12].map(id=>floor.replaceAll('id="3"',`id="${id}"`).replaceAll('href="#3"',`href="#${id}"`)).join("")}</ul>`)
+   .replace("</body>",`<script id="temp-script" type="application/json">${Buffer.from(JSON.stringify({postData:{comments:comments([11,12])}})).toString("base64")}</script></body>`);
+  assert.ok(next.includes('id="temp-script"'));
+  const init=component=>`(()=>{if(window.top!==window)return;window.__acts=[];
+   function Vue(options={}){this.$options=Object.assign(Object.create(null),this.constructor.options,options);Object.assign(this,this.$options.data?.call(this));
+    for(const [name,fn] of Object.entries(this.$options.methods||{}))this[name]=fn.bind(this);this.$parent=options.parent;if(this.$options.el)this.$mount(this.$options.el);}
+   Vue.options={components:{},directives:{},filters:{},_base:Vue};
+   Vue.prototype.$mount=function(el){const box=this.$options.render.call(this);el.replaceWith(box);box.__vue__=this;this.$el=box;return this;};Vue.prototype.$destroy=function(){};
+   const menu={data(){return{commentArrayIndex:0,likeCount:0};},methods:{setIndex(n){this.commentArrayIndex=n;this.likeCount=__config__.postData.comments[n].likeCount;},act(name){window.__acts.push([name,__config__.postData.comments[this.commentArrayIndex].floorIndex]);}},
+    render(){const box=document.createElement("div");box.className="comment-menu";for(const name of ["点赞","加鸡腿","反对","引用","回复"]){const item=document.createElement("div");item.className="menu-item";item.title=name;item.innerHTML='<svg class="iconpark-icon"><use href="#good-one"></use></svg><span></span>';item.lastChild.textContent=name==="加鸡腿"?this.likeCount:name;item.addEventListener("click",()=>this.act(name));box.append(item);}return box;}};
+   function Menu(options){Vue.call(this,options);}Menu.prototype=Object.create(Vue.prototype,{constructor:{value:Menu}});Menu.options={...Vue.options,...menu};
+   document.addEventListener("DOMContentLoaded",()=>{__config__.postData.comments=${JSON.stringify(comments([0,1,2,3]))};
+    document.querySelectorAll(".comment-menu").forEach((el,i)=>{const vm=${component}?new Menu({}):new Vue({...menu});vm.setIndex(Math.min(i,3));vm.$mount(el);});});})();`;
+  for(const component of [false,true]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html:base.replaceAll("/page-2","/post-1000-2"),pages:{"/post-1000-2":next},viewport:{width:1280,height:900},init:init(component)});
+   try{
+    await ready(page);await page.locator("button.nspp-action").filter({hasText:"加载下一页"}).evaluate(el=>el.click());
+    await page.waitForSelector('li[id="12"] .comment-menu .menu-item',{state:"attached"});await page.waitForTimeout(500);
+    const got=await page.evaluate(()=>{const menu=id=>[...document.querySelectorAll(`li[id="${id}"] .comment-menu .menu-item`)];
+     menu(11).find(el=>el.title==="点赞").click();menu(12).find(el=>el.title==="引用").click();
+     return {acts:window.__acts,links:document.querySelectorAll('li[id="11"] .comment-menu a,li[id="12"] .comment-menu a').length,count:menu(12).find(el=>el.title==="加鸡腿").querySelector("span").textContent,path:location.pathname,own:window.__config__.postData.comments.length};});
+    assert.deepEqual(got,{acts:[["点赞",11],["引用",12]],links:0,count:"12",path:"/post-1000-1",own:6},component?"组件写法":"直接 new Vue 写法");
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
 }

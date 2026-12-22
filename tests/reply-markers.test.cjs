@@ -119,6 +119,29 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
     }
   });
 
+  // 2026-12-21：退出登录以后（记录还存着），首屏的标记收掉了，自动翻页接上来的新行以前又按那份记录标上
+  test(`${engine} 退出登录、关掉「回帖足迹」时自动翻页接上来的行也不标；开着时新行画出来就有标记`, async () => {
+    for (const mode of ["guest", "disabled", "on"]) {
+      const enabled = mode === "on";
+      const next = P.listPage().replace(/\/post-(\d+)-/g, (_, id) => `/post-${Number(id) + 1000}-`);
+      const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", {
+        html: P.listPage({ guest: mode === "guest" }), pages: { "/page-2": next },
+        seed: { ...seed(state({ 1000: [3], 2001: [4] })), [SETTINGS]: { ...settings, "infinite-scroll": { posts: true }, "sb-my-replies": { enabled: mode !== "disabled" } } }
+      });
+      try {
+        await ready(page);
+        await page.locator("button.nspp-action").filter({ hasText: "加载下一页" }).evaluate((el) => el.click());
+        await page.waitForSelector('.post-title a[href*="/post-2001-"]', { state: "attached" });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const marked = () => page.evaluate(() => [...document.querySelectorAll(".post-list-item")].filter((row) => row.querySelector(".nsmax-replied-badge")).map((row) => row.querySelector(".post-title a").getAttribute("href").match(/post-(\d+)/)[1]));
+        assert.deepEqual(await marked(), enabled ? ["1000", "2001"] : [], mode);
+        await page.waitForTimeout(700);
+        assert.deepEqual(await marked(), enabled ? ["1000", "2001"] : [], `${mode}：整页整理过后也一样`);
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    }
+  });
+
   test(`${engine} 已开奖旧帖以回复原始时间补齐参与证据，开奖后回复不标已参与`, async () => {
     const time = Date.now() - 864e5;
     for (const before of [true, false]) {

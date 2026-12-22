@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.109
+// @version      1.9.110
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -890,7 +890,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.109";
+	var NSMAX_VERSION = "1.9.110";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -2110,16 +2110,28 @@ var nsmaxRedirecting = false;
 		const controllers = [];
 		let timer;
 		let dirty = false;
+		// 列表自动翻页接上来的行，接的时候已经当场整理好了（infinite-scroll.js 的 tidy）：只有这种变动时，跟着的整页整理等滚动停稳 0.25 秒
+		// 再跑（最多等 1.5 秒）。以前接完最多 0.5 秒就跑，正往下滑时又是一顿，列表越长越久。夹着别的变动就照旧马上排
+		let urgent = false, waitingSince = 0;
 		const flush = () => {
 			timer = void 0;
 			if (document.hidden || idleHandle !== void 0) return;
+			if (dirty && !urgent) {
+				const now = performance.now(), wait = Math.min(nsmaxLastScrollAt + 250, (waitingSince ||= now) + 1500) - now;
+				if (wait > 1) {
+					timer = setTimeout(flush, wait);
+					return;
+				}
+			}
 			idleHandle = idle(() => {
 				idleHandle = void 0;
 				void runBatch();
 			});
 		};
 		nsmaxTriggerFlush = () => {
-			dirty = true;
+			// 正等着滚动停下的那次不等了
+			if (timer && !urgent) { clearTimeout(timer); timer = void 0; }
+			dirty = urgent = true;
 			if (!timer && !document.hidden) timer = setTimeout(flush, 50);
 		};
 		// 各模块登记的页面变化回调是哪个模块的（出错时记模块名，诊断信息里才看得出是谁）
@@ -2168,7 +2180,8 @@ var nsmaxRedirecting = false;
 		};
 		const runBatchNow = async () => {
 			flushing = true;
-			dirty = false;
+			dirty = urgent = false;
+			waitingSince = 0;
 			// 每轮整理打一个标记（排查「哪些变动引起了整页整理」用，测试也靠它数轮次）
 			try { performance.mark("nsmax:batch", { detail: batchCause || "" }); } catch {}
 			batchCause = "";
@@ -2177,7 +2190,7 @@ var nsmaxRedirecting = false;
 				for (const callback of Array.from(callbacks)) {
 					if (stopped) break;
 					if (callbacks.has(callback)) {
-						if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+						noteRecords(observer.takeRecords());
 						run(callback);
 						observer.takeRecords();
 					}
@@ -2232,12 +2245,25 @@ var nsmaxRedirecting = false;
 				return meaningful;
 			});
 		};
+		// 自动翻页接上来的行（和换上来的页码条）自己的变动
+		const appendedOnly = (record) => {
+			const target = record.target instanceof Element ? record.target : record.target.parentElement;
+			for (let node = target; node && node !== document.body; node = node.parentElement) if (nsmaxAppendedNodes.has(node)) return true;
+			return record.addedNodes.length > 0 && !record.removedNodes.length && Array.from(record.addedNodes).every((node) => nsmaxAppendedNodes.has(node));
+		};
+		const noteRecords = (records) => {
+			if (!hasMeaningfulRecords(records)) return false;
+			dirty = true;
+			if (!urgent && !records.every((record) => appendedOnly(record) || !hasMeaningfulRecords([record]))) urgent = true;
+			return true;
+		};
 		const observer = new MutationObserver((records) => {
 			// 不用跟着把所有模块整理一遍的变动（2026-10-23）：
 			// - 首页顶上站点自己的置顶轮播：主题开着时整块藏着（各项整理也都跳过它），它每隔几秒换一条；
 			// - 脚本自己插进页面的空壳（弹窗、进度条、@ 提示框）和站点的图标精灵表：插进来时是空的，里面以后的变化照常整理；
 			// - 脚本自己的组件里只换了文字：作者栏读到资料后填等级和数字（一页十几个作者，每回来一个填一次）、按钮上的字
-			if (!hasMeaningfulRecords(records)) return;
+			const waiting = timer && !urgent;
+			if (!noteRecords(records)) return;
 			// 资料页：整块主栏被替换（站点水合）时，先遮住这一帧，整理完再显示（每次加载最多遮一次）。
 			// 资料卡已经被 nsmaxWatchSpace 当场改好时不用遮（遮了反而整块闪一下）
 			if (!spaceSwap && document.documentElement.getAttribute("data-nsmax-page") === "space" && !document.querySelector(".head-container > .nsmax-space-top") && records.some((record) => {
@@ -2251,7 +2277,8 @@ var nsmaxRedirecting = false;
 				document.documentElement.setAttribute("data-nsmax-space-swap", "");
 				if (!timer) timer = setTimeout(flush, 0);
 			}
-			dirty = true;
+			// 正等着滚动停下，来了别的变动：不等了
+			if (waiting && urgent) { clearTimeout(timer); timer = void 0; }
 			if (timer || document.hidden) return;
 			timer = setTimeout(flush, 100);
 		});
@@ -2338,7 +2365,7 @@ var nsmaxRedirecting = false;
 					signal: controller.signal
 				};
 				try {
-					if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+					noteRecords(observer.takeRecords());
 					const cleanup = feature.mount(ctx);
 					observer.takeRecords();
 					if (cleanup) cleanups.push(cleanup);
@@ -2352,7 +2379,7 @@ var nsmaxRedirecting = false;
 			for (let round = 0; round < 3 && !stopped && !document.hidden; round++) {
 				if (flushing) await batchRun;
 				if (stopped || document.hidden) break;
-				if (hasMeaningfulRecords(observer.takeRecords())) dirty = true;
+				noteRecords(observer.takeRecords());
 				if (!dirty) break;
 				if (timer) { clearTimeout(timer); timer = void 0; }
 				if (idleHandle !== void 0) { cancelIdle(idleHandle); idleHandle = void 0; }
@@ -3740,6 +3767,8 @@ var nsmaxRedirecting = false;
 		});
 	}
 	var nsmaxContentFilter = null;
+	// 列表自动翻页接上来的行和换上来的页码条（接的时候已经整理好）：features.js 看到只有它们变了，整页整理就等滚动停下再跑
+	var nsmaxAppendedNodes = new WeakSet();
 	// 资料卡的「备注」按钮读写本机备注（见 user-notes 模块）；模块关闭时为 null，资料卡不显示这个按钮。
 	var nsmaxUserNotes = null;
 	function nsmaxFilterSummary(filter) {
@@ -3816,6 +3845,7 @@ var nsmaxRedirecting = false;
 		const selector = comments ? "ul.comments" : "ul.post-list:not(.topic-carousel-panel)";
 		const list = document.querySelector(selector);
 		if (!list) return early?.remove();
+		nsmaxTrackScrollTime();
 		let next = document.querySelector(comments ? ".post-bottom-pager a.pager-next" : ".nsk-pager a.pager-next")?.href;
 		let busy = false, failed = false, paused = false;
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
@@ -3833,19 +3863,42 @@ var nsmaxRedirecting = false;
 			const controller = new AbortController();
 			const promise = ctx.request(href, { responseType: "text", signal: nsmaxSignalAny([ctx.signal, controller.signal]), priority: "low" });
 			promise.catch(() => { if (prefetch?.href === href) prefetch = null; });
-			// 评论下一页取好以后，空下来时顺手把那一页楼层作者的资料也读好：接上来时作者栏就是完整的
-			if (comments) promise.then((html) => (typeof requestIdleCallback === "function" ? requestIdleCallback : setTimeout)(() => {
-				nsmaxTry("nsmaxWarmAuthors", () => nsmaxWarmAuthors(new DOMParser().parseFromString(html, "text/html"), 10));
-			})).catch(() => {});
 			const queued = prefetch = { href, promise, controller };
-			if (!comments) promise.then(html => {
+			// 取好以后，空下来时先解析好（一页列表 4 倍降速下约 30ms）：接的时候直接用，不和接第一批行挤在同一下里。
+			// 评论：顺手把那一页楼层作者的资料也读好，接上来时作者栏就是完整的；列表：空的就是末页
+			promise.then((html) => (typeof requestIdleCallback === "function" ? (fn) => requestIdleCallback(fn, { timeout: 1000 }) : setTimeout)(() => {
 				if (prefetch !== queued || next !== href || ctx.signal.aborted || controller.signal.aborted) return;
-				queued.page = new DOMParser().parseFromString(html, "text/html");
-				const source = queued.page.querySelector(selector);
-				if (source && !source.children.length) finishList(href);
-			}).catch(() => {});
+				nsmaxTry("prefetch-parse", () => {
+					queued.page = new DOMParser().parseFromString(html, "text/html");
+					if (comments) return nsmaxTry("nsmaxWarmAuthors", () => nsmaxWarmAuthors(queued.page, 10));
+					const source = queued.page.querySelector(selector);
+					if (source && !source.children.length) finishList(href);
+				});
+			})).catch(() => {});
 		};
 		const visited = new Set([location.href.split("#")[0]]);
+		// 列表上每个标题链接是哪一篇：算过的记下来，接下一页时只算新的（以前每次把整个列表的地址重新解析一遍）
+		const linkKeys = new WeakMap();
+		const keyOf = (link) => {
+			let key = linkKeys.get(link);
+			if (key === undefined) linkKeys.set(link, key = postPath(link.href, location.href) || "");
+			return key;
+		};
+		// 取来的页面不直接放进来：去掉行内事件、srcdoc 和不是网页 / 邮件 / 电话的地址，相对地址补全。
+		// 一次只处理一行 / 一层，放到接它的那一帧里做（以前整页一口气处理完才开始接，正往下滚时就是一顿）
+		const sanitize = (item, url) => {
+			for (const el of [item, ...item.querySelectorAll("*")]) for (const attr of Array.from(el.attributes)) {
+				if (/^on/i.test(attr.name) || attr.name === "srcdoc") el.removeAttribute(attr.name);
+				else if (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name)) try {
+					const resolved = new URL(attr.value, url);
+					if (!["http:", "https:", "mailto:", "tel:"].includes(resolved.protocol)) el.removeAttribute(attr.name);
+					else if (!attr.value.startsWith("#")) el.setAttribute(attr.name, resolved.href);
+				} catch {
+					el.removeAttribute(attr.name);
+				}
+			}
+			return item;
+		};
 		const components = [];
 		// 原站评论菜单的 Vue 实例：每接一页找一次（以前每接一层楼都把整页的菜单翻一遍）
 		const findNativeMenu = () => Array.from(document.querySelectorAll(".comment-menu")).map(menu => menu.__vue__).find(instance => typeof instance?.setIndex === "function");
@@ -3859,7 +3912,10 @@ var nsmaxRedirecting = false;
 				if (!mount.parentElement) item.append(mount);
 				let component;
 				try {
-					component = new native.constructor({ parent: native.$parent });
+					// 真站帖子页（2026-12-21 查到）每层菜单是 new Vue({ 菜单选项 }) 直接建的，构造器就是空的 Vue：以前只传 parent，建出来的没有菜单的方法，
+					// 每层都退回下面那排「打开该评论原页」的链接。构造器自己带菜单方法时（组件写法）照旧，不带时把菜单选项一起传
+					const Menu = native.constructor;
+					component = new Menu(Menu.options?.methods?.setIndex ? { parent: native.$parent } : { ...native.$options, el: undefined, parent: native.$parent });
 					component.setIndex(index);
 					component.$mount(mount);
 					components.push(component);
@@ -3954,23 +4010,8 @@ var nsmaxRedirecting = false;
 				if (!comments && source && !source.children.length) { finishList(url.href); return; }
 				if (!source || !source.children.length) throw new Error("页面内容不可用");
 				source.querySelectorAll("script, iframe, object, embed, base, link, style").forEach((el) => el.remove());
-				source.querySelectorAll("*").forEach((el) => {
-					for (const attr of Array.from(el.attributes)) if (/^on/i.test(attr.name) || attr.name === "srcdoc") el.removeAttribute(attr.name);
-					else if (/^(href|src|action|formaction|xlink:href)$/i.test(attr.name)) try {
-						const resolved = new URL(attr.value, url);
-						if (![
-							"http:",
-							"https:",
-							"mailto:",
-							"tel:"
-						].includes(resolved.protocol)) el.removeAttribute(attr.name);
-						else if (!attr.value.startsWith("#")) el.setAttribute(attr.name, resolved.href);
-					} catch {
-						el.removeAttribute(attr.name);
-					}
-				});
 				// 已经在列表上的帖子先记成一张表（以前每接一行都把整个列表的标题链接翻一遍）
-				const listed = comments ? null : new Set(Array.from(list.querySelectorAll(".post-title a"), (a) => postPath(a.href, location.href)));
+				const listed = comments ? null : new Set(Array.from(list.querySelectorAll(".post-title a"), keyOf));
 				const fresh = [];
 				for (const child of Array.from(source.children)) {
 					const id = child.id;
@@ -3979,7 +4020,7 @@ var nsmaxRedirecting = false;
 						const href = child.querySelector(".post-title a")?.getAttribute("href");
 						if (href) {
 							const key = postPath(href, url.href);
-							if (listed.has(key)) continue;
+							if (key && listed.has(key)) continue;
 							listed.add(key);
 						}
 					}
@@ -3993,22 +4034,25 @@ var nsmaxRedirecting = false;
 					}, { passive: true, signal: ctx.signal });
 				}
 				const appendOne = (child, sliceNodes) => {
-					const imported = document.importNode(child, true);
+					const imported = document.importNode(sanitize(child, url), true);
 					for (const image of imported.querySelectorAll("img")) { image.loading = "lazy"; image.decoding = "async"; }
 					imported.setAttribute("data-nsmax-append-in", "");
 					sliceNodes.push(imported);
+					if (!comments) nsmaxAppendedNodes.add(imported);
 					list.append(imported);
 					if (comments) attachActions(imported, data, url, native);
 				};
 				// 接上来的楼层与列表行当场按主题整理完再绘制（过滤屏蔽词、别名、中文时间、等级、楼中楼 / 奖品 / 回帖足迹 / 悬停预览绑定）：
 				// 否则会先露出未整理的生肉行，等 100ms 后的整页整理再跳变
-				const tidy = () => {
+				// 能按行整理的只看刚接上的这几行（2026-12-21）：以前每接一批就把整个列表重扫十来遍，一页分七八批接，列表越长越慢
+				const tidy = (rows) => {
+					const each = (name, step) => nsmaxTry(name, () => { for (const row of rows) step(row); });
 					// 每一步单独兜着：一步出错（记进诊断信息）不连累后面几步
-					nsmaxTry("nsmaxContentFilter", () => nsmaxContentFilter?.apply?.());
-					nsmaxTry("nsmaxApplySbSuiteAliases", nsmaxApplySbSuiteAliases);
+					nsmaxTry("nsmaxContentFilter", () => nsmaxContentFilter?.apply(rows));
+					each("nsmaxApplySbSuiteAliases", comments ? nsmaxAliasFloor : nsmaxAliasListRow);
 					// 站点写的英文时间（「3 hours ago」）换成中文：以前等下一轮整页整理才换，字变短、楼中楼每条矮 21px，正在看的内容跟着上移
-					nsmaxTry("nsmaxApplyChineseTimes", () => nsmaxApplyChineseTimes());
-					nsmaxTry("nsmaxMarkLevels", nsmaxMarkLevels);
+					each("nsmaxApplyChineseTimes", (row) => nsmaxApplyChineseTimes(undefined, row));
+					each("nsmaxMarkLevels", nsmaxMarkLevels);
 					if (comments) {
 						// 操作按钮换成主题图标：以前要等下一轮整页整理（约 100–170ms），这期间新楼层露着原站的图标，换完每条楼中楼矮 21px
 						nsmaxTry("nsmaxMarkPostLayout", nsmaxMarkPostLayout);
@@ -4022,12 +4066,12 @@ var nsmaxRedirecting = false;
 						nsmaxTry("nsmaxWrapCodeBlocks", nsmaxWrapCodeBlocks);
 						nsmaxTry("nsmaxDecorateQuotes", nsmaxDecorateQuotes);
 					} else {
-						nsmaxTry("nsmaxProcessPostListRows", nsmaxProcessPostListRows);
-						nsmaxTry("nsmaxTagStructure", nsmaxTagStructure);
-						nsmaxTry("nsmaxPrizeBadges", () => nsmaxPrizeBadges());
-						nsmaxTry("nsmaxApplyCachedMyReplies", nsmaxApplyCachedMyReplies);
+						nsmaxTry("nsmaxProcessPostListRows", () => nsmaxProcessPostListRows(rows));
+						each("nsmaxTagTitleMark", (row) => row.querySelectorAll(".post-title > span").forEach(nsmaxTagTitleMark));
+						each("nsmaxPrizeBadges", (row) => row.querySelectorAll(".post-title").forEach(nsmaxPrizeBadgeTitle));
+						nsmaxTry("nsmaxApplyCachedMyReplies", () => nsmaxApplyCachedMyReplies(rows));
 						nsmaxTry("nsmaxOnListAppended", nsmaxOnListAppended);
-						nsmaxTry("nsmaxBindPreviewScope", () => nsmaxBindPreviewScope?.(list));
+						each("nsmaxBindPreviewScope", (row) => nsmaxBindPreviewScope?.(row));
 						if (location.pathname === "/search") nsmaxTry("nsmaxPrepareSearch", nsmaxPrepareSearch);
 					}
 				};
@@ -4042,7 +4086,7 @@ var nsmaxRedirecting = false;
 					const budget = comments ? 8 : 6;
 					do appendOne(fresh[index++], sliceNodes);
 					while (index < fresh.length && sliceNodes.length < maxRows && performance.now() - started < budget);
-					tidy();
+					tidy(sliceNodes);
 					keep?.();
 					setTimeout(() => {
 						for (const node of sliceNodes) node.removeAttribute("data-nsmax-append-in");
@@ -4054,6 +4098,7 @@ var nsmaxRedirecting = false;
 				const pager = page.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
+					if (!comments) nsmaxAppendedNodes.add(targetPager);
 					const keep = comments ? nsmaxReadingPoint(list) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
@@ -4705,11 +4750,11 @@ var nsmaxRedirecting = false;
 					return Number.isInteger(level) ? level : NaN;
 				};
 				const changed = (type) => document.dispatchEvent(new CustomEvent(type));
-				const process = () => {
+				const process = (items) => {
 					const level = ctx.get("lockedAbove") === true ? myLevel() : NaN;
 					const comments = ctx.get("comments") === true;
 					const before = filtered.size;
-					document.querySelectorAll(".post-list-item, .comments .content-item").forEach((item) => {
+					items.forEach((item) => {
 						if (seen.has(item)) return;
 						seen.add(item);
 						const anchor = item.querySelector(".post-title a");
@@ -4722,6 +4767,7 @@ var nsmaxRedirecting = false;
 					});
 					if (filtered.size !== before) changed("nsmax:filter-count");
 				};
+				const processAll = () => process(document.querySelectorAll(".post-list-item, .comments .content-item"));
 				const reset = () => {
 					filtered.forEach((undo) => undo());
 					filtered.clear();
@@ -4729,7 +4775,7 @@ var nsmaxRedirecting = false;
 				};
 				const rerun = () => {
 					reset();
-					process();
+					processAll();
 					changed("nsmax:filter-change");
 				};
 				// 顶栏「关键词屏蔽」弹窗与侧栏热榜通过它读写关键词；模块关闭时为 null，顶栏不显示屏蔽按钮。
@@ -4765,6 +4811,7 @@ var nsmaxRedirecting = false;
 						rerun();
 					},
 					blocks,
+					// 自动翻页接上来的行 / 楼层：只看这几个，不把整个列表再过一遍
 					apply: process,
 					// 侧栏热榜用
 					hides: blocks,
@@ -4775,7 +4822,7 @@ var nsmaxRedirecting = false;
 						changed("nsmax:filter-count");
 					}
 				};
-				const stop = ctx.watch(process);
+				const stop = ctx.watch(processAll);
 				changed("nsmax:filter-change");
 				return () => {
 					stop();
@@ -22901,13 +22948,31 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			dedupe: options.dedupe
 		};
 	}
+	function nsmaxAddClasses(element, ...names) {
+		if (!element) return;
+		for (const name of names) if (!element.classList.contains(name)) element.classList.add(name);
+	}
+	// 列表的一行、评论的一层（还没解析完的先不动，下一遍再来）。自动翻页接上来的只整理新的这几个，不再把整页过一遍
+	function nsmaxAliasListRow(item) {
+		if (!nsmaxParsedPast(item)) return;
+		nsmaxAddClasses(item, "post-item");
+		if (item.querySelector(".post-title svg.pined, .post-title .pined")) nsmaxAddClasses(item, "topic-pinned");
+		nsmaxAddClasses(item.querySelector(".post-list-content"), "post-body");
+		nsmaxAddClasses(item.querySelector(".post-info"), "post-meta");
+		nsmaxAddClasses(item.querySelector(".post-category"), "post-forum-badge");
+	}
+	function nsmaxAliasFloor(item) {
+		if (!nsmaxParsedPast(item)) return;
+		nsmaxAddClasses(item, "comment-item");
+		nsmaxAddClasses(item.querySelector(".nsk-content-meta-info"), "post-head");
+		nsmaxAddClasses(item.querySelector(".author-info > a.author-name, .author-info > a"), "post-author");
+		nsmaxAddClasses(item.querySelector(".floor-link"), "post-reply-no");
+		nsmaxAddClasses(item.querySelector(".comment-menu"), "post-ops");
+	}
 	// 把真实 NodeSeek DOM 映射到 SB Theme UI 套件的语义类名，让套件的帖子、正文、导航和组件规则直接复用。
 	function nsmaxApplySbSuiteAliases() {
 		for (const hint of document.querySelectorAll('.md-editor .tab-select > div:not([data-nsmax-md-hint])')) if (/^支持\s*markdown\s*语法$/i.test(hint.textContent?.trim() || "")) hint.setAttribute('data-nsmax-md-hint','');
-		const add = (element, ...names) => {
-			if (!element) return;
-			for (const name of names) if (!element.classList.contains(name)) element.classList.add(name);
-		};
+		const add = nsmaxAddClasses;
 		const header = pickSiteHeader();
 		add(header, "top");
 		const head = document.querySelector("#nsk-head");
@@ -22932,27 +22997,13 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		// 每一行、每一层只整理一次（2026-10-23：以前解析阶段每一遍、之后每次扫描都把 95 行各查 4 遍）：行上已经有 post-item /
 		// comment-item 就是整理过了——站点重画这一行时这个类会跟着没了，那时再整理；还没解析完的行先不动，下一遍再来
 		if (document.getElementsByClassName("post-list-item").length) {
-			for (const item of document.querySelectorAll("ul.post-list > li.post-list-item:not(.post-item)")) {
-				if (!nsmaxParsedPast(item)) continue;
-				add(item, "post-item");
-				if (item.querySelector(".post-title svg.pined, .post-title .pined")) add(item, "topic-pinned");
-				add(item.querySelector(".post-list-content"), "post-body");
-				add(item.querySelector(".post-info"), "post-meta");
-				add(item.querySelector(".post-category"), "post-forum-badge");
-			}
+			for (const item of document.querySelectorAll("ul.post-list > li.post-list-item:not(.post-item)")) nsmaxAliasListRow(item);
 		}
 
 		const post = document.querySelector(".nsk-post");
 		add(post, "post-entry");
 		if (document.getElementsByClassName("content-item").length) {
-			for (const item of document.querySelectorAll("ul.comments > li.content-item:not(.comment-item)")) {
-				if (!nsmaxParsedPast(item)) continue;
-				add(item, "comment-item");
-				add(item.querySelector(".nsk-content-meta-info"), "post-head");
-				add(item.querySelector(".author-info > a.author-name, .author-info > a"), "post-author");
-				add(item.querySelector(".floor-link"), "post-reply-no");
-				add(item.querySelector(".comment-menu"), "post-ops");
-			}
+			for (const item of document.querySelectorAll("ul.comments > li.content-item:not(.comment-item)")) nsmaxAliasFloor(item);
 		}
 		add(document.querySelector(".nsk-post .comment-menu"), "topic-actions");
 
@@ -23342,7 +23393,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	// 返回列表页时浏览器要按原位置恢复，没有滚动锚定时（Safari）也变成从顶上滑下来。现在：
 	// - 页面加载完之前（load 之后两帧，或者人先动了）html 上临时写 scroll-behavior:auto；点本页锚点的那一下也一样；
 	// - 落到目标以后钉住它一会儿：上面的图片下好、楼层排好变高时，页面跟着滚同样的距离（Chrome 自己已经锚定好了，这里量到差 0 不动；
-	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。只管电脑端
+	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。v1.9.109 起手机上也这样
 	var nsmaxEntryScrollBound = false;
 	function nsmaxCalmEntryScroll(root, navigationType) {
 		if (nsmaxEntryScrollBound) return;
@@ -23671,8 +23722,8 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	// 结果一样，绝大多数元素只做一次「处理过没有」的判断
 	// 整页查询一段一段查（2026-10-23）：好几段用逗号拼成一条的选择器，浏览器要拿页面上每个元素把每一段都试一遍（列表页四千个元素，
 	// 十段的一条要 3.5ms，CPU 4 倍降速下）；拆开以后单个类名走浏览器的快路径。同一个元素命中好几段会被访问几次——用到的地方都可以重复执行
-	function nsmaxQueryEach(selectors, visit) {
-		for (const selector of selectors) for (const el of document.querySelectorAll(selector)) visit(el);
+	function nsmaxQueryEach(selectors, visit, root = document) {
+		for (const selector of selectors) for (const el of root.querySelectorAll(selector)) visit(el);
 	}
 	// 不影响页面显示的活放到浏览器空闲时做（最多等 2 秒）；同一件事已经排着的不重复排，几次扫描合成一次
 	var nsmaxIdleJobs = new Set();
@@ -24580,8 +24631,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	var nsmaxSpecialYoungBudget = 6;
 	var nsmaxSpecialQueued = new Set();
 	function nsmaxOnListAppended() {
-		// 自动接上的这一批行画出来之前就按看过的记录标好（主循环要等下一轮扫描，那时已经画过一帧了）
-		if (nsmaxReadEnabled()) nsmaxMarkReadRows();
+		// 看过的帖子变灰不用在这里标：每一行整理时已经按记录标好了（nsmaxProcessPostListRows）
 		nsmaxSpecialBudget = Math.max(nsmaxSpecialBudget, 50);
 		if (nsmaxSpecialCtx && !nsmaxSpecialCtx.signal.aborted) {
 			nsmaxWhenIdle("special-posts", () => {
@@ -25630,29 +25680,30 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 				}
 			}
 		}
-		const known = nsmaxSpecialPostMap();
-		nsmaxQueryEach([".post-list-item .post-title", ".nsk-post>.post-title h1"], (title) => {
-			const link = title.querySelector("a");
-			if (!link || nsmaxLateRows && title.closest(nsmaxLateRows)) return;
-			// 交易 / 拼车小标（【出】【收】【车找人】……）2026-11-09 按用户要求整类去掉，标题原样显示
-			const id = (link.getAttribute("href") || "").match(/\/post-(\d+)/)?.[1] || postId;
-			// 列表与帖子详情页均不再在标题前挂「投票」小标，只保留「抽奖 / 已结束」。
-			const lottery = (id && known.get(id) || "").split(",").includes("lottery");
-			nsmaxTopicBadge(title, link, "nsmax-poll-badge", "投票", false);
-			// 到了开奖时间（sb.sb .lottery-badge-done + .special-ended）：「抽奖」变成细线框灰字，后面多一个「已结束」
-			const time = lottery ? nsmaxLotteryTimes().get(id) : 0;
-			const ended = lottery && ((!!time && time <= Date.now()) || nsmaxLotteryEnded().has(id) || nsmaxLotteryTitleEnded(link.textContent));
-			const rowItem = title.closest("li.post-list-item");
-			if (rowItem) nsmaxFlag(rowItem, "data-nsmax-lottery-ended", ended);
-			const badge = nsmaxTopicBadge(title, link, "nsmax-prize-badge", "抽奖", lottery);
-			if (badge) {
-				nsmaxFlag(badge, "data-ended", ended);
-				const tip = time > 0 ? nsmaxLotteryBadgeTip(time) : ended ? "抽奖已结束" : "";
-				if (tip) nsmaxSetAttr(badge, "title", tip);
-				else nsmaxDropAttr(badge, "title");
-			}
-			nsmaxTopicBadge(title, link, "nsmax-ended-badge", "已结束", lottery && ended);
-		});
+		nsmaxQueryEach([".post-list-item .post-title", ".nsk-post>.post-title h1"], nsmaxPrizeBadgeTitle);
+	}
+	// 一个标题（列表的一行、帖子页的大标题）前面的「抽奖 / 已结束」小标
+	function nsmaxPrizeBadgeTitle(title) {
+		const link = title.querySelector("a");
+		if (!link || nsmaxLateRows && title.closest(nsmaxLateRows)) return;
+		// 交易 / 拼车小标（【出】【收】【车找人】……）2026-11-09 按用户要求整类去掉，标题原样显示
+		const id = (link.getAttribute("href") || "").match(/\/post-(\d+)/)?.[1] || location.pathname.match(/^\/post-(\d+)/)?.[1];
+		// 列表与帖子详情页均不再在标题前挂「投票」小标，只保留「抽奖 / 已结束」。
+		const lottery = (id && nsmaxSpecialPostMap().get(id) || "").split(",").includes("lottery");
+		nsmaxTopicBadge(title, link, "nsmax-poll-badge", "投票", false);
+		// 到了开奖时间（sb.sb .lottery-badge-done + .special-ended）：「抽奖」变成细线框灰字，后面多一个「已结束」
+		const time = lottery ? nsmaxLotteryTimes().get(id) : 0;
+		const ended = lottery && ((!!time && time <= Date.now()) || nsmaxLotteryEnded().has(id) || nsmaxLotteryTitleEnded(link.textContent));
+		const rowItem = title.closest("li.post-list-item");
+		if (rowItem) nsmaxFlag(rowItem, "data-nsmax-lottery-ended", ended);
+		const badge = nsmaxTopicBadge(title, link, "nsmax-prize-badge", "抽奖", lottery);
+		if (badge) {
+			nsmaxFlag(badge, "data-ended", ended);
+			const tip = time > 0 ? nsmaxLotteryBadgeTip(time) : ended ? "抽奖已结束" : "";
+			if (tip) nsmaxSetAttr(badge, "title", tip);
+			else nsmaxDropAttr(badge, "title");
+		}
+		nsmaxTopicBadge(title, link, "nsmax-ended-badge", "已结束", lottery && ended);
 	}
 	// 投票保留原生表单与事件，只整理为主楼下方的独立卡片。
 	var nsmaxPollSequence = 0;
@@ -26873,9 +26924,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		link.setAttribute("data-nsmax-paged", "");
 		link.after(holder);
 	}
-	function nsmaxProcessPostListRows() {
-		if (!document.getElementsByClassName("post-list-item").length) return;
-		for (const row of document.querySelectorAll("ul.post-list:not(.topic-carousel-panel)>li.post-list-item")) {
+	function nsmaxProcessPostListRows(rows) {
+		if (!rows && !document.getElementsByClassName("post-list-item").length) return;
+		for (const row of rows || document.querySelectorAll("ul.post-list:not(.topic-carousel-panel)>li.post-list-item")) {
 			if (nsmaxProcessedRows.has(row)) continue;
 			const info = row.querySelector(".post-info");
 			// 还没解析完的那一行（.post-info 还没出来、或者还在往里写）先不动，下一遍再来（以前先记成处理过，解析到一半的那行就再也不整理了）
@@ -27152,8 +27203,8 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	}
 	// 页面解析阶段就把时间改成中文（2026-11-09 起一直开着）；
 	// parsed 判断元素是否已经完整解析（文字没解析完时先不动）。
-	function nsmaxApplyChineseTimes(parsed) {
-		for (const el of document.querySelectorAll("time:not([data-nsmax-time-done]), .date-created:not([data-nsmax-time-done]), .date-updated:not([data-nsmax-time-done])")) {
+	function nsmaxApplyChineseTimes(parsed, root = document) {
+		for (const el of root.querySelectorAll("time:not([data-nsmax-time-done]), .date-created:not([data-nsmax-time-done]), .date-updated:not([data-nsmax-time-done])")) {
 			if (el.children.length || parsed && !parsed(el) || nsmaxLateRows && el.closest(nsmaxLateRows)) continue;
 			el.setAttribute("data-nsmax-time-done", "");
 			const value = nsmaxChineseTimeText(el);
@@ -28406,6 +28457,24 @@ function nsmaxDecorateSignatures() {
 		}
 	}
 }
+	// 列表标题后面的小标：置顶（svg.pined）、等级锁（#lock）
+	function nsmaxTagTitleMark(span) {
+		nsmaxFlag(span, "data-nsmax-pinned", !!span.querySelector(":scope > svg.pined"));
+		nsmaxFlag(span, "data-nsmax-lock", !!span.querySelector(':scope > svg > use[href="#lock"]'));
+		// 置顶标签挪到标题前面（sb.sb .topic-badge 和标题在同一段文字里）：长标题从标签下面接着折行，不再把标签单独挤到上面一行
+		if (span.hasAttribute("data-nsmax-pinned") && span.parentElement.firstElementChild !== span) span.parentElement.prepend(span);
+		// 等级锁也挪到标题前面（2026-11-10 Yiheng：「等级限制的位置不太对，图标设计得不好看」——长标题折行时锁会单独掉到下一行开头，
+		// 像浮在元信息上面）。站点写的是一个锁图标加一个数字「1」，看不出是什么；写成「Lv1」，图标换成主题自己的实心小锁（CSS 画）
+		if (span.hasAttribute("data-nsmax-lock")) {
+			const level = (span.textContent || "").trim();
+			if (level && span.getAttribute("data-nsmax-lock-level") !== level) {
+				span.setAttribute("data-nsmax-lock-level", level);
+				span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
+			}
+			const title = span.parentElement, pinned = title.querySelector(":scope > span[data-nsmax-pinned]");
+			if (pinned ? pinned.nextElementSibling !== span : title.firstElementChild !== span) (pinned ? pinned.after(span) : title.prepend(span));
+		}
+	}
 function nsmaxTagStructure() {
 		// 页码外层：列表页底部、帖子评论区上下（底部那个会被移到评论区外面）、个人空间列表下方
 		if (document.getElementsByClassName("nsk-pager").length) {
@@ -28422,26 +28491,7 @@ function nsmaxTagStructure() {
 			nsmaxFlag(container, "data-nsmax-empty", !container.querySelector(":scope > ul.comments > li.content-item"));
 			nsmaxFlag(container, "data-nsmax-bottom-pager", !!container.querySelector(":scope > div > .post-bottom-pager, :scope > .post-bottom-pager"));
 		}
-		// 列表标题后面的小标：置顶（svg.pined）、等级锁（#lock）
-		if (document.getElementsByClassName("post-list-item").length) {
-			for (const span of document.querySelectorAll(".post-list-item .post-title > span")) {
-				nsmaxFlag(span, "data-nsmax-pinned", !!span.querySelector(":scope > svg.pined"));
-				nsmaxFlag(span, "data-nsmax-lock", !!span.querySelector(':scope > svg > use[href="#lock"]'));
-				// 置顶标签挪到标题前面（sb.sb .topic-badge 和标题在同一段文字里）：长标题从标签下面接着折行，不再把标签单独挤到上面一行
-				if (span.hasAttribute("data-nsmax-pinned") && span.parentElement.firstElementChild !== span) span.parentElement.prepend(span);
-				// 等级锁也挪到标题前面（2026-11-10 Yiheng：「等级限制的位置不太对，图标设计得不好看」——长标题折行时锁会单独掉到下一行开头，
-				// 像浮在元信息上面）。站点写的是一个锁图标加一个数字「1」，看不出是什么；写成「Lv1」，图标换成主题自己的实心小锁（CSS 画）
-				if (span.hasAttribute("data-nsmax-lock")) {
-					const level = (span.textContent || "").trim();
-					if (level && span.getAttribute("data-nsmax-lock-level") !== level) {
-						span.setAttribute("data-nsmax-lock-level", level);
-						span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
-					}
-					const title = span.parentElement, pinned = title.querySelector(":scope > span[data-nsmax-pinned]");
-					if (pinned ? pinned.nextElementSibling !== span : title.firstElementChild !== span) (pinned ? pinned.after(span) : title.prepend(span));
-				}
-			}
-		}
+		if (document.getElementsByClassName("post-list-item").length) for (const span of document.querySelectorAll(".post-list-item .post-title > span")) nsmaxTagTitleMark(span);
 		// 个人主页「主题 / 回帖 / 收藏」列表的等级锁（a > span 标题 + span 锁和数字）：以前还是站点的空心锁加一个「1」、跟在标题后面，
 		// 和首页列表（v1.9.44 起是标题前面的「Lv1」）两个样。这里同样记下等级、挪到标题前面，样子由同一组 CSS 画
 		if (document.getElementsByClassName("discussion-wrapper").length) {
@@ -29561,7 +29611,7 @@ function nsmaxTagStructure() {
 	// 站点头衔的英文名 → 中文显示名（2026-11-21 从 /api/account/getInfo 的 roles 里读到的 name / display_text）
 	var NSMAX_ROLE_NAMES = { banned: "违规禁止", fraud: "骗子", suspend: "临时禁言", provider: "商家", admin: "管理" };
 	var NSMAX_LEVEL_SELECTORS = [".role-tag", ".nspp-level", ".user-badge", ".badge", ".author-info > span", ".nsk-content-meta-info > span", ".nsmax-account-rank", ".nsmax-person-level", ".nsmax-space-vip"];
-	function nsmaxMarkLevels() {
+	function nsmaxMarkLevels(root) {
 		const mark = (el) => {
 			if (el.children.length) return;
 			const cur = el.getAttribute("data-nsmax-level");
@@ -29571,7 +29621,8 @@ function nsmaxTagStructure() {
 			const match = text.match(/^(?:Lv\.?|Level|等级)(\d)$/i);
 			if (match) nsmaxApplyLevel(el, match[1]);
 		};
-		nsmaxQueryEach(NSMAX_LEVEL_SELECTORS, mark);
+		nsmaxQueryEach(NSMAX_LEVEL_SELECTORS, mark, root);
+		if (root) return;
 		for (const card of document.querySelectorAll(".hover-user-card")) for (const el of card.querySelectorAll("[class*='level']")) mark(el);
 	}
 	// 帖子的回复总数（标题栏右边、评论区标题、抽奖卡片里的「N 条回复」）。帖子页自己没有这个数（__config__.postData 只有总页数），
@@ -31328,7 +31379,7 @@ function nsmaxTagStructure() {
 			}
 		};
 		for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) window.addEventListener(type, cancel, { capture: true, passive: true, signal: ctx.signal });
-		// 滚动中最多一秒记一次；停下 0.3 秒再记一次（离页时用的就是停下那一刻的位置和楼层）。
+		// 停下 0.3 秒记一次（离页时用的就是停下那一刻的位置和楼层），滚动途中不记；切到后台时也记一次。
 		// 「停下 0.3 秒」不再每个滚动事件都清掉重设一次定时器（一秒六十次，2026-12-14）：记下最后一次滚动的时间，到点时还在滚就往后顺延
 		let lastScroll = 0;
 		const settle = () => {
@@ -32692,9 +32743,10 @@ function nsmaxTagStructure() {
 	}
 	// 列表里每一篇下面、帖子回复区标题栏里各画一行。parsed：页面解析阶段只动已经解析完的列表行
 	// （往还在解析的行里插，站点后面的内容会接在这一行后面）
-	function nsmaxMyRepliesRender(posts, parsed, confirmed = {}) {
+	// rows：自动翻页刚接上来的行，只画这几行（别的行、帖子页的标题栏都不动）
+	function nsmaxMyRepliesRender(posts, parsed, confirmed = {}, rows) {
 		let changed = false;
-		for (const item of document.querySelectorAll("#nsk-body-left ul.post-list > li.post-list-item")) {
+		for (const item of rows || document.querySelectorAll("#nsk-body-left ul.post-list > li.post-list-item")) {
 			if (parsed && !parsed(item)) continue;
 			const post = Number(item.querySelector(".post-title a[href*='/post-']")?.getAttribute("href")?.match(/\/post-(\d+)/)?.[1]);
 			nsmaxMyRepliesRow(item.querySelector(".post-list-content") || item, post, posts[post]);
@@ -32703,6 +32755,7 @@ function nsmaxTagStructure() {
 				nsmaxFlag(item, "data-nsmax-reply-marked", !!posts[post]?.length);
 			}
 		}
+		if (rows) return changed;
 		const post = nsmaxMyRepliesPost();
 		const floors = (posts[post] || []).slice();
 		// 首帧前也读取这一页已经到达的自己的楼层，避免标题标签随后插入造成换行。
@@ -32765,9 +32818,9 @@ function nsmaxTagStructure() {
 		nsmaxLoadEarlyMyReplies();
 		if (nsmaxMyRepliesEarly) nsmaxMyRepliesRender(nsmaxMyRepliesEarly, parsed, nsmaxMyJoinedEarly);
 	}
-	function nsmaxApplyCachedMyReplies() {
-		if (nsmaxMyRepliesLiveRender) nsmaxMyRepliesLiveRender();
-		else nsmaxEarlyMyReplies();
+	// 模块没在跑（已经退出登录、设置里关掉了）就不画：以前退回去用打开页面时读的那份记录，退出登录后接上来的行又带上「已回复」
+	function nsmaxApplyCachedMyReplies(rows) {
+		nsmaxMyRepliesLiveRender?.(rows);
 	}
 	var myRepliesFeature = {
 		id: "sb-my-replies", defaults: { enabled: true }, mount(ctx) {
@@ -32811,9 +32864,9 @@ function nsmaxTagStructure() {
 				}
 				return added;
 			};
-			const render = () => {
-				if (collect()) save();
-				if (nsmaxMyRepliesRender(posts, undefined, confirmed)) {
+			const render = (rows) => {
+				if (!rows && collect()) save();
+				if (nsmaxMyRepliesRender(posts, undefined, confirmed, rows)) {
 					confirmed = { ...(nsmaxFeatureStore("sb-my-replies").get(joinedKey) || {}), ...confirmed };
 					const keys = Object.keys(confirmed);
 					if (keys.length > 3000) for (const key of keys.slice(0, keys.length - 3000)) delete confirmed[key];
@@ -32857,7 +32910,7 @@ function nsmaxTagStructure() {
 					}
 				} catch {}
 			};
-			const stop = ctx.watch(render);
+			const stop = ctx.watch(() => render());
 			nsmaxMyRepliesLiveRender = render;
 			window.addEventListener("storage", event => {
 				if (event.key !== `nspp:state:${location.hostname}:sb-my-replies` && event.key !== NSMAX_LOTTERY_RULES_KEY) return;
@@ -33458,7 +33511,7 @@ function nsmaxTagStructure() {
 		document.addEventListener("keydown",event => { if (event.key==="Escape" && !event.isComposing && event.keyCode !== 229) hide(); }, { signal:ctx.signal });
 		// 往返缓存会连同 DOM 和计时器一起保留；离开时收起卡片、取消尚未完成的弹出，返回后保留原页但不留浮层。
 		window.addEventListener("pagehide",hide,{signal:ctx.signal});
-		window.addEventListener("scroll",hide,{passive:true,signal:ctx.signal}); window.addEventListener("resize",place,{passive:true,signal:ctx.signal});
+		window.addEventListener("scroll",hide,{passive:true,signal:ctx.signal}); window.addEventListener("resize",() => place(),{passive:true,signal:ctx.signal});
 		return hide;
 	} };
 	// SB_RUNTIME_END

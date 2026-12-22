@@ -100,6 +100,8 @@
 		});
 	}
 	var nsmaxContentFilter = null;
+	// 列表自动翻页接上来的行和换上来的页码条（接的时候已经整理好）：features.js 看到只有它们变了，整页整理就等滚动停下再跑
+	var nsmaxAppendedNodes = new WeakSet();
 	// 资料卡的「备注」按钮读写本机备注（见 user-notes 模块）；模块关闭时为 null，资料卡不显示这个按钮。
 	var nsmaxUserNotes = null;
 	function nsmaxFilterSummary(filter) {
