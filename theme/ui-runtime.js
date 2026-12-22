@@ -5540,14 +5540,14 @@ function nsmaxTagStructure() {
 		nsmaxTry("early:nsmaxEarlyMyReplies", () => nsmaxEarlyMyReplies(parsed));
 	}
 	// 列表行在空闲时排好（2026-10-25，样式见主题第 72 节）：首屏照旧用 content-visibility:auto 先不排屏幕外的行
-	// （CPU 4 倍降速下首帧早 0.6 秒多）；页面整理完 1.5 秒后，每次浏览器空闲排 8 行（打上 data-nsmax-cv-done，改成 visible），
+	// （CPU 4 倍降速下首帧早 0.6 秒多）；页面整理完 0.8 秒后，每次浏览器空闲排一批（打上 data-nsmax-cv-done，改成 visible），
 	// 往下滚的时候这些行已经排好，不用在滚动的那一帧里现排——4 倍降速下一打开就往下滚，以前中位每帧 180ms 以上。
 	// 自动接上来的下一页也照这样排（每轮整理时调用 nsmaxPrerenderKick）
 	var nsmaxPrerenderKick = null;
 	var NSMAX_PRERENDER_ROWS = "#nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item:not([data-nsmax-cv-done])";
 	// 帖子页第 9 层以后的楼层（第 55 节，content-visibility:auto）在电脑上也这样排（2026-11-20，用户：「浏览的顺滑感」）：以前一直是 auto，
 	// 往下滚时每露出一层就在滚动那一帧里现算样式、现排版（80 层的长帖 4 倍降速滚 40 下：样式 67ms、排版 49ms，不装脚本几乎为 0；排好以后 9 / 7ms）。
-	// 手机（触屏布局）不变。楼层比列表行重、排出来的高度和预留的 240px 不一样，每排一批后面整页都要挪一次（预绘制、分层按整页算），
+	// 楼层比列表行重、排出来的高度和预留的 240px 不一样，每排一批后面整页都要挪一次（预绘制、分层按整页算），
 	// 一批至少 4 层：一层一批时 80 层空闲时合计 3.2 秒（4 倍降速），4 层一批 1.3 秒，最长一次 89ms
 	var NSMAX_PRERENDER_FLOORS = "#nsk-body-left ul.comments > li.content-item:not([data-nsmax-cv-done])";
 	// 页脚（第 72 节以后那条 content-visibility:auto）在电脑上也排在最后一批里（2026-11-23）：以前滚到页底附近才现排，
@@ -5555,7 +5555,7 @@ function nsmaxTagStructure() {
 	var NSMAX_PRERENDER_FOOTER = "body > footer:not([data-nsmax-cv-done])";
 	// 手机（触屏布局）上楼层和页脚也这样排（2026-12-14，用户：「继续优化浏览体验顺畅度」）：以前手机上第 9 层以后一直是 auto，
 	// 往下滚时每露出一层就在滚动那一帧里现算样式、排版、重画（60 层的帖子 4 倍降速下手指划 15 下：主线程 1.6 秒、掉 15–20 帧，
-	// 不装脚本 0.4 秒）；滚到页底那一帧现排页脚（4 倍降速排版 18ms）。手机上一批从 1 层起（楼层重，见下面 step），
+	// 不装脚本 0.4 秒）；滚到页底那一帧现排页脚（4 倍降速排版 18ms）。
 	// 只排屏幕下面的：屏幕上面没画过的楼层（点楼号、从通知跳到后面某一层时跳过的）排出来的高度和预留的不一样，
 	// iPhone Safari 没有滚动锚定，正在看的内容会跟着挪，这些照旧等滚回去时由 content-visibility:auto 现画
 	function nsmaxPrerenderTargets() {
@@ -5564,30 +5564,30 @@ function nsmaxTagStructure() {
 	function nsmaxPrerenderRows(ctx) {
 		const root = document.documentElement;
 		if (!root.hasAttribute("data-nsmax-cv") || nsmaxPrerenderKick) return;
-		const idle = (fn) => typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(() => fn({ timeRemaining: () => 8 }), 200);
+		const idle = (fn) => typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 200);
 		let running = false;
-		// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，
-		// 空闲回调的 timeRemaining 管不到。以前固定 8 行，手机 4 倍降速下离首屏远的行一批要 50–60ms，这一帧里点东西要等。
-		// 现在从 4 行起，上一批那一帧主线程花了 10ms 以上就减半（最少 1 行），不到 4ms 就加倍（最多 16 行）
-		// 电脑上帖子页一批至少 4 层（见上面 NSMAX_PRERENDER_FLOORS）；手机上帖子页从 1 层起、最少 1 层：4 倍降速下一层 10ms 上下，
-		// 一批 4 层就是一帧 40ms 多，这时手指按下去要等它排完
+		// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，空闲回调的 timeRemaining 管不到。
+		// 2026-12-22 重调：每多一帧，整页的预绘制、绘制、分层就要多走一遍，这笔固定开销（4 倍降速约 25ms）和这一批排几行没关系。以前「超过 10ms 就减半」，
+		// 稍慢的机器上固定开销就超了，每批都减到 1 行：手机首页 95 行要 90 多帧，打开 1.5 秒以后主线程接着忙 2 秒多，这时点什么都要等，
+		// 紧跟着往下滑的时候大半的行也还没排好。现在一批至少 12 行（帖子 4 层），一帧不到 20ms 就加倍（最多 24），超过 48ms 再减回来；
+		// 总共只要几分之一秒，也不用再等 1.5 秒才开始，0.8 秒起（打开就往下滑的人赶得上）
 		const post = /^\/post-\d+/.test(location.pathname);
 		const touch = () => root.hasAttribute("data-nsmax-touch");
-		let batch = post && touch() ? 1 : 4;
+		const least = post ? 4 : 12;
+		let batch = least;
 		nsmaxTrackScrollTime();
-		const step = (deadline) => {
+		const step = () => {
 			if (ctx.signal.aborted || !root.hasAttribute("data-nsmax-cv")) {
 				running = false;
 				return;
 			}
-			const onTouch = touch(), least = post && !onTouch ? 4 : 1;
 			// 正在滚动时先不排（电脑端和手机端列表 / 帖子页统一等滚动停稳 0.25 秒再继续，避免惯性滑动中插入大块排版）
 			const wait = nsmaxLastScrollAt + 250 - performance.now();
 			if (wait > 0) {
 				setTimeout(() => idle(step), wait);
 				return;
 			}
-			let done = 0, below = !post && !onTouch;
+			let done = 0, below = !post && !touch();
 			for (const row of document.querySelectorAll(nsmaxPrerenderTargets())) {
 				// 跳过整个在屏幕上面的楼层（电脑与手机帖子页均不主动预排视口上方未画楼层，避免上方增高影响阅读锚点）。
 				// 楼层按文档顺序从上往下，碰到第一个不在上面的就不用再量了（再往后量会把这一批刚打上的标记当场排一遍）
@@ -5596,7 +5596,7 @@ function nsmaxTagStructure() {
 					below = true;
 				}
 				row.setAttribute("data-nsmax-cv-done", "");
-				if (++done >= batch || deadline.timeRemaining() < 4) break;
+				if (++done >= batch) break;
 			}
 			if (!done) {
 				running = false;
@@ -5607,8 +5607,8 @@ function nsmaxTagStructure() {
 				const start = performance.now();
 				setTimeout(() => {
 					const cost = performance.now() - start;
-					if (cost > 10) batch = Math.max(least, batch >> 1);
-					else if (cost < 4) batch = Math.min(16, batch * 2);
+					if (cost > 48) batch = Math.max(least, batch >> 1);
+					else if (cost < 20) batch = Math.min(24, batch * 2);
 					idle(step);
 				}, 0);
 			});
@@ -5620,7 +5620,7 @@ function nsmaxTagStructure() {
 				idle(step);
 			};
 			nsmaxPrerenderKick();
-		}, 1500);
+		}, 800);
 		ctx.signal.addEventListener("abort", () => {
 			clearTimeout(timer);
 			nsmaxPrerenderKick = null;
@@ -5909,14 +5909,11 @@ function nsmaxTagStructure() {
 	function nsmaxSyncMobileNav() {
 		const nav = document.querySelector("body > header > ul.mobile-nav");
 		if (!nav) return;
-		let activeLink = null;
 		for (const link of nav.querySelectorAll("a[href]")) {
 			const path = new URL(link.href, location.href).pathname;
 			const isCur = path === location.pathname || path !== "/" && location.pathname.startsWith(path + "/");
-			if (isCur) {
-				nsmaxSetAttr(link, "aria-current", "page");
-				if (!activeLink) activeLink = link;
-			} else nsmaxDropAttr(link, "aria-current");
+			if (isCur) nsmaxSetAttr(link, "aria-current", "page");
+			else nsmaxDropAttr(link, "aria-current");
 		}
 		if (!nav._nsmaxMnavBound) {
 			nav._nsmaxMnavBound = true;
@@ -5933,21 +5930,29 @@ function nsmaxTagStructure() {
 			nav.addEventListener("pointerdown", saveScroll, { passive: true });
 			nav.addEventListener("click", saveScroll, { passive: true });
 		}
-		if (!nav._nsmaxMnavRestored) {
-			try {
-				const saved = Number(sessionStorage.getItem("nsmax:mnav-scroll"));
-				if (Number.isFinite(saved) && saved > 0) nav.scrollLeft = saved;
-			} catch {}
-			if (nav.clientWidth > 0) {
-				nav._nsmaxMnavRestored = true;
-				if (activeLink && nav.scrollWidth > nav.clientWidth) {
-					const navRect = nav.getBoundingClientRect();
-					const linkRect = activeLink.getBoundingClientRect();
-					if (linkRect.left < navRect.left + 8 || linkRect.right > navRect.right - 28) {
-						nav.scrollLeft = Math.max(0, nav.scrollLeft + (linkRect.left - navRect.left) - (navRect.width - linkRect.width) / 2);
-					}
-				}
-			}
+		if (nav._nsmaxMnavRestored || nav._nsmaxMnavQueued) return;
+		// 恢复位置要读横条的宽度，会逼浏览器当场把整页算样式、排版。1.9.109 在解析途中就读：页面才解析了一半先排一遍，解析完再排一遍
+		// （手机帖子页 4 倍降速下首帧前多花 60–90ms）。放到第一帧自己的 requestAnimationFrame 里读，那时反正要排这一遍，画出来之前位置已经对了
+		nav._nsmaxMnavQueued = true;
+		requestAnimationFrame(() => {
+			nav._nsmaxMnavQueued = false;
+			nsmaxTry("nsmaxRestoreMobileNav", () => nsmaxRestoreMobileNav(nav));
+		});
+	}
+	function nsmaxRestoreMobileNav(nav) {
+		const width = nav.clientWidth;
+		if (!width) return;
+		nav._nsmaxMnavRestored = true;
+		try {
+			const saved = Number(sessionStorage.getItem("nsmax:mnav-scroll"));
+			if (Number.isFinite(saved) && saved > 0) nav.scrollLeft = saved;
+		} catch {}
+		const link = nav.querySelector("a[aria-current=page]");
+		if (!link || nav.scrollWidth <= width) return;
+		const navRect = nav.getBoundingClientRect();
+		const linkRect = link.getBoundingClientRect();
+		if (linkRect.left < navRect.left + 8 || linkRect.right > navRect.right - 28) {
+			nav.scrollLeft = Math.max(0, nav.scrollLeft + (linkRect.left - navRect.left) - (navRect.width - linkRect.width) / 2);
 		}
 	}
 	const NSMAX_CODE_LANG_NAMES = { js: "JavaScript", javascript: "JavaScript", ts: "TypeScript", typescript: "TypeScript", py: "Python", python: "Python", sh: "Shell", shell: "Shell", bash: "Bash", zsh: "Zsh", console: "Shell", powershell: "PowerShell", ps1: "PowerShell", json: "JSON", yaml: "YAML", yml: "YAML", toml: "TOML", ini: "INI", xml: "XML", html: "HTML", css: "CSS", sql: "SQL", go: "Go", golang: "Go", rust: "Rust", rs: "Rust", java: "Java", kotlin: "Kotlin", c: "C", cpp: "C++", "c++": "C++", csharp: "C#", cs: "C#", php: "PHP", ruby: "Ruby", rb: "Ruby", lua: "Lua", nginx: "Nginx", dockerfile: "Dockerfile", docker: "Dockerfile", diff: "Diff", markdown: "Markdown", md: "Markdown", plaintext: "文本", text: "文本", txt: "文本" };

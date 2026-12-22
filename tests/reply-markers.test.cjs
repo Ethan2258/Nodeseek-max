@@ -46,7 +46,8 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
         const labels=await page.locator("li.post-list-item").first().locator(".post-title").evaluate(e=>[...e.children].filter(n=>n.matches(".nsmax-prize-badge,.nsmax-joined-badge,.nsmax-replied-badge")).map(n=>n.textContent));
         assert.deepEqual(labels,["抽奖","已参与","已回复"]);
         await page.waitForTimeout(100);
-        await page.evaluate(() => { window.__markerMutations=0;window.__markerObserver=new MutationObserver(rows=>__markerMutations+=rows.length);__markerObserver.observe(document.querySelector("ul.post-list"),{subtree:true,childList:true,attributes:true,characterData:true}); });
+        // 屏幕外的行趁空闲提前排好时，每行打一次 data-nsmax-cv-done，和标记无关，不算
+        await page.evaluate(() => { window.__markerMutations=0;window.__markerObserver=new MutationObserver(rows=>__markerMutations+=rows.filter(row=>row.attributeName!=="data-nsmax-cv-done").length);__markerObserver.observe(document.querySelector("ul.post-list"),{subtree:true,childList:true,attributes:true,characterData:true}); });
         await page.waitForTimeout(650);
         const stable = await page.evaluate(() => { __markerObserver.disconnect(); const fcp=performance.getEntriesByName("first-contentful-paint")[0]?.startTime||0;return{mutations:__markerMutations,shifts:__markerShifts.filter(e=>e.t>fcp).reduce((n,e)=>n+e.v,0),overflow:document.documentElement.scrollWidth>innerWidth+1}; });
         assert.equal(stable.mutations, 0); assert.equal(stable.shifts, 0); assert.equal(stable.overflow, false);

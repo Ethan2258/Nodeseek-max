@@ -153,13 +153,32 @@ for (const engine of engines) test(`${engine} 手机长帖子：屏幕下面的�
 		} finally { await context.close(); }
 	} finally { await browser.close(); }
 });
+// 2026-12-22：以前一批超过 10ms 就减半，稍慢的机器上每批都减到 1 行，手机首页 95 行要排 90 多帧，打开以后主线程接着忙 2 秒多
+for (const engine of engines) test(`${engine} 空闲时提前排：手机列表一批至少 12 行、帖子至少 4 层，慢机器上也不会减到一行一行排`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		// 同一批在一个任务里打上标记，变动记录会合在一次回调里
+		const init = `window.__batches=[];document.addEventListener("DOMContentLoaded",()=>new MutationObserver(list=>window.__batches.push(list.filter(m=>m.target.matches("li")).length)).observe(document.body,{subtree:true,attributes:true,attributeFilter:["data-nsmax-cv-done"]}));`;
+		for (const [url, html, rows, least] of [["https://www.nodeseek.com/", listPage({ mobile: true, count: 95 }), "ul.post-list > li.post-list-item", 12], ["https://www.nodeseek.com/post-1000-1", postWith(1, 1, 40), "ul.comments > li.content-item", 4]]) {
+			const { context, page, errors } = await open(browser, url, { html, init, ...phone });
+			try {
+				if (engine === "chromium") await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+				await page.waitForFunction((rows) => !document.querySelector(`#nsk-body-left ${rows}:not([data-nsmax-cv-done]), body > footer:not([data-nsmax-cv-done])`), rows, { timeout: 30e3 });
+				const batches = await page.evaluate(() => window.__batches);
+				// 最后一批可能不满（只剩几行，或者只剩页脚）
+				assert.ok(batches.slice(0, -1).every((count) => count >= least && count <= 24), `${url} 每批排了 ${batches}`);
+				assert.deepEqual(errors, []);
+			} finally { await context.close(); }
+		}
+	} finally { await browser.close(); }
+});
 for (const engine of engines) test(`${engine} 手机跳到后面某一层：只提前排屏幕下面的楼层，上面跳过的不排，正在看的那一层不动`, async () => {
 	const browser = engine === "webkit" ? await webkit.launch() : await launch();
 	try {
 		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: postWith(1, 1, 40), css: NO_ANCHOR, ...phone });
 		try {
 			await ready(page);
-			// 打开就跳到第 30 层（提前排是整理完 1.5 秒后才开始的）
+			// 打开就跳到第 30 层（提前排是整理完 0.8 秒后才开始的）
 			await bring(page, "30", 120);
 			await page.waitForTimeout(400);
 			const before = await topOf(page, "30");

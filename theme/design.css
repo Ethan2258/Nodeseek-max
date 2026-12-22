@@ -162,17 +162,21 @@ html[data-nsmax-theme] body {
   --nsmax-wrap: var(--container);
   --nsmax-side-w: var(--sidebar-w);
   --nsmax-head-h: 57px;
-  /* 楼层操作图标：统一 1.7 线宽、圆头；引用改成「引用块」、回复改成对话气泡（原来的双引号像「66」、回车箭头不好认） */
-  --nsmax-icon-thumbup: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10.5v9.5H5a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1h3Zm0 0 3.4-6a1.7 1.7 0 0 1 3.1 1.3L13.8 9H18a2 2 0 0 1 2 2.3l-1.2 6.6a2.5 2.5 0 0 1-2.5 2.1H8'/%3E%3C/svg%3E");
-  --nsmax-icon-thumbdown: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 13.5v-9.5H5a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1h3Zm0 0 3.4 6a1.7 1.7 0 0 0 3.1-1.3L13.8 15H18a2 2 0 0 0 2-2.3l-1.2-6.6a2.5 2.5 0 0 0-2.5-2.1H8'/%3E%3C/svg%3E");
-  --nsmax-icon-drumstick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 3.5a6 6 0 0 1 4.24 10.24c-1.62 1.62-3.9 2.1-5.9 1.45l-2.6 2.6'/%3E%3Cpath d='M14.5 3.5a6 6 0 0 0-6.2 7.86l-2.6 2.6'/%3E%3Cpath d='M10.24 17.79a2 2 0 1 1-2.83 2.83 2 2 0 1 1-2.83-2.83 2 2 0 1 1 2.83-2.83'/%3E%3C/svg%3E");
-  --nsmax-icon-quote: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5h15'/%3E%3Cpath d='M9.5 12h10'/%3E%3Cpath d='M9.5 17.5h10'/%3E%3Cpath d='M4.5 11v7.5'/%3E%3C/svg%3E");
-  --nsmax-icon-reply: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11.5c0 4.14-3.58 7.5-8 7.5-1.13 0-2.2-.22-3.18-.62L4 19.5l1.3-3.6A7.12 7.12 0 0 1 4 11.5C4 7.36 7.58 4 12 4s8 3.36 8 7.5Z'/%3E%3C/svg%3E");
-  /* 列表元信息图标（作者 / 版块 / 浏览 / 回复，见「元信息图标」）：和脚本以前插的 svg 同一套线条图标、2px 线宽 */
-  --nsmax-icon-meta-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 11.5a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5ZM5 20c0-3.6 3.1-6 7-6s7 2.4 7 6'/%3E%3C/svg%3E");
-  --nsmax-icon-meta-board: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v14H4ZM8 9h8M8 13h5'/%3E%3C/svg%3E");
-  --nsmax-icon-meta-eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 12S6.25 5.75 12 5.75 21.25 12 21.25 12 17.75 18.25 12 18.25 2.75 12 2.75 12ZM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'/%3E%3C/svg%3E");
-  --nsmax-icon-meta-comment: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 20 6v9a1.5 1.5 0 0 1-1.5 1.5h-9l-4 3.5v-3.5A1.5 1.5 0 0 1 4 15Z'/%3E%3C/svg%3E");
+  /* 首屏要用的线条图标都在这一张图里（2026-12-22）：以前每个图标各写一个 data: 网址，浏览器要给每一个各开一份 SVG 文档
+     （4 倍降速下一个 5～10ms，首屏十来个全压在第一帧前算样式的时候）。每格 24×24、从左到右一共 17 格（最后一格空着，
+     这样第 n 格的位置正好是 n × 6.25%），用的地方写 mask: var(--nsmax-icons) 位置 0 / auto 100% no-repeat，盒子必须是正方形。
+     顺序：0 菜单 1 搜索 2 向上 3 向下（2px 线宽，搜索 1.7）；4 作者 5 版块 6 浏览 7 回复 8 页码（列表，2px）；
+     9 点赞 10 反对 11 鸡腿 12 收藏 13 引用 14 回复 15 编辑（楼层操作，1.7px 圆头） */
+  --nsmax-icons: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='408' height='24' viewBox='0 0 408 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(0)'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/g%3E%3Cg transform='translate(24)' stroke-width='1.7'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/g%3E%3Cg transform='translate(48)'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/g%3E%3Cg transform='translate(72)'%3E%3Cpath d='M12 5v14M5 12l7 7 7-7'/%3E%3C/g%3E%3Cg transform='translate(96)'%3E%3Cpath d='M12 11.5a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5ZM5 20c0-3.6 3.1-6 7-6s7 2.4 7 6'/%3E%3C/g%3E%3Cg transform='translate(120)'%3E%3Cpath d='M4 5h16v14H4ZM8 9h8M8 13h5'/%3E%3C/g%3E%3Cg transform='translate(144)'%3E%3Cpath d='M2.75 12S6.25 5.75 12 5.75 21.25 12 21.25 12 17.75 18.25 12 18.25 2.75 12 2.75 12ZM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'/%3E%3C/g%3E%3Cg transform='translate(168)'%3E%3Cpath d='M4 6a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 20 6v9a1.5 1.5 0 0 1-1.5 1.5h-9l-4 3.5v-3.5A1.5 1.5 0 0 1 4 15Z'/%3E%3C/g%3E%3Cg transform='translate(192)'%3E%3Cpath d='M8 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9.5 9h6m-6 3.5h6M9.5 16H13'/%3E%3C/g%3E%3Cg transform='translate(216)' stroke-width='1.7'%3E%3Cpath d='M8 10.5v9.5H5a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1h3Zm0 0 3.4-6a1.7 1.7 0 0 1 3.1 1.3L13.8 9H18a2 2 0 0 1 2 2.3l-1.2 6.6a2.5 2.5 0 0 1-2.5 2.1H8'/%3E%3C/g%3E%3Cg transform='translate(240)' stroke-width='1.7'%3E%3Cpath d='M8 13.5v-9.5H5a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1h3Zm0 0 3.4 6a1.7 1.7 0 0 0 3.1-1.3L13.8 15H18a2 2 0 0 0 2-2.3l-1.2-6.6a2.5 2.5 0 0 0-2.5-2.1H8'/%3E%3C/g%3E%3Cg transform='translate(264)' stroke-width='1.7'%3E%3Cpath d='M14.5 3.5a6 6 0 0 1 4.24 10.24c-1.62 1.62-3.9 2.1-5.9 1.45l-2.6 2.6'/%3E%3Cpath d='M14.5 3.5a6 6 0 0 0-6.2 7.86l-2.6 2.6'/%3E%3Cpath d='M10.24 17.79a2 2 0 1 1-2.83 2.83 2 2 0 1 1-2.83-2.83 2 2 0 1 1 2.83-2.83'/%3E%3C/g%3E%3Cg transform='translate(288) scale(.5)' stroke-linecap='butt'%3E%3Cpath stroke-linejoin='round' stroke-width='4' d='m23.999 5-6.113 12.478L4 19.49l10.059 9.834L11.654 43 24 36.42 36.345 43 33.96 29.325 44 19.491l-13.809-2.013L24 5Z'/%3E%3C/g%3E%3Cg transform='translate(312)' stroke-width='1.7'%3E%3Cpath d='M4.5 6.5h15'/%3E%3Cpath d='M9.5 12h10'/%3E%3Cpath d='M9.5 17.5h10'/%3E%3Cpath d='M4.5 11v7.5'/%3E%3C/g%3E%3Cg transform='translate(336)' stroke-width='1.7'%3E%3Cpath d='M20 11.5c0 4.14-3.58 7.5-8 7.5-1.13 0-2.2-.22-3.18-.62L4 19.5l1.3-3.6A7.12 7.12 0 0 1 4 11.5C4 7.36 7.58 4 12 4s8 3.36 8 7.5Z'/%3E%3C/g%3E%3Cg transform='translate(360)' stroke-width='1.7'%3E%3Cpath d='M12.5 20H20'/%3E%3Cpath d='M16.4 3.6a2.1 2.1 0 0 1 3 3L7.6 18.4 3.5 19.5l1.1-4.1Z'/%3E%3C/g%3E%3C/svg%3E");
+  /* 等级徽记 Lv1～Lv6，同样合成一张（每格 12×12，第 n 格的位置是 (n - 1) × 20%），颜色画在图里 */
+  --lv-emblems: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='12' viewBox='0 0 72 12'%3E%3Ccircle cx='6' cy='6' r='4.4' fill='none' stroke='%237d8597' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='6' r='1.7' fill='%237d8597'/%3E%3Cg transform='translate(12)'%3E%3Cpath d='M6 11V6.2' stroke='%231f9d63' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M6.1 6.4C6.1 3.7 7.9 2 10.6 2c0 2.8-1.7 4.4-4.5 4.4Z' fill='%231f9d63'/%3E%3Cpath d='M5.9 7.6C5.9 5.6 4.5 4.4 2 4.4c0 2.1 1.4 3.2 3.9 3.2Z' fill='%231f9d63'/%3E%3C/g%3E%3Cg transform='translate(24)'%3E%3Cpath d='M6 1.1 7.5 4.1l3.3.5-2.4 2.3.6 3.3L6 8.6 3 10.2l.6-3.3-2.4-2.3 3.3-.5Z' fill='%232f6fdc'/%3E%3C/g%3E%3Cg transform='translate(36)'%3E%3Cpath d='M3.1 1.8h5.8L11.2 4.8 6 10.8.8 4.8Z' fill='%237c5cff'/%3E%3Cpath d='M.8 4.8h10.4M4.4 1.8 6 4.8l1.6-3M6 4.8v6' fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='.8'/%3E%3C/g%3E%3Cg transform='translate(48)'%3E%3Cpath d='M6.3.8c.4 1.9-1.3 2.9-2.3 4.3C3.3 6.1 3 7 3 7.9 3 9.8 4.4 11.2 6 11.2s3-1.4 3-3.4c0-1.6-.8-2.6-1.4-3.5-.2 1-.7 1.6-1.3 1.9.3-2-.1-3.9 0-5.4Z' fill='%23ef7d00'/%3E%3Cpath d='M6 11.2c-.9 0-1.6-.7-1.6-1.6 0-.9.6-1.4 1.1-2 .1.6.4 1 .9 1.2.1-.5.4-.9.7-1.2.3.5.5 1 .5 1.6 0 1.1-.7 2-1.6 2Z' fill='%23ffd26a'/%3E%3C/g%3E%3Cg transform='translate(60)'%3E%3Cpath d='M1.2 3.6 3.9 6 6 2l2.1 4 2.7-2.4-.9 5.8H2.1Z' fill='%236b4500'/%3E%3Ccircle cx='6' cy='1.6' r='.9' fill='%236b4500'/%3E%3Cpath d='M2.1 10.1h7.8' stroke='%236b4500' stroke-width='1.1' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E");
+  --nsmax-icon-thumbup: 56.25%;
+  --nsmax-icon-thumbdown: 62.5%;
+  --nsmax-icon-drumstick: 68.75%;
+  --nsmax-icon-star: 75%;
+  --nsmax-icon-quote: 81.25%;
+  --nsmax-icon-reply: 87.5%;
+  --nsmax-icon-edit: 93.75%;
   --nsmax-row-x: 14px;
   --nsmax-list-title: var(--sb-title);
   --main-color: var(--brand) !important;
@@ -908,16 +912,16 @@ html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-inf
    和以前插进去的 svg 一模一样：13px 线条图标、2px 线宽；作者 / 浏览 / 回复 / 最后回复人右边距 4px、--text-subtle，
    行内版块和字间隔 3px（容器的 gap）、--text-disabled。站点原来的 iconpark 图标由适配层藏起来 */
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-info > :is(.info-author, .info-last-commenter) {
-  --nsmax-meta-icon: var(--nsmax-icon-meta-user);
+  --nsmax-meta-icon: 25%;
 }
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-info > .info-views {
-  --nsmax-meta-icon: var(--nsmax-icon-meta-eye);
+  --nsmax-meta-icon: 37.5%;
 }
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-info > .info-comments-count {
-  --nsmax-meta-icon: var(--nsmax-icon-meta-comment);
+  --nsmax-meta-icon: 43.75%;
 }
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-info > .nsmax-inline-category {
-  --nsmax-meta-icon: var(--nsmax-icon-meta-board);
+  --nsmax-meta-icon: 31.25%;
 }
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-info > :is(.info-author, .info-views, .info-comments-count, .info-last-commenter, .nsmax-inline-category):is(#nsmax-lv, *):is(#nsmax-b, *)::before {
   content: "" !important;
@@ -927,8 +931,8 @@ html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-inf
   height: 13px !important;
   margin: 0 4px 0 0 !important;
   background: var(--text-subtle) !important;
-  -webkit-mask: var(--nsmax-meta-icon) center / 13px 13px no-repeat !important;
-  mask: var(--nsmax-meta-icon) center / 13px 13px no-repeat !important;
+  -webkit-mask: var(--nsmax-icons) var(--nsmax-meta-icon) 0 / auto 100% no-repeat !important;
+  mask: var(--nsmax-icons) var(--nsmax-meta-icon) 0 / auto 100% no-repeat !important;
   /* 2026-11-08 用户截图「小图标怎么不在中间」：以前图标在 20px 行里按盒子居中，字体的上下留白不对称（中文字体下行留得多），
      字的笔画整体偏上，图标看着比字低 1～2px。改成按文字基线对齐：图标底边落在基线上，再往下挪「半个图标 - 半个数字高」，
      图标中线正好对着数字 / 汉字笔画的中线，不管哪种字体 */
@@ -4236,7 +4240,7 @@ html[data-nsmax-theme] [data-nsmax-level]:is(#nsmax-lv, *):is(#nsmax-lv, *)::bef
   height: 11px !important;
   margin: 0 !important;
   border: 0 !important;
-  background: var(--lv-emblem) center / contain no-repeat !important;
+  background: var(--lv-emblems) var(--lv-emblem) 0 / auto 100% no-repeat !important;
   transform: none !important;
 }
 html[data-nsmax-theme] [data-nsmax-level]:is(#nsmax-lv, *):is(#nsmax-lv, *)::after {
@@ -4245,27 +4249,27 @@ html[data-nsmax-theme] [data-nsmax-level]:is(#nsmax-lv, *):is(#nsmax-lv, *)::aft
 }
 html[data-nsmax-theme] :is([data-nsmax-level="0"], [data-nsmax-level="1"]):is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #7d8597;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Ccircle cx='6' cy='6' r='4.4' fill='none' stroke='%237d8597' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='6' r='1.7' fill='%237d8597'/%3E%3C/svg%3E");
+  --lv-emblem: 0%;
 }
 html[data-nsmax-theme] [data-nsmax-level="2"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #1f9d63;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 11V6.2' stroke='%231f9d63' stroke-width='1.4' stroke-linecap='round'/%3E%3Cpath d='M6.1 6.4C6.1 3.7 7.9 2 10.6 2c0 2.8-1.7 4.4-4.5 4.4Z' fill='%231f9d63'/%3E%3Cpath d='M5.9 7.6C5.9 5.6 4.5 4.4 2 4.4c0 2.1 1.4 3.2 3.9 3.2Z' fill='%231f9d63'/%3E%3C/svg%3E");
+  --lv-emblem: 20%;
 }
 html[data-nsmax-theme] [data-nsmax-level="3"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #2f6fdc;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 1.1 7.5 4.1l3.3.5-2.4 2.3.6 3.3L6 8.6 3 10.2l.6-3.3-2.4-2.3 3.3-.5Z' fill='%232f6fdc'/%3E%3C/svg%3E");
+  --lv-emblem: 40%;
 }
 html[data-nsmax-theme] [data-nsmax-level="4"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #7c5cff;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3.1 1.8h5.8L11.2 4.8 6 10.8.8 4.8Z' fill='%237c5cff'/%3E%3Cpath d='M.8 4.8h10.4M4.4 1.8 6 4.8l1.6-3M6 4.8v6' fill='none' stroke='%23fff' stroke-opacity='.6' stroke-width='.8'/%3E%3C/svg%3E");
+  --lv-emblem: 60%;
 }
 html[data-nsmax-theme] [data-nsmax-level="5"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #ef7d00;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6.3.8c.4 1.9-1.3 2.9-2.3 4.3C3.3 6.1 3 7 3 7.9 3 9.8 4.4 11.2 6 11.2s3-1.4 3-3.4c0-1.6-.8-2.6-1.4-3.5-.2 1-.7 1.6-1.3 1.9.3-2-.1-3.9 0-5.4Z' fill='%23ef7d00'/%3E%3Cpath d='M6 11.2c-.9 0-1.6-.7-1.6-1.6 0-.9.6-1.4 1.1-2 .1.6.4 1 .9 1.2.1-.5.4-.9.7-1.2.3.5.5 1 .5 1.6 0 1.1-.7 2-1.6 2Z' fill='%23ffd26a'/%3E%3C/svg%3E");
+  --lv-emblem: 80%;
 }
 html[data-nsmax-theme] [data-nsmax-level="6"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
   --lv: #e0a800;
-  --lv-emblem: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M1.2 3.6 3.9 6 6 2l2.1 4 2.7-2.4-.9 5.8H2.1Z' fill='%236b4500'/%3E%3Ccircle cx='6' cy='1.6' r='.9' fill='%236b4500'/%3E%3Cpath d='M2.1 10.1h7.8' stroke='%236b4500' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E");
+  --lv-emblem: 100%;
 }
 /* Lv6 满级：金色实底、深棕字与王冠 */
 html[data-nsmax-theme] [data-nsmax-level="6"]:is(#nsmax-lv, *):is(#nsmax-lv, *) {
@@ -5257,11 +5261,6 @@ html[data-nsmax-theme] #nsk-body-left > .credit-table table td:nth-child(4) {
 }
 
 /* ---------- 27. 2026-10-13 真实站点反馈 ---------- */
-/* 编辑图标（铅笔，线宽与其它楼层图标一致） */
-html[data-nsmax-theme],
-html[data-nsmax-theme] body {
-  --nsmax-icon-edit: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12.5 20H20'/%3E%3Cpath d='M16.4 3.6a2.1 2.1 0 0 1 3 3L7.6 18.4 3.5 19.5l1.1-4.1Z'/%3E%3C/svg%3E");
-}
 html[data-nsmax-theme] #nsk-body-left .comment-menu [data-nsmax-action=edit] {
   --nsmax-action-icon: var(--nsmax-icon-edit);
 }
@@ -7340,8 +7339,8 @@ html[data-nsmax-theme] :is([data-nsmax-mhead] #toggle-left-panel > a, #nsk-head 
   width: 20px !important;
   height: 20px !important;
   background: currentColor !important;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E") center / contain no-repeat !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  -webkit-mask: var(--nsmax-icons) 0 0 / auto 100% no-repeat !important;
+  mask: var(--nsmax-icons) 0 0 / auto 100% no-repeat !important;
 }
 html[data-nsmax-theme][data-nsmax-mhead] #toggle-left-panel:is(#nsmax-lv, *):is(#nsmax-b, *):active {
   background: var(--panel-hover) !important;
@@ -8190,12 +8189,12 @@ html[data-nsmax-theme] #fast-nav-button-group > .nav-item-btn:is(#nsmax-lv, *):i
   width: 16px !important;
   height: 16px !important;
   background: currentColor !important;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M12 5v14M5 12l7 7 7-7%27/%3E%3C/svg%3E") center / contain no-repeat !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M12 5v14M5 12l7 7 7-7%27/%3E%3C/svg%3E") center / contain no-repeat !important;
+  -webkit-mask: var(--nsmax-icons) 18.75% 0 / auto 100% no-repeat !important;
+  mask: var(--nsmax-icons) 18.75% 0 / auto 100% no-repeat !important;
 }
 html[data-nsmax-theme] #fast-nav-button-group > #back-to-top.nav-item-btn:is(#nsmax-lv, *):is(#nsmax-b, *)::before {
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M12 19V5M5 12l7-7 7 7%27/%3E%3C/svg%3E") center / contain no-repeat !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M12 19V5M5 12l7-7 7 7%27/%3E%3C/svg%3E") center / contain no-repeat !important;
+  -webkit-mask: var(--nsmax-icons) 12.5% 0 / auto 100% no-repeat !important;
+  mask: var(--nsmax-icons) 12.5% 0 / auto 100% no-repeat !important;
 }
 html[data-nsmax-theme][data-nsmax-page="notification"] #fast-nav-button-group:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   display: none !important;
@@ -15885,8 +15884,8 @@ html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-tit
   height: 13px !important;
   margin: 0 1px 0 0 !important;
   background: currentColor !important;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9.5 9h6m-6 3.5h6M9.5 16H13'/%3E%3C/svg%3E") center / contain no-repeat !important;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9.5 9h6m-6 3.5h6M9.5 16H13'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  -webkit-mask: var(--nsmax-icons) 50% 0 / auto 100% no-repeat !important;
+  mask: var(--nsmax-icons) 50% 0 / auto 100% no-repeat !important;
 }
 html[data-nsmax-theme] #nsk-body-left ul.post-list > li.post-list-item .post-title > .nsmax-topic-pages > a:is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: inline-block !important;

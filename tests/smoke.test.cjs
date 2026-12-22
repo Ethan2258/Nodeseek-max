@@ -4745,13 +4745,17 @@ test("第八批（2026-10-18）：帖子页第 9 层以后（2026-10-24 以前�
 	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1#10", { html, viewport: { width: 1440, height: 900 } });
 	try {
 		await page.waitForFunction(() => performance.getEntriesByName("nsmax:deferred-start").length > 0);
-		await wait(page, 800);
-		const state = await page.evaluate(() => {
+		// 启动 0.8 秒后就会趁空闲把下面的楼层提前排好（改回 visible），所以先看这个，再等页面稳下来看停在哪
+		const cv = await page.evaluate(() => {
 			const floor = (id) => document.querySelector(`ul.comments > li[id='${id}']`);
-			const box = floor("10").getBoundingClientRect();
-			return { first: getComputedStyle(floor("8")).contentVisibility, later: getComputedStyle(floor("9")).contentVisibility, inView: box.top < innerHeight && box.bottom > 0 };
+			return { first: getComputedStyle(floor("8")).contentVisibility, later: getComputedStyle(floor("9")).contentVisibility };
 		});
-		assert.deepEqual(state, { first: "visible", later: "auto", inView: true });
+		assert.deepEqual(cv, { first: "visible", later: "auto" });
+		await wait(page, 800);
+		assert.equal(await page.evaluate(() => {
+			const box = document.querySelector("ul.comments > li[id='10']").getBoundingClientRect();
+			return box.top < innerHeight && box.bottom > 0;
+		}), true, "停在第 10 层");
 		await page.locator("li[id='11'] .menu-item[title='回复']").scrollIntoViewIfNeeded();
 		await page.locator("li[id='11'] .menu-item[title='回复']").click();
 		await page.waitForFunction(() => document.querySelector("ul.comments > li[id='11']").hasAttribute("data-nsmax-replying"));
