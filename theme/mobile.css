@@ -130,14 +130,14 @@ html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsmax-floor-box>.nsmax-
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsmax-floor-box>.nsmax-nested-replies>li.content-item>.nsmax-floor-actions>.floor-link-wrapper{margin:0!important}
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsmax-floor-box>.nsmax-nested-replies>li.content-item>.nsmax-floor-actions :is(.menu-item,.floor-link){min-width:36px!important;height:44px!important;padding:0 6px!important;justify-content:center!important}
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .comment-container>:is(.nsmax-reply-head,.reply-head){flex-wrap:wrap!important;gap:6px 8px!important;padding:10px 12px!important;border-radius:var(--r)!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager :is(a,.pager-pos){display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1!important;box-sizing:border-box!important;min-width:44px!important;min-height:44px!important;height:44px!important;padding:0 12px!important;border-radius:var(--r-pill)!important;font-size:14px!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager :is(a,.pager-pos){position:relative!important;isolation:isolate!important;border:0!important;background:transparent!important;color:var(--text-muted)!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager :is(a,.pager-pos)::after{content:""!important;position:absolute!important;inset:6px!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:transparent!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager [data-nsmax-pg-cur]{color:var(--action-text)!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager [data-nsmax-pg-cur]::after{background:var(--action)!important;border-color:var(--action-border)!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager :is(.pager-next,.pager-prev){font-size:0!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager .pager-next::before{content:"›"!important;font-size:20px!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager .pager-prev::before{content:"‹"!important;font-size:20px!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager :is(a,.pager-pos){display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1!important;box-sizing:border-box!important;min-width:44px!important;min-height:44px!important;height:44px!important;padding:0 12px!important;border-radius:var(--r-pill)!important;font-size:14px!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager :is(a,.pager-pos){position:relative!important;isolation:isolate!important;border:0!important;background:transparent!important;color:var(--text-muted)!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager :is(a,.pager-pos)::after{content:""!important;position:absolute!important;inset:6px!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:transparent!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager [data-nsmax-pg-cur]{color:var(--action-text)!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager [data-nsmax-pg-cur]::after{background:var(--action)!important;border-color:var(--action-border)!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager :is(.pager-next,.pager-prev){font-size:0!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager .pager-next::before{content:"›"!important;font-size:20px!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager .pager-prev::before{content:"‹"!important;font-size:20px!important}
 
 /* 编辑与表单：保留原生输入、预览与上传，统一圆角工具和 16px 输入字号。 */
 html[data-nsmax-theme][data-nsmax-touch] :is(input:not([type=checkbox]):not([type=radio]),textarea,select,.CodeMirror,.CodeMirror pre){font-size:16px!important}
@@ -365,19 +365,19 @@ html[data-nsmax-theme] .md-editor[data-nsmax-native-editor] :is(.mde-toolbar,.ta
 @media(prefers-reduced-motion:reduce){html[data-nsmax-theme] #left-slide-panel{transition:none!important}}
 
 /* 弹窗操作：44px 点击区域，边框仍采用紧凑的 28–32px 圆角样式。 */
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head{min-height:52px!important;padding:4px 12px!important;gap:8px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head{min-height:52px!important;padding:4px 2px 4px 16px!important;gap:8px!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head>h3{min-width:0!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-close{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;border-radius:var(--r-pill)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-close:focus-visible{outline-offset:-2px!important}
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-foot{flex-wrap:wrap!important;gap:8px!important;padding:8px 12px max(8px,env(safe-area-inset-bottom))!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-foot{flex-wrap:wrap!important;gap:8px!important;padding:8px 16px max(8px,env(safe-area-inset-bottom))!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog :is(.nsmax-dialog-button,.nsmax-lucky-chip){position:relative!important;isolation:isolate!important;box-sizing:border-box!important;min-width:44px!important;min-height:44px!important;height:44px!important;border:0!important;background:transparent!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog :is(.nsmax-dialog-button,.nsmax-lucky-chip)::before{content:""!important;position:absolute!important;inset:6px 0!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:var(--panel)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-button.primary::before{border-color:var(--action-border)!important;background:var(--action)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-presets{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px 8px!important}
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-lucky-chip{padding:0 12px!important;line-height:20px!important;font-size:13px!important}
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-lucky-chip::before{inset:8px 0!important}
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-lucky-chip[data-active]{border:0!important;background:transparent!important;color:var(--text-strong)!important}
-html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-lucky-chip[data-active]::before{border-color:var(--brand-border)!important;background:var(--brand-soft)!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-chip{padding:0 12px!important;line-height:20px!important;font-size:13px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-chip::before{inset:8px 0!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-chip[data-active]{border:0!important;background:transparent!important;color:var(--text-strong)!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-chip[data-active]::before{border-color:var(--brand-border)!important;background:var(--brand-soft)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog :is(input,select).nsmax-lucky-input:not([type=checkbox]){min-height:44px!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-lucky-dialog .nsmax-lucky-check{min-height:44px!important;align-items:center!important}
 /* 提示跟随实际可视区域，键盘与视口平移后也留在可见区域内。 */
@@ -386,7 +386,7 @@ html[data-nsmax-theme][data-nsmax-touch] .nsmax-toast{bottom:calc(var(--nsmax-ov
 /* ---------- 2026-10-31 手机细节：页码、列表行、评论楼层、回复工具条、页脚、边距、私信列表、编辑器、菜单 ---------- */
 /* 页码：手机给每个页码写了 display:inline-flex，把脚本标记要省掉的页码（data-nsmax-page-skip）也显示了出来，
    帖子底部只有 3 页时成了「1 2 3 3」，翻到中间页时前后多出一串页码 */
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager :is([data-nsmax-page-skip],.ellipsis[hidden]){display:none!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager :is([data-nsmax-page-skip],.ellipsis[hidden]){display:none!important}
 /* 列表行信息：照 sb.sb 现在的样子，作者、版块、浏览、评论、最后回复、时间之间隔 10px，放不下就整项换到下一行（行距也是 10px），名字不截短 */
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .post-list-item .post-info.post-meta{gap:10px!important}
 /* 简洁模式（手机，2026-11-07 用户截图）：以前照电脑排法，头像单独占左边一栏，正文、签名、按钮全都往右缩进 42px；
@@ -545,8 +545,8 @@ html[data-nsmax-theme][data-nsmax-touch] body>header>ul.mobile-nav{width:100%!im
 /* 简洁模式的名字：15px/600，和时间、正文拉开层次（以前和正文一样粗，一眼分不出谁说的） */
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-post-layout=simple] #nsk-body-left :is(.nsk-post>.content-item,ul.comments>li.content-item)>.nsk-content-meta-info>div:not(.avatar-wrapper,.floor-link-wrapper,.nsmax-op-actions) .author-name{font-weight:600!important}
 /* 列表底部翻页的「›」：和数字页码一样画上细线圆圈（以前只有一个光秃秃的箭头，看不出能点） */
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager a[href]:is(.pager-next,.pager-prev):not([aria-disabled=true]){position:relative!important;isolation:isolate!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;min-width:44px!important;min-height:44px!important;border:0!important;background:transparent!important;color:var(--text-muted)!important}
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-pager a[href]:is(.pager-next,.pager-prev):not([aria-disabled=true])::after{content:""!important;display:block!important;position:absolute!important;inset:6px!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:transparent!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager a[href]:is(.pager-next,.pager-prev):not([aria-disabled=true]){position:relative!important;isolation:isolate!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;min-width:44px!important;min-height:44px!important;border:0!important;background:transparent!important;color:var(--text-muted)!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left,#nsk-frame) .nsk-pager a[href]:is(.pager-next,.pager-prev):not([aria-disabled=true])::after{content:""!important;display:block!important;position:absolute!important;inset:6px!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:transparent!important}
 /* 2026-11-07 对照 sb.sb 现版（电脑 + 手机逐页截图） */
 /* 版块那一排只在列表页出现（sb.sb 帖子、个人页、登录、排行页都直接从卡片开始，首屏不再被往下推 44px） */
 html[data-nsmax-theme][data-nsmax-touch]:is([data-nsmax-page=post],[data-nsmax-page=space],[data-nsmax-page=auth],[data-nsmax-page=board],[data-nsmax-page=notification],[data-nsmax-page=new],[data-nsmax-page=setting],[data-nsmax-page=fans],[data-nsmax-page=lucky]) body>header>ul.mobile-nav{display:none!important}
@@ -653,3 +653,31 @@ html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left :is(.nsk-post>.content-i
 /* 手机版块横条与横向滚动编辑器工具栏内焦点环向内收，不被 overflow 裁切 */
 html[data-nsmax-theme][data-nsmax-touch] body>header>ul.mobile-nav>li>a:focus-visible{outline-offset:-2px!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-custom-mde-toolbar>.nsmax-mde-btn:focus-visible{outline-offset:-2px!important}
+/* ---------- 2026-12-23 手机端细节：逐页截图过一遍，电脑上早先修过、手机上漏掉的一起补齐 ---------- */
+/* 主楼信息行：日期一行写完，右边还放得下三个胶囊（以前和五个胶囊的回复楼层一样折成「2026-10-03 / 04:00」两行）；320px 的屏幕放不下，照旧两行 */
+@media (min-width:360px){
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-post-layout=classic] #nsk-body-left div.nsk-post>div.content-item>div.nsk-content-meta-info>div:not(.avatar-wrapper,.floor-link-wrapper,.nsmax-op-actions) time{max-width:none!important;white-space:nowrap!important}
+}
+/* 个人主页等级那一行：三段字按基线对齐、一样大，进度条用黄色（电脑端 2026-11-10 改过，手机上当时漏了） */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>.nsmax-space-progress{align-items:baseline!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .nsmax-space-progress-level>.nsmax-level-n{margin-top:0!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>.nsmax-space-progress>.nsmax-space-progress-percent{font-size:12.5px!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>.nsmax-space-progress>i{align-self:center!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>.nsmax-space-progress>i>b{background:var(--mark)!important}
+/* 商家合作、友情链接、登录注册、没登录时的通知和设置页：第一张卡片离顶栏都是 10px，和别的页面一样 */
+html[data-nsmax-theme][data-nsmax-touch] #nsk-frame>:is(.nsk-providers,.nsk-friends,.nsmax-guest-empty[data-nsmax-site-error]){margin-block:0 16px!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-card]:not(#nsk-frame-block){margin-top:0!important}
+/* 短信登录「已发送短信」：字号和别的登录按钮一样，和上面的说明隔开 */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-app] #smsSended{margin-top:12px!important;font-size:13px!important}
+/* 设置页：外框没有边线和底色，圆角却比里面的卡片大一圈还裁切，卡片四个角的边线被切掉 */
+html[data-nsmax-theme][data-nsmax-touch] #user-setting-panel{overflow:visible!important;border-radius:0!important}
+/* 回复框底下「回复楼主」和上面的文本框左边对齐 */
+html[data-nsmax-theme][data-nsmax-touch]:not([data-nsmax-page=new]) .md-editor.nsmax-compact-reply>.topic-select{padding-inline:12px!important}
+/* 抽奖页顶栏：「关键词屏蔽」手机上不显示，靠右的空当改由后面的深浅色按钮让出来（以前两个圆钮挤在「主页」旁边） */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=lucky] .sample-panel>header>nav>[data-nsmax-own-header=colors]{margin-left:auto!important}
+/* 抽奖卡片：「开奖页」放到卡片右上角，和已开奖时的「查看开奖」同一个位置（以前倒计时多一段就把它单独挤到下一行） */
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left article.post-content,.nsmax-lucky-side) .nsmax-lottery:not([data-state="done"]):is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*):is(#nsmax-d,*){position:relative!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left article.post-content,.nsmax-lucky-side) .nsmax-lottery:not([data-state="done"]) .nsmax-lottery-top:is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*):is(#nsmax-d,*){position:static!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body-left article.post-content,.nsmax-lucky-side) .nsmax-lottery:not([data-state="done"]) a.nsmax-lottery-view:is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*):is(#nsmax-d,*){position:absolute!important;top:12px!important;right:14px!important}
+/* 内容少的页面：页脚往下铺到屏幕底，不再露出一截灰色（和电脑端一样用投影，不会多出滚动） */
+html[data-nsmax-theme][data-nsmax-touch]:not([data-nsmax-page=setting]):not([data-nsmax-page=notification]) body>footer{box-shadow:0 100vh 0 100vh var(--panel)!important}

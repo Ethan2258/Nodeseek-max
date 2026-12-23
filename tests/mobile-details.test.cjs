@@ -435,4 +435,82 @@ for(const engine of engines){
    }finally{await context.close();}
   }
  });
+ test(`${engine} 手机端走查（2026-12-23）：列表旧日期写短、主楼日期一行、页码圆圈、等级进度、抽奖卡片、回复按钮、设置页边线`,async()=>{
+  const at=async(path,html,options,run)=>{const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+path,{...phone(),...options,html});try{await ready(page);await run(page);assert.deepEqual(errors,[]);}finally{await context.close();}};
+  // 1. 列表里超过 30 天的时间只写日期，和作者、浏览、评论排在同一行；完整时间在 title 里
+  const old=new Date(Date.now()-40*864e5),iso=old.toISOString(),pad=n=>String(n).padStart(2,"0");
+  const day=await (async()=>{let v;await at("/",P.listPage({mobile:true}).replace(/<time title="[^"]*" datetime="[^"]*">/g,`<time title="${iso}" datetime="${iso}">`),{},async page=>{
+   v=await page.evaluate(()=>[...document.querySelectorAll(".post-list-item .info-last-comment-time")].map(e=>{const t=e.querySelector("time"),row=e.closest(".post-info"),a=row.querySelector(".info-author");return{text:t.textContent,title:t.title,sameLine:Math.abs(e.getBoundingClientRect().top-a.getBoundingClientRect().top)<2};}));
+  });return v;})();
+  const md=`${pad(old.getMonth()+1)}-${pad(old.getDate())}`,expected=old.getFullYear()===new Date().getFullYear()?md:`${old.getFullYear()}-${md}`;
+  assert.ok(day.length>=6);
+  for(const d of day){assert.equal(d.text,expected,JSON.stringify(d));assert.match(d.title,/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);if(expected===md)assert.ok(d.sameLine,JSON.stringify(d));}
+  // 2. 主楼的完整日期一行写完，三个胶囊和它同一行
+  for(const width of [390,360])await at("/post-1000-1",P.specialPostPage({mobile:true}).replaceAll("2026-10-03T04:00:00.000Z",iso).replaceAll("2026-10-03 12:00:00",iso),phone(width),async page=>{
+   const s=await page.evaluate(()=>{const item=document.querySelector(".nsk-post > .content-item"),time=item.querySelector(".nsk-content-meta-info time"),range=document.createRange();range.selectNodeContents(time);const t=time.getBoundingClientRect(),pills=[...item.querySelectorAll(".nsmax-op-actions > a")].map(e=>e.getBoundingClientRect());
+    const card=document.querySelector('.nsmax-lottery:not([data-state="done"])'),state=card.querySelector(".nsmax-lottery-state").getBoundingClientRect(),view=card.querySelector(".nsmax-lottery-view").getBoundingClientRect(),box=card.getBoundingClientRect();
+    return{text:time.textContent,lines:new Set([...range.getClientRects()].map(r=>Math.round(r.top))).size,time:t.top+t.height/2,tops:[...new Set(pills.map(p=>Math.round(p.top)))],mid:pills[0].top+pills[0].height/2,view:{dy:view.top+view.height/2-state.top-state.height/2,right:box.right-view.right},overflow:document.documentElement.scrollWidth>innerWidth+1};});
+   const info=JSON.stringify({width,...s});
+   assert.match(s.text,/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,info);assert.equal(s.lines,1,`日期不折成两行：${info}`);assert.equal(s.tops.length,1,`胶囊一整排：${info}`);
+   assert.ok(Math.abs(s.mid-s.time)<=3,info);
+   assert.ok(Math.abs(s.view.dy)<=2&&Math.abs(s.view.right-15)<=1.5,`「开奖页」在抽奖卡片右上角：${info}`);assert.equal(s.overflow,false);
+  });
+  // 3. 管理记录、个人主页收藏的页码和首页一样是 32px 的圆圈、44px 的点按区
+  for(const [path,html] of [["/ruling",P.rulingPage({mobile:true})],["/space/10#/collections",P.spaceCollectionsPage({mobile:true})]])await at(path,html,{},async page=>{
+   const pages=await page.evaluate(()=>[...document.querySelectorAll(".nsk-pager :is(a,.pager-pos)")].filter(e=>e.offsetWidth&&/^\d$/.test(e.textContent.trim())).map(e=>{const s=getComputedStyle(e,"::after"),r=e.getBoundingClientRect();return[r.width,r.height,r.width-parseFloat(s.left)-parseFloat(s.right),r.height-parseFloat(s.top)-parseFloat(s.bottom)];}));
+   assert.ok(pages.length>=2,path);for(const p of pages)assert.deepEqual(p,[44,44,32,32],`${path}：${JSON.stringify(pages)}`);
+  });
+  // 4. 个人主页等级那一行：三段字同一条基线、一样大，进度条是黄色
+  await at("/space/10#/discussions",P.spaceTopicsPage({mobile:true}),{},async page=>{
+   await page.waitForSelector(".nsmax-space-progress > i > b");
+   const s=await page.evaluate(()=>{const box=document.querySelector(".nsmax-space-progress"),mark=document.createElement("i");mark.style.cssText="background:var(--mark)";document.body.append(mark);const color=getComputedStyle(mark).backgroundColor;mark.remove();
+    const base=e=>{const probe=document.createElement("span");probe.style.cssText="display:inline-block;width:0;height:0;vertical-align:baseline";e.append(probe);const y=probe.getBoundingClientRect().bottom;probe.remove();return y;};
+    const parts=[box.querySelector(".nsmax-level-n"),box.querySelector(".nsmax-space-progress-percent"),box.querySelector(".nsmax-space-progress-next")];
+    return{bases:parts.map(base),sizes:parts.map(e=>getComputedStyle(e).fontSize),bar:getComputedStyle(box.querySelector("i > b")).backgroundColor,mark:color};});
+   assert.ok(Math.max(...s.bases)-Math.min(...s.bases)<1,JSON.stringify(s));assert.equal(new Set(s.sizes).size,1,JSON.stringify(s));assert.equal(s.bar,s.mark,JSON.stringify(s));
+  });
+  // 5. 「回复楼主」和文本框左边对齐
+  await at("/post-1000-1",P.postPage({mobile:true,editorMode:"real"}),{},async page=>{
+   await page.waitForSelector(".md-editor .nsmax-editor-surface");
+   const s=await page.evaluate(()=>[document.querySelector(".md-editor .nsmax-editor-surface"),document.querySelector(".md-editor .topic-select > button.submit")].map(e=>e.getBoundingClientRect().left));
+   assert.ok(Math.abs(s[0]-s[1])<1,JSON.stringify(s));
+  });
+  // 6. 设置页外框不裁切里面的卡片
+  await at("/setting",P.settingPage({mobile:true}),{},async page=>{
+   assert.deepEqual(await page.evaluate(()=>{const s=getComputedStyle(document.querySelector("#user-setting-panel"));return[s.overflowX,s.overflowY];}),["visible","visible"]);
+  });
+  // 7. 深色下顶栏站标和页脚一样反色；内容少的页面页脚铺到屏幕底
+  await at("/invite",P.invitePage({mobile:true,dark:true}),{colorScheme:"dark",seed:{"nspp:settings:www.nodeseek.com":{...seed["nspp:settings:www.nodeseek.com"],"modern-theme":{font:"system",colorMode:"dark"}}}},async page=>{
+   const s=await page.evaluate(()=>({head:getComputedStyle(document.querySelector("#nsk-head a.logo-link"),"::before").filter,foot:getComputedStyle(document.querySelector("body > footer .nsmax-logo-mark")).filter,shadow:getComputedStyle(document.querySelector("body > footer")).boxShadow}));
+   assert.equal(s.head,"invert(1)");assert.equal(s.head,s.foot);assert.notEqual(s.shadow,"none");
+  });
+ });
+ test(`${engine} 手机端走查（2026-12-23）：各页第一张卡片离顶栏一样远，没登录的关注页不放骨架，/lucky 顶栏按钮靠右，一键抽奖标出选中的时间`,async()=>{
+  const at=async(path,html,run)=>{const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+path,{...phone(),html});try{await ready(page);await run(page);assert.deepEqual(errors,[]);}finally{await context.close();}};
+  const tops={};
+  for(const [name,path,html,card] of [["通知",'/notification',P.notificationGuestPage({mobile:true}),"#nsk-frame > .nsmax-guest-empty"],["设置","/setting",P.settingGuestPage({mobile:true}),"#nsk-frame > .nsmax-guest-empty"],["登录","/signIn.html",P.signInPage({mobile:true}),".nsmax-auth-tabs"],["短信登录","/signIn.html",P.smsSignInPage({mobile:true}),".nsmax-auth-tabs"],["邀请","/invite",P.invitePage({mobile:true}),"#nsk-body-left > *"],["商家","/providers",P.providersPage({mobile:true}),"#nsk-frame > .nsk-providers"],["友链","/friends",P.friendsPage({mobile:true}),"#nsk-frame > .nsk-friends"]])await at(path,html,async page=>{
+   await page.waitForSelector(card);
+   // 有版块横条的页面从横条底下算
+   tops[name]=await page.evaluate(sel=>{const bar=document.querySelector("body>header>ul.mobile-nav"),from=bar?.offsetHeight?bar.getBoundingClientRect().bottom:document.querySelector("#nsk-head").getBoundingClientRect().bottom;return Math.round(document.querySelector(sel).getBoundingClientRect().top-from);},card);
+  });
+  assert.equal(new Set([tops.通知,tops.设置,tops.登录,tops.短信登录]).size,1,JSON.stringify(tops));assert.equal(tops.通知,10,JSON.stringify(tops));
+  assert.ok(tops.商家<=12&&tops.商家===tops.友链,JSON.stringify(tops));
+  await at("/fans?type=follow",P.fansGuestPage({mobile:true}),async page=>{
+   await page.waitForSelector(".member-list > .nsmax-guest-empty");
+   assert.equal(await page.locator(".nsmax-fans-hold").count(),0,"没登录时不放占位骨架");
+  });
+  await at("/lucky",P.luckyPage({mobile:true}),async page=>{
+   const s=await page.evaluate(()=>[...document.querySelectorAll(".sample-panel > header > nav > button")].filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect().right));
+   assert.ok(s.length>=2&&Math.abs(s.at(-1)-(390-16))<=1,JSON.stringify(s));
+  });
+  // 一键抽奖：选中的时间铺浅黄底，换一个跟着换；预览里的按钮点不动，标题和下面的字段同一条左边线
+  await at("/new-discussion",P.newPostPage({mobile:true}),async page=>{
+   await page.locator(".nsmax-lucky-trigger").click();
+   const chips=()=>page.evaluate(()=>[...document.querySelectorAll(".nsmax-lucky-chip")].map(e=>getComputedStyle(e,"::before").backgroundColor));
+   let c=await chips();assert.notEqual(c[0],c[1],JSON.stringify(c));assert.equal(c[1],c[2]);const on=c[0];
+   await page.locator(".nsmax-lucky-chip").nth(1).click();c=await chips();assert.equal(c[1],on);assert.notEqual(c[0],on);
+   const s=await page.evaluate(()=>({join:getComputedStyle(document.querySelector(".nsmax-lucky-side .nsmax-lottery-actions > *")).pointerEvents,margin:getComputedStyle(document.querySelector(".nsmax-lucky-side .nsmax-lottery")).marginTop,title:document.querySelector(".nsmax-lucky-dialog h3").getBoundingClientRect().left,field:document.querySelector(".nsmax-lucky-dialog .nsmax-lucky-input").getBoundingClientRect().left}));
+   assert.equal(s.join,"none");assert.equal(s.margin,"0px");assert.ok(Math.abs(s.title-s.field)<1,JSON.stringify(s));
+  });
+ });
 }

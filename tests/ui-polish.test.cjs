@@ -1902,6 +1902,41 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.deepEqual(errors,[]);
   }finally{await context.close();}}
  });
+ test(`${engine} 走查（2026-12-23）：标签间距一样，窄窗口「N 条回复」是单独的卡片，注册页验证码不贴着，私信里的引用、表格看得出来，右栏底边渐隐`,async()=>{
+  const at=async(path,html,options,run)=>{const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+path,{...desk,...options,html});try{await ready(page);await run(page);assert.deepEqual(errors,[]);}finally{await context.close();}};
+  await at("/",P.listPage(),{},async page=>{
+   const gaps=await page.evaluate(()=>{const r=[...document.querySelectorAll(".post-list-controler :is(.sorter,.nsmax-kind-tabs) > a")].filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect());return r.slice(1).map((x,i)=>Math.round(x.left-r[i].right));});
+   assert.ok(gaps.length>=3);assert.equal(new Set(gaps).size,1,JSON.stringify(gaps));
+  });
+  await at("/post-1000-1",P.postPage(),{viewport:{width:900,height:900}},async page=>{
+   const s=await page.evaluate(()=>{const head=document.querySelector(".comment-container > [data-nsmax-pagerbox]"),c=getComputedStyle(head);return{gap:document.querySelector("ul.comments > li.content-item").getBoundingClientRect().top-head.getBoundingClientRect().bottom,bottom:c.borderBottomWidth,radius:c.borderBottomLeftRadius,top:c.borderTopLeftRadius};});
+   assert.equal(s.gap,10,JSON.stringify(s));assert.equal(s.bottom,"1px");assert.equal(s.radius,s.top);
+  });
+  await at("/register.html",P.registerPage(),{},async page=>{
+   const gap=await page.evaluate(()=>{const next=[...document.querySelectorAll("[data-nsmax-auth-app] fieldset > div:not(.contact-methods) + fieldset")].find(e=>e.offsetHeight);return next.getBoundingClientRect().top-next.previousElementSibling.getBoundingClientRect().bottom;});
+   assert.equal(gap,18);
+  });
+  const created=new Date(Date.now()-36e5).toISOString(),talk=(id,mine,content)=>({id,sender_id:mine?1:10,receiver_id:mine?10:1,sender_name:mine?"tester":"friend",receiver_name:mine?"friend":"tester",content,viewed:1,created_at:created});
+  const api={"/api/notification/message/with/10":[{status:200,body:{success:true,talkTo:{member_id:10,member_name:"friend"},msgArray:[talk(21,false,"> 引用一句\n\n回复引用"),talk(22,true,"# 标题\n\n> 引用\n\n| a | b |\n|---|---|\n| 1 | 2 |")]}}]};
+  await at("/notification#/message?mode=talk&to=10",P.nativeTalkPage(),{api},async page=>{
+   await page.waitForSelector(".nspp-messages-bubble.is-markdown table");
+   const s=await page.evaluate(()=>{const bubbles=[...document.querySelectorAll(".nspp-messages-bubble.is-markdown")].filter(e=>e.querySelector("blockquote"));const q=bubbles.map(b=>{const quote=b.querySelector("blockquote"),p=quote.querySelector("p"),c=getComputedStyle(quote);return{line:c.borderLeftWidth,gap:p.getBoundingClientRect().top-quote.getBoundingClientRect().top};});const b=bubbles.at(-1);return{q,cell:getComputedStyle(b.querySelector("td")).borderTopWidth,title:getComputedStyle(b.querySelector("h1")).fontSize};});
+   assert.equal(s.q.length,2);for(const q of s.q)assert.deepEqual(q,{line:"3px",gap:0},JSON.stringify(s));assert.equal(s.cell,"1px");assert.equal(s.title,"15px");
+  });
+  // 右栏比窗口高：还没滚到头时底边渐隐，滚到头、放得下时没有。滚动时间线不支持的浏览器照旧
+  await at("/",P.listPage(),{viewport:{width:1280,height:640}},async page=>{
+   if(!await page.evaluate(()=>CSS.supports("animation-timeline: scroll()")))return;
+   const fade=()=>page.evaluate(()=>{const side=document.querySelector("#nsk-right-panel-container");return{opacity:+getComputedStyle(side,"::after").opacity,more:side.scrollHeight-side.clientHeight-side.scrollTop};});
+   let s=await fade();assert.ok(s.more>60,JSON.stringify(s));assert.equal(s.opacity,1,JSON.stringify(s));const height=await page.evaluate(()=>{const side=document.querySelector("#nsk-right-panel-container"),last=[...side.children].filter(e=>e.offsetHeight).at(-1);return Math.round(side.scrollHeight+side.getBoundingClientRect().top-last.getBoundingClientRect().bottom);});
+   assert.ok(height<=1,`渐隐不把右栏撑高：${height}`);
+   // 脚本会挡掉程序滚右栏，用滚轮
+   await page.mouse.move(1120,300);for(let i=0;i<4;i++)await page.mouse.wheel(0,400);
+   await page.waitForFunction(()=>{const side=document.querySelector("#nsk-right-panel-container");return side.scrollHeight-side.clientHeight-side.scrollTop<=1;},null,{timeout:4000});await page.waitForTimeout(100);
+   s=await fade();assert.ok(s.opacity<0.05,JSON.stringify(s));
+   await page.setViewportSize({width:1280,height:2400});await page.waitForTimeout(200);
+   s=await fade();assert.equal(s.opacity,0,`放得下时不渐隐：${JSON.stringify(s)}`);
+  });
+ });
 }
 // 在 Node 这边把 rgb() 字符串换成「r,g,b」（和页面里 __rgb 的输出一样）
 function __rgbNode(s){const m=s.match(/[\d.]+/g)||[];return m.slice(0,3).map(Number).join(",");}

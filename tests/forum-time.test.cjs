@@ -104,6 +104,8 @@ test("forumTime：站点常见写法、相对时间、解析不了返回 null", 
 		assert.deepEqual(at("2026-12-01T11:30:00+0800"), { text: "30 分钟前", full: "2026-12-01 11:30:00" });
 		assert.deepEqual(at("2025-01-02T03:04:05+08:00"), { text: "2025-01-02 03:04", full: "2025-01-02 03:04:05" });
 		assert.equal(at("昨天"), null);
+		// 手机列表用的短日期：今年的省掉年份，不是完整日期的原样
+		assert.deepEqual(["2026-10-03 04:00", "2025-01-02 03:04", "3 天前", "刚刚"].map((text) => helpers.compactForumDate(text, now)), ["10-03", "2025-01-02", "3 天前", "刚刚"]);
 		assert.equal(at("2026-W48-2"), null);
 	} finally {
 		if (saved === undefined) delete process.env.TZ;

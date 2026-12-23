@@ -410,7 +410,9 @@ const pageMarkers = [
 	// 2026-10-23 起单独一段，别的页面不再解析这近 40KB
 	["list", /ul\.post-list\b|\.post-list-item\b|\.post-list-controler\b|\.post-list-content\b|\.info-author\b|\.info-views\b|\.info-comments-count\b|\.info-last-commenter\b|\.info-last-comment-time\b|\.topic-carousel|\.nsmax-kind-tab|\.nsmax-inline-category\b|\.nsmax-meta-icon\b|\.post-category\b|\[data-nsmax-lottery-view\]/],
 	["ruling", /\.ruling-log\b|\.nsmax-ruling\b/],
-	["lucky", /\.sample-panel\b|\.nsmax-lucky\b|\.lucky-|\.nsmax-draw\b/],
+	// .nsmax-lucky-*（一键抽奖的弹窗、预览、发帖页的入口按钮）都在 /lucky 以外的页面，不能算进来：2026-12-23 以前写的是 \.nsmax-lucky\b，
+	// 连带把它们也当成抽奖页专属，发帖页一条都拿不到（弹窗里选中的开奖时间没有标出来、预览里的按钮能点）
+	["lucky", /\.sample-panel\b|\.nsmax-lucky(?![\w-])|\.lucky-|\.nsmax-draw\b/],
 	["space", /\.discussion-wrapper\b|\.nsmax-space\b|\.head-container\b|\.profile-head\b/],
 	// 手机顶栏的 .nsmax-search-close 每一页都有，不是搜索页专属
 	["search", /\.nsmax-search(?!-close)\b/],
