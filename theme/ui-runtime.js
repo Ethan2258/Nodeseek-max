@@ -3658,7 +3658,9 @@
 	function nsmaxChineseTimeText(el) {
 		const old = el.textContent;
 		// 能按时间算出来的（几乎所有）直接用；算不出来才去翻译原文里的英文
-		const computed = forumTime(el.getAttribute("datetime") || old || "")?.text;
+		let computed = forumTime(el.getAttribute("datetime") || old || "")?.text;
+		// 手机列表的信息行写短日期，和 list-interactions 每分钟刷新时一致（这里是首帧，写长的过一会儿会变短、跳一下）
+		if (computed?.length === 16 && document.documentElement.hasAttribute("data-nsmax-touch") && el.closest(".info-last-comment-time")) computed = compactForumDate(computed);
 		if (computed) return old !== computed ? computed : null;
 		const units = {
 			y: "年",
@@ -6860,7 +6862,8 @@ function nsmaxTagStructure() {
 		if (location.pathname !== "/fans") return;
 		const box = document.querySelector("#nsk-frame .member-list > .user-card-wrapper-container");
 		const hold = document.querySelector("#nsk-frame .member-list > .nsmax-fans-hold");
-		if (!box || box.childElementCount) {
+		// 没登录时下面是「登录后才能查看」的卡片，不会再有人进来，不用占位
+		if (!box || box.childElementCount || box.parentElement.querySelector(":scope > .nsmax-guest-empty")) {
 			hold?.remove();
 			if (box) nsmaxFansHoldSince.delete(box);
 			return;
@@ -7440,6 +7443,7 @@ function nsmaxTagStructure() {
 		const mount = host.querySelector(":scope > #search-panel-mount");
 		if (mount) mount.before(box);
 		else host.append(box);
+		host.querySelector(":scope > .nsmax-fans-hold")?.remove();
 	}
 	// 友站链接页（/friends）照 sb.sb .link-card：名字下面一行写网址的域名（主题排版见 design.css 第 58 节）；
 	// 头像图挂了的（站点上有几个外链图已经失效，显示成破图加「头像」两个字）换成名字首字的占位块

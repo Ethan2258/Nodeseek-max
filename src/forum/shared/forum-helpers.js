@@ -51,6 +51,13 @@
 		else relative = `${Math.floor((elapsed - (now.getTimezoneOffset() - date.getTimezoneOffset()) * 6e4) / 864e5)} 天前`;
 		return { text: relative, full };
 	}
+	// 手机帖子列表的信息行只有三百来像素宽，「2026-10-03 04:00」一放就把时间挤到第二行（2026-12-23）：
+	// 超过 30 天的只写日期，今年的连年份也省掉；完整时间在 title 里
+	function compactForumDate(text, now = new Date()) {
+		const match = /^(\d{4})-(\d{2}-\d{2}) \d{2}:\d{2}$/.exec(text);
+		if (!match) return text;
+		return +match[1] === now.getFullYear() ? match[2] : `${match[1]}-${match[2]}`;
+	}
 	function postPath(href, base) {
 		try {
 			const url = new URL(href, base);

@@ -27,9 +27,10 @@
 				}
 				const result = forumTime(original.value);
 				if (result) {
-					if (el.textContent !== result.text) {
-						if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.data = result.text;
-						else el.textContent = result.text;
+					const text = document.documentElement.hasAttribute("data-nsmax-touch") ? compactForumDate(result.text) : result.text;
+					if (el.textContent !== text) {
+						if (el.childNodes.length === 1 && el.firstChild.nodeType === 3) el.firstChild.data = text;
+						else el.textContent = text;
 					}
 					if (el.title !== result.full) el.title = result.full;
 				}

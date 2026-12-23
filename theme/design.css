@@ -5348,6 +5348,7 @@ html[data-nsmax-theme][data-nsmax-page="new"] .md-editor > .topic-select > div[d
 
 /* 深色下站标图标反色：浅色方块 + 深色图形（以前是深色方块加一圈细线，和深色顶栏几乎融在一起） */
 html[data-nsmax-theme][data-nsmax-dark] #nsk-head .site-title > a::before,
+html[data-nsmax-theme][data-nsmax-dark] #nsk-head a.logo-link:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *)::before,
 html[data-nsmax-theme][data-nsmax-dark] body > footer .nsmax-logo-mark {
   box-shadow: none !important;
   filter: invert(1) !important;
@@ -6042,6 +6043,59 @@ html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown > * {
 }
 html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown > :last-child {
   margin-bottom: 0 !important;
+}
+/* 气泡里的引用：左边一条线、字淡一点（颜色跟着气泡走，自己发的深色气泡里也看得清）；以前没有样式，只多出一截空行，看不出是引用 */
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown blockquote {
+  padding: 0 0 0 10px !important;
+  border: 0 !important;
+  border-left: 3px solid color-mix(in srgb, currentColor 32%, transparent) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: color-mix(in srgb, currentColor 78%, transparent) !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown blockquote > * {
+  margin: 0 0 4px !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown blockquote > :last-child {
+  margin-bottom: 0 !important;
+}
+/* 气泡里的标题、列表、代码、表格、分隔线：以前全是浏览器默认样子（28px 的大标题、40px 缩进、没有线的表格） */
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.5 !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown :is(ul, ol) {
+  padding-left: 1.4em !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown pre {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  padding: 8px 10px !important;
+  overflow-x: auto !important;
+  border-radius: var(--r-input) !important;
+  background: color-mix(in srgb, currentColor 9%, transparent) !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown :not(pre) > code {
+  padding: 1px 5px !important;
+  border-radius: var(--r-xs) !important;
+  background: color-mix(in srgb, currentColor 9%, transparent) !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown table {
+  display: block !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  border-collapse: collapse !important;
+  border-radius: 0 !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown :is(th, td) {
+  padding: 4px 9px !important;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent) !important;
+}
+html[data-nsmax-theme] .nspp-messages .nspp-messages-bubble.is-markdown hr {
+  height: 0 !important;
+  border: 0 !important;
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent) !important;
 }
 html[data-nsmax-theme] .nspp-messages .nspp-messages-message.is-mine .nspp-messages-bubble a {
   color: inherit !important;
@@ -6881,6 +6935,31 @@ html[data-nsmax-theme] #nsk-body-left .content-item .nsmax-floor-edit:hover {
     height: 0 !important;
   }
 }
+/* 右栏比屏幕高、下面还有内容时，底边渐隐（2026-12-23）：以前正好切在屏幕底边，900px 高的窗口里「最近浏览」只露出一条上边框，
+   像画错了一条线。用滚动时间线控制：滚到头就不显示，内容没超过屏幕时时间线不生效、也不显示；不支持的浏览器照旧 */
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 801px) {
+    html[data-nsmax-theme] #nsk-body > #nsk-right-panel-container:is(#nsmax-lv, *):is(#nsmax-b, *)::after,
+    html[data-nsmax-theme] section#nsk-frame[data-nsmax-side-page] > #nsk-right-panel-container:is(#nsmax-lv, *):is(#nsmax-b, *)::after {
+      content: "" !important;
+      position: sticky !important;
+      bottom: 0 !important;
+      display: block !important;
+      flex: none !important;
+      height: 40px !important;
+      margin-top: calc(-40px - var(--gap)) !important;
+      background: linear-gradient(to bottom, transparent, var(--bg)) !important;
+      pointer-events: none !important;
+      opacity: 0;
+      animation: nsmax-side-more linear both;
+      animation-timeline: scroll(nearest block);
+    }
+  }
+}
+@keyframes nsmax-side-more {
+  0%, 92% { opacity: 1; }
+  100% { opacity: 0; }
+}
 /* 签到排行、管理记录：主栏 + 260px 右栏，放进 1600px 版心（左右 16px），两边和顶栏的站标、齿轮对齐（sb.sb .wrap + .forum-layout） */
 html[data-nsmax-theme] section#nsk-frame[data-nsmax-side-page]:is(#nsmax-lv, *) {
   display: grid !important;
@@ -7374,9 +7453,6 @@ html[data-nsmax-theme][data-nsmax-mhead] #nsk-head a.logo-link:is(#nsmax-lv, *):
   height: 28px !important;
   border-radius: calc(28px * 14 / 64 * var(--r-scale)) !important;
   background: var(--nsmax-logo-icon) center / 100% 100% no-repeat !important;
-}
-html[data-nsmax-theme][data-nsmax-mhead][data-nsmax-dark] #nsk-head a.logo-link:is(#nsmax-lv, *):is(#nsmax-b, *)::before {
-  box-shadow: inset 0 0 0 1px var(--line-strong) !important;
 }
 html[data-nsmax-theme][data-nsmax-mhead] #nsk-head a.logo-link > img:is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: none !important;
@@ -11701,7 +11777,7 @@ html[data-nsmax-theme] #nsk-body-left > .post-list-controler:is(#nsmax-lv, *):is
 html[data-nsmax-theme] #nsk-body-left > .post-list-controler > .nsmax-kind-tabs:is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: flex !important;
   align-items: center !important;
-  gap: 0 !important;
+  gap: 4px !important;
   margin: 0 0 0 -8px !important;
   padding: 0 !important;
 }
@@ -13605,10 +13681,10 @@ html[data-nsmax-theme] .nsmax-lucky-dialog .nsmax-lucky-error:is(#nsmax-lv, *):i
   background: var(--danger-soft, transparent) !important;
 }
 /* 预览里的卡片：按钮只是样子，不能点 */
-html[data-nsmax-theme] .nsmax-lucky-side .nsmax-lottery[data-nsmax-preview]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+html[data-nsmax-theme] .nsmax-lucky-dialog .nsmax-lottery[data-nsmax-preview]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   margin: 0 !important;
 }
-html[data-nsmax-theme] .nsmax-lucky-side .nsmax-lottery[data-nsmax-preview] .nsmax-lottery-actions > *:is(#nsmax-lv, *):is(#nsmax-b, *) {
+html[data-nsmax-theme] .nsmax-lucky-dialog .nsmax-lottery[data-nsmax-preview] .nsmax-lottery-actions > *:is(#nsmax-lv, *):is(#nsmax-b, *) {
   pointer-events: none !important;
 }
 @media (max-width: 760px) {
@@ -14255,10 +14331,14 @@ html[data-nsmax-theme] .nsmax-checkin[data-guest] .nsmax-checkin-actions:is(#nsm
 html[data-nsmax-theme] #nsk-frame > .nsmax-guest-empty[data-nsmax-site-error]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   width: calc(100% - 32px) !important;
   max-width: 720px !important;
-  margin: 40px auto !important;
+  margin: 20px auto 40px !important;
 }
 html[data-nsmax-theme] #nsk-frame .member-list > .nsmax-guest-empty[data-nsmax-site-error]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   margin: 16px 0 0 !important;
+}
+/* 中间的空列表自己有上边距，不再叠一层 */
+html[data-nsmax-theme] #nsk-frame .member-list > .user-card-wrapper-container ~ .nsmax-guest-empty[data-nsmax-site-error]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  margin-top: 0 !important;
 }
 
 /* ---------- 59. 2026-10-19 第十四批：正文 Markdown 再对一遍 sb.sb ----------
@@ -17557,8 +17637,7 @@ html[data-nsmax-theme] .md-editor .nsmax-custom-mde-toolbar > .nsmax-mde-btn > s
   width: 16px !important;
   height: 16px !important;
 }
-/* 「一键抽奖」前面的礼物：线条图标 16px、弱化色（以前是彩色表情）。
-   选择器要带 .md-editor：光写 .nsmax-lucky-trigger 会被构建脚本当成抽奖页（/lucky）专属的规则，发帖页拿不到 */
+/* 「一键抽奖」前面的礼物：线条图标 16px、弱化色（以前是彩色表情） */
 html[data-nsmax-theme] .md-editor .nsmax-lucky-trigger > svg:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
   display: block !important;
   flex: none !important;
@@ -18821,4 +18900,16 @@ html[data-nsmax-theme] #nsk-body-left .vote-panel .op-buttons .vue-js-switch:is(
 html[data-nsmax-theme][data-nsmax-page="auth"] [data-nsmax-auth-app] .pure-radio:is(#nsmax-lv, *):is(#nsmax-b, *) {
   -webkit-user-select: none !important;
   user-select: none !important;
+}
+/* 注册页：验证码方块和下面的「验证码」输入栏之间没有空隙，和别的字段一样隔 18px */
+html[data-nsmax-theme][data-nsmax-page="auth"] [data-nsmax-auth-app] fieldset > div:not(.contact-methods) + fieldset:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  margin-top: 18px !important;
+}
+/* 窄一点的电脑窗口（≤1000px）每层回复是一张单独的卡片，「N 条回复」那一条也收成一张卡片：以前没有下边线，直接贴着第一层的圆角 */
+@media (max-width: 1000px) {
+  html[data-nsmax-theme][data-nsmax-post-layout="classic"]:not([data-nsmax-touch]) #nsk-body-left .comment-container > :is(div[data-nsmax-pagerbox], .nsmax-reply-head):first-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+    margin: 0 0 10px !important;
+    border-bottom: 1px solid var(--line) !important;
+    border-radius: var(--r) !important;
+  }
 }
