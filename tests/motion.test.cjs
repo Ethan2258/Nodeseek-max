@@ -55,6 +55,42 @@ test("电脑：开着设置点后面的帖子标题只关设置、不跳走，�
  }finally{await draft.context.close();}
 });
 
+// 以前没有测试打开过这个提示框；它的「稍后提醒」是 <form method="dialog"> 的提交，浏览器自己关对话框、不经过脚本里的 close()
+test("有新版本的提示框：点「稍后提醒」、点外面、按 Esc 都能关，关掉以后页面照常能点，没有留下挡板；提示框在正中间",async()=>{
+ const newer=`{const at=window.GM_xmlhttpRequest;window.GM_xmlhttpRequest=details=>/\\.meta\\.js/.test(details.url)?(setTimeout(()=>details.onload({status:200,responseText:"// ==UserScript==\\n// @version 99.0.0\\n// ==/UserScript=="}),0),{abort(){}}):at(details);}`;
+ for(const device of [desktop(),phone()]){
+  const touch=!!device.device;
+  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...device,html:P.listPage(),scriptSource:newer+require("node:fs").readFileSync(require("node:path").join(__dirname,"../nodeseek-max.user.js"),"utf8")});
+  const box=page.locator(".nspp-confirm-dialog");
+  const ask=async()=>{
+   await openSettings(page);
+   await page.waitForFunction(`(${panel})()?.open`);
+   if(!await box.count())await page.locator("#nspp-settings").getByRole("button",{name:"检查更新",exact:true}).first().click();
+   await box.waitFor({state:"visible"});
+  };
+  const closed=async(label)=>{
+   await page.waitForFunction(()=>!document.querySelector(".nspp-confirm-dialog"),null,{timeout:3000});
+   await page.keyboard.press("Escape");
+   await page.waitForFunction(`!(${panel})()?.open`);
+   await page.waitForFunction(()=>!document.querySelector("[data-nsmax-leaving]"));
+   assert.equal(await page.locator("[data-nsmax-shield]").count(),0,`${label}：挡板收走了`);
+   assert.equal(await page.evaluate(()=>!!document.elementFromPoint(innerWidth/2,300)?.closest("#nsk-body,#nsk-frame")),true,`${label}：后面的页面点得到`);
+   assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute("data-nsmax-mobile-lock")),false,`${label}：页面能滚`);
+  };
+  try{
+   await ready(page);
+   await ask();
+   const at=await box.evaluate(async e=>{await Promise.all(e.getAnimations().map(a=>a.finished));const r=e.getBoundingClientRect(),all=[...document.querySelectorAll("body>[data-nsmax-shield]")].at(-1).getBoundingClientRect();return{side:r.left-all.left-(all.right-r.right),end:r.top-all.top-(all.bottom-r.bottom),left:r.left,button:e.querySelector("button").offsetHeight}});
+   assert.ok(Math.abs(at.side)<=1&&Math.abs(at.end)<=1&&at.left>=16,`在正中间：${JSON.stringify(at)}`);
+   if(touch)assert.equal(at.button,44);
+   await box.getByRole("button",{name:"稍后提醒",exact:true}).click();await closed("稍后提醒");
+   await ask();await page.keyboard.press("Escape");await closed("Esc");
+   await ask();await page.mouse.click(touch?195:200,touch?60:880);await closed("点外面");
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }
+});
+
 test("电脑：设置、屏蔽词菜单、深浅色菜单、抽奖弹窗、资料卡关掉时淡出再收走；淡出途中点不到、焦点已经还回去，马上再开也正常；减弱动态时当场收走",async()=>{
  const fade='(e,s)=>+s.opacity';
  const faded=(list,label)=>{

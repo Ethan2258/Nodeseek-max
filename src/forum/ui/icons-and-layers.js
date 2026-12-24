@@ -241,6 +241,8 @@
 		shield.addEventListener("mousedown", (event) => event.preventDefault());
 		shield.addEventListener("click", (event) => {
 			event.stopPropagation();
+			// 对话框没经过 close() 就不在了：挡板不能留着挡住页面
+			if (!dialog.isConnected || !dialog.open) { shield.remove(); return; }
 			dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: event.clientX, clientY: event.clientY }));
 		});
 		dialog.before(shield);
@@ -258,6 +260,12 @@
 		if (!dialog.hasAttribute("data-nsmax-layer")) {
 			dialog.setAttribute("data-nsmax-layer", "");
 			dialog.setAttribute("popover", "manual");
+			// 对话框里的 <form method="dialog">（更新提示的「稍后提醒」）由浏览器直接关，不经过下面的 close()：挡板和弹出层会留在页面上，后面什么都点不到。改成走同一条路
+			dialog.addEventListener("submit", (event) => {
+				if (event.defaultPrevented || (event.submitter?.formMethod || event.target.method) !== "dialog") return;
+				event.preventDefault();
+				dialog.close(event.submitter?.value);
+			});
 			if (!dialog.hasAttribute("tabindex")) dialog.tabIndex = -1;
 			// 弹出层和模态对话框的浏览器默认样式不一样（内边距 0.25em / 1em，模态有最大宽高）：补一条零特异度的，各对话框自己的样式照样盖得过
 			const root = dialog.getRootNode();

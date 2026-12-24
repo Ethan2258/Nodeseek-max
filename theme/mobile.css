@@ -382,6 +382,9 @@ html[data-nsmax-theme][data-nsmax-touch] dialog:is([open],[data-nsmax-leaving]){
 html[data-nsmax-theme] .md-editor[data-nsmax-native-editor] :is(.mde-toolbar,.tab-select):is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*):is(#nsmax-d,*){display:flex!important;flex-wrap:wrap!important}
 @media(prefers-reduced-motion:reduce){html[data-nsmax-theme] #left-slide-panel{transition:none!important}}
 
+/* 更新提示：以前贴着屏幕左下角、右边空一条；现在和别的弹窗一样在正中间（tools.css），两个按钮平分一行 */
+html[data-nsmax-theme][data-nsmax-touch] .nspp-confirm-dialog form>:is(button,a):is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*){flex:1!important;height:44px!important;min-height:44px!important;font-size:14px!important}
+
 /* 弹窗操作：44px 点击区域，边框仍采用紧凑的 28–32px 圆角样式。 */
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head{min-height:52px!important;padding:4px 2px 4px 16px!important;gap:8px!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head>h3{min-width:0!important}

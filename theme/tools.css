@@ -376,8 +376,7 @@ to{stroke-dashoffset:-118px}
 .nspp-confirm-dialog .nspp-confirm-danger{color:#fff;background:#cf3434;border-color:#cf3434}
 .nspp-confirm-dialog :focus-visible{outline-offset:2px;outline:2px solid #0969da}
 .dark-layout .nspp-confirm-dialog{color:#e6edf3;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background:#161b22}
-@media (width<=480px){.nspp-confirm-dialog{width:100%;max-height:85dvh;padding:18px 16px calc(16px + env(safe-area-inset-bottom));border-radius:14px 14px 0 0;margin:0;inset:auto 0 0}
-.nspp-confirm-dialog form>:is(button,a){flex:1;min-height:38px}
+@media (width<=480px){.nspp-confirm-dialog form>:is(button,a){flex:1;min-height:38px}
 }
 @media (width<=700px),(hover:none){.nspp-monitor-config{width:100%;max-width:none;max-height:88dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:14px 14px 0 0;margin:0;inset:auto 0 0}
 .nspp-monitor-config .nspp-monitor-editor{max-height:calc(88dvh - 58px);padding:10px 14px 14px}

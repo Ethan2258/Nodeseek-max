@@ -835,6 +835,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 			changes?.disconnect();
 			head.removeAttribute("data-nsmax-nav-overflow");
 			button.remove();
-			dialog.remove();
+			if (dialog.open) dialog.close();
+			nsmaxRemoveLeft(dialog);
 		};
 	}
