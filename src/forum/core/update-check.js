@@ -79,7 +79,7 @@
 			};
 			dialog.addEventListener("close", () => {
 				signal.removeEventListener("abort", abort);
-				dialog.remove();
+				nsmaxRemoveLeft(dialog);
 				resolve(!signal.aborted && dialog.returnValue === "confirm");
 			}, { once: true });
 			dialog.addEventListener("click", (event) => {

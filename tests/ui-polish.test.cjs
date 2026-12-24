@@ -497,7 +497,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.equal(await page.locator(".nsmax-person-pop").count(),1,"Esc 只关输入框");
    assert.equal(await page.locator(".nsmax-person-foot").isVisible(),true);
    await page.keyboard.press("Escape");
-   assert.equal(await page.locator(".nsmax-person-pop").count(),0);
+   await page.waitForFunction(()=>!document.querySelector(".nsmax-person-pop"));
    await page.locator('.post-list-item .info-author a[href="/space/10"]').hover();
    await note.waitFor();await note.click();await input.fill("");await input.press("Enter");
    assert.equal(await note.textContent(),"备注");
@@ -1784,10 +1784,10 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
   try{
    await ready(page);
    const r=await page.evaluate(()=>{const row=document.querySelector(".ruling-log tbody tr");const f=(e)=>getComputedStyle(e).fontFamily;return{id:f(row.querySelector("td:first-child a")||row.firstElementChild),time:f(row.lastElementChild),timeColor:getComputedStyle(row.lastElementChild).color,name:f(row.children[1])};});
-   assert.equal(r.id,ref.font,"编号等宽");
-   assert.equal(r.time,ref.font,"时间等宽");
+   assert.match(r.id,/ui-monospace/,"编号等宽");
+   assert.equal(r.time,ref.font,"时间和账簿的时间同一种字体（中间有「上午」「下午」，2026-12-24 起用正文字体）");
    assert.equal(r.timeColor,ref.color,"时间弱化色和账簿一样");
-   assert.notEqual(r.name,ref.font,"用户名不变");
+   assert.doesNotMatch(r.name,/ui-monospace/,"用户名不变");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}}
   // 7. 签到排行榜前三名：红 / 橙 / 黄字对比度够 4.5:1（以前浅色 3.2 / 2.5 / 1.8、深色红字 4.3）

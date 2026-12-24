@@ -279,6 +279,11 @@ html[data-nsmax-theme][data-nsmax-motion] dialog[open]:not(.nspp-image-preview) 
 html[data-nsmax-theme][data-nsmax-motion] dialog[open]:not(.nspp-image-preview)::backdrop {animation:nsmax-backdrop-in 150ms var(--ease-out) both!important;}
 @keyframes nsmax-sb-enter {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 @keyframes nsmax-backdrop-in {from{opacity:0}to{opacity:1}}
+/* 退场（2026-12-24）：以前关掉弹窗、菜单、资料卡、预览卡是一帧就没了。照进场的样子淡出去，比进场短一点（nsmaxLeave，见 icons-and-layers.js） */
+html[data-nsmax-theme][data-nsmax-motion] :is(dialog,.nsmax-pop,.nsmax-person-pop)[data-nsmax-leaving] {animation:nsmax-sb-leave 120ms var(--ease-out) both!important;pointer-events:none!important;}
+html[data-nsmax-theme][data-nsmax-motion] dialog[data-nsmax-leaving]::backdrop {animation:nsmax-backdrop-leave 120ms var(--ease-out) both!important;}
+@keyframes nsmax-sb-leave {to{opacity:0;transform:translateY(4px)}}
+@keyframes nsmax-backdrop-leave {to{opacity:0}}
 html[data-nsmax-theme] :is(.post-content,.comment-content,.markdown-body,.nsk-notification,.nsmax-pop,.hover-user-card) {font-family:var(--font-sans)!important;}
 html[data-nsmax-theme] :is(pre,code,kbd,samp) {font-family:var(--font-mono)!important;}
 html[data-nsmax-theme][data-nsmax-page=notification] #nsk-body,html[data-nsmax-theme][data-nsmax-page=setting] #nsk-body,html[data-nsmax-theme][data-nsmax-page=new] #nsk-body {display:block!important;}

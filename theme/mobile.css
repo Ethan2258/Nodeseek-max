@@ -196,6 +196,15 @@ html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top>.nspp-messages-top-a
 html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-more::before{content:""!important;position:absolute!important;inset:2px 0!important;z-index:-1!important;border:1px solid var(--line)!important;border-radius:var(--r-pill)!important;background:var(--panel)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top>.nspp-messages-top-actions button::after,
 html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-more::after{content:""!important;position:absolute!important;inset:-6px 0!important}
+/* 「刷新」是一颗 28px 的圆形图标按钮（文字版会把「刷新」「全部已读」挤到第二行，2026-12-24）；私信列表的刷新和旁边 34px 的搜索框一样高，以前是 41×25 的扁椭圆 */
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top .nsmax-notice-refresh{display:grid!important;place-items:center!important;width:32px!important;min-width:32px!important;padding:0!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top .nsmax-notice-refresh::before{inset:2px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top .nsmax-notice-refresh>svg{display:block!important;width:15px!important;height:15px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-top .nsmax-notice-refresh>span{display:none!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-search>.nspp-messages-refresh{position:relative!important;display:grid!important;place-items:center!important;flex:none!important;box-sizing:border-box!important;width:34px!important;min-width:34px!important;height:34px!important;min-height:34px!important;padding:0!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-search>.nspp-messages-refresh::after{content:""!important;position:absolute!important;inset:-6px!important}
+/* 标签卡片和下面的列表隔 12px，和别的页面上下两张卡片之间一样（以前 18px） */
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages:not([hidden]){gap:12px!important}
 html[data-nsmax-theme][data-nsmax-touch] .head-container{padding:16px 12px!important}
 /* 个人主页资料卡（手机，2026-11-08 用户截图「整个排列特别奇怪」重排）：
    以前头像右边一竖条塞名字、小标、UID、加入时间、介绍，头像对着这一大坨竖直居中，两个黑底「私信 TG」大按钮浮在右边，
@@ -233,7 +242,7 @@ html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=new] .md-editor .nsmax-
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=new] .md-editor:not(.nsmax-compact-reply,[data-nsmax-native-editor])>#editor-body{height:calc(var(--nsmax-editor-height,150px) + 78.3px)!important;padding:78.3px 0 0!important}
 html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-send{height:44px!important;min-height:44px!important;padding:0 16px!important;border-radius:var(--r-pill)!important;background:var(--action)!important;color:var(--action-text)!important;font-size:14px!important}
 /* 私信聊天顶栏的「用户主页」：原来只有字那么大（约 52×21），手机上不好点。顶栏有 60px 高，链接撑成 44px 高的点击区，左右各加 8px，外观不变 */
-html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-heading>.nspp-messages-profile{display:inline-flex!important;align-items:center!important;min-height:44px!important;margin-right:-8px!important;padding:0 8px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nspp-messages .nspp-messages-heading>.nspp-messages-profile{display:inline-flex!important;align-items:center!important;min-height:44px!important;margin-right:-8px!important;padding:0 8px!important;color:var(--text-muted)!important}
 /* 没写字时「发送」不能点：弱底弱字，和电脑端一样（2026-11-22） */
 html[data-nsmax-theme][data-nsmax-touch] .nspp-messages-send:disabled{opacity:1!important;box-shadow:inset 0 0 0 1px var(--line)!important;background:var(--panel-alt)!important;color:var(--text-disabled)!important}
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-pop{max-width:calc(100vw - 24px)!important;border-radius:var(--r)!important;box-shadow:var(--shadow-base)!important}
@@ -274,7 +283,16 @@ html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-
 
 /* 手机菜单：300px 抽屉，文字页签、单列链接，按参照站的分组节奏排列。 */
 html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel{box-sizing:border-box!important;width:min(300px,calc(100vw - 44px))!important;top:var(--nsmax-overlay-top,0px)!important;height:var(--nsmax-overlay-height,100dvh)!important;max-height:var(--nsmax-overlay-height,100dvh)!important;padding:0 0 max(16px,env(safe-area-inset-bottom))!important;border:0!important;border-right:1px solid var(--line)!important;border-radius:0!important;z-index:10001!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;outline:none!important;background:var(--panel)!important;box-shadow:none!important;-webkit-overflow-scrolling:touch}
+/* 滑进滑出（2026-12-24）：站点改的是 left（每一帧都要重新排版），遮罩是一下子出来、一下子没了。改成平移整块面板、遮罩跟着淡入淡出，左右划时面板跟着手指走（见 ui-runtime.js） */
+html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel{left:0!important;transform:translateX(calc(-100% - 1px))!important;visibility:hidden!important;touch-action:pan-y;transition:none!important}
+html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel:is([aria-modal=true],[style*="left: 0"]){transform:none!important;visibility:visible!important}
 html[data-nsmax-theme][data-nsmax-touch] .global-mask{z-index:10000!important;background:var(--backdrop)!important}
+html[data-nsmax-theme][data-nsmax-touch] .global-mask[data-nsmax-drawer-mask]{display:block!important;opacity:0;visibility:hidden!important;pointer-events:none!important;transition:none!important}
+html[data-nsmax-theme][data-nsmax-touch] .global-mask[data-nsmax-drawer-mask=open]{opacity:1;visibility:visible!important;pointer-events:auto!important}
+@media(prefers-reduced-motion:no-preference){html[data-nsmax-theme][data-nsmax-touch][data-nsmax-motion] #left-slide-panel{transition:transform 220ms var(--ease-drawer),visibility 0s 220ms!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-motion] #left-slide-panel:is([aria-modal=true],[style*="left: 0"]){transition:transform 280ms var(--ease-drawer),visibility 0s!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-motion] .global-mask[data-nsmax-drawer-mask]{transition:opacity 220ms var(--ease-out),visibility 0s 220ms!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-motion] .global-mask[data-nsmax-drawer-mask=open]{transition:opacity 280ms var(--ease-out),visibility 0s!important}}
 html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel .nsmax-drawer-head{position:sticky!important;top:0!important;z-index:3!important;display:flex!important;align-items:center!important;justify-content:space-between!important;box-sizing:border-box!important;min-height:52px!important;height:52px!important;margin:0!important;padding:0 14px!important;border-bottom:1px solid var(--line-soft)!important;background:var(--panel)!important}
 html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel .nsmax-drawer-head strong{font-size:15px!important;font-weight:600!important}
 html[data-nsmax-theme][data-nsmax-touch] #left-slide-panel .nsmax-drawer-head button{display:grid!important;place-items:center!important;width:44px!important;height:44px!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--text-subtle)!important}
@@ -360,9 +378,12 @@ html[data-nsmax-theme][data-nsmax-touch] .search-overlay .history-keyword{flex:1
 html[data-nsmax-theme][data-nsmax-touch] .search-overlay .history-scope-tag{flex:none!important;height:auto!important;margin:0!important;padding:0!important;border:0!important;background:none!important;color:var(--text-subtle)!important;font-size:12.5px!important}
 html[data-nsmax-theme][data-nsmax-touch] :is(.viewer-button,.viewer-toolbar>ul>li){width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;border-radius:var(--r-pill)!important}
 html[data-nsmax-theme][data-nsmax-touch] .viewer-toolbar>ul>li::before{margin:12px!important}
-html[data-nsmax-theme][data-nsmax-touch] dialog[open]{border-radius:var(--r)!important;animation:none!important}
+html[data-nsmax-theme][data-nsmax-touch] dialog:is([open],[data-nsmax-leaving]){border-radius:var(--r)!important}
 html[data-nsmax-theme] .md-editor[data-nsmax-native-editor] :is(.mde-toolbar,.tab-select):is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*):is(#nsmax-d,*){display:flex!important;flex-wrap:wrap!important}
 @media(prefers-reduced-motion:reduce){html[data-nsmax-theme] #left-slide-panel{transition:none!important}}
+
+/* 更新提示：以前贴着屏幕左下角、右边空一条；现在和别的弹窗一样在正中间（tools.css），两个按钮平分一行 */
+html[data-nsmax-theme][data-nsmax-touch] .nspp-confirm-dialog form>:is(button,a):is(#nsmax-lv,*):is(#nsmax-b,*):is(#nsmax-c,*){flex:1!important;height:44px!important;min-height:44px!important;font-size:14px!important}
 
 /* 弹窗操作：44px 点击区域，边框仍采用紧凑的 28–32px 圆角样式。 */
 html[data-nsmax-theme][data-nsmax-touch] .nsmax-dialog .nsmax-dialog-head{min-height:52px!important;padding:4px 2px 4px 16px!important;gap:8px!important}
@@ -666,7 +687,13 @@ html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=space] .head-container>.nsmax-space-progress>i>b{background:var(--mark)!important}
 /* 商家合作、友情链接、登录注册、没登录时的通知和设置页：第一张卡片离顶栏都是 10px，和别的页面一样 */
 html[data-nsmax-theme][data-nsmax-touch] #nsk-frame>:is(.nsk-providers,.nsk-friends,.nsmax-guest-empty[data-nsmax-site-error]){margin-block:0 16px!important}
-html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-card]:not(#nsk-frame-block){margin-top:0!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-card]{margin-top:0!important}
+/* 表单控件一样高（44px）：抽奖页的输入框 36px、发帖页的两个下拉 40px、设置页的「确定」40.5px、签到按钮 42.5px 都补齐 */
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=lucky] .sample-panel>form input:is([type=number],[type=text],.mx-input){height:44px!important}
+html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=new] .md-editor>.topic-select>div[data-nsmax-topic-field]>select{height:44px!important}
+html[data-nsmax-theme][data-nsmax-touch] #user-setting-panel [data-nsmax-setting-actions]>.btn,
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-checkin .nsmax-checkin-button{min-height:44px!important}
+html[data-nsmax-theme][data-nsmax-touch] .nsmax-board-banner{margin-bottom:12px!important}
 /* 短信登录「已发送短信」：字号和别的登录按钮一样，和上面的说明隔开 */
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-page=auth] [data-nsmax-auth-app] #smsSended{margin-top:12px!important;font-size:13px!important}
 /* 设置页：外框没有边线和底色，圆角却比里面的卡片大一圈还裁切，卡片四个角的边线被切掉 */

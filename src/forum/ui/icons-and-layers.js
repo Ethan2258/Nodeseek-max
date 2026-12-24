@@ -177,16 +177,95 @@
 		top.dispatchEvent(cancel);
 		if (!cancel.defaultPrevented) top.close();
 	}
-	function nsmaxShowDialog(dialog) {
+	// 退场（2026-12-24）：弹窗、菜单、卡片以前打开有动画、关掉是一帧没了，看着像闪一下。现在关掉也淡出去（样式是 [data-nsmax-leaving]，约 0.12 秒）。
+	// 「关掉」这件事本身照旧当场做完（off：去掉 open、发 close 事件、还焦点、放开滚动），只有画面多留一小会儿：点不到、按 Tab 也走不到，
+	// 动画放完才真的收走（gone）。没开动效、系统要求减弱动态、页面看不见或正要离开时不留，和以前一样当场收走
+	var nsmaxLeaving = new Map();
+	var nsmaxPageGoing = false;
+	window.addEventListener("pagehide", () => {
+		nsmaxPageGoing = true;
+		for (const finish of Array.from(nsmaxLeaving.values())) finish();
+	}, true);
+	window.addEventListener("pageshow", () => { nsmaxPageGoing = false; }, true);
+	function nsmaxCalmMotion() {
+		return !document.documentElement.hasAttribute("data-nsmax-motion") || document.hidden || nsmaxPageGoing || matchMedia("(prefers-reduced-motion: reduce)").matches;
+	}
+	function nsmaxLeave(element, off, gone) {
+		nsmaxLeaveNow(element);
+		const display = !element.isConnected || nsmaxCalmMotion() ? "none" : getComputedStyle(element).display;
+		off?.();
+		if (display === "none") {
+			gone?.();
+			return;
+		}
+		const queue = gone ? [gone] : [];
+		const finish = () => {
+			if (nsmaxLeaving.get(element) !== finish) return;
+			nsmaxLeaving.delete(element);
+			clearTimeout(timer);
+			element.removeEventListener("animationend", ended);
+			element.removeAttribute("data-nsmax-leaving");
+			element.style.removeProperty("display");
+			element.inert = false;
+			for (const run of queue) run();
+		};
+		finish.queue = queue;
+		const ended = (event) => { if (event.target === element && /-leave$/.test(event.animationName)) finish(); };
+		nsmaxLeaving.set(element, finish);
+		element.addEventListener("animationend", ended);
+		element.style.setProperty("display", display, "important");
+		element.setAttribute("data-nsmax-leaving", "");
+		element.inert = true;
+		// 动画没放（样式还没到）、放一半被打断时兜底，不会一直留着
+		const timer = setTimeout(finish, 400);
+	}
+	// 正在退场的马上收走（又要打开它、要换成别的卡片时）
+	function nsmaxLeaveNow(element) {
+		nsmaxLeaving.get(element)?.();
+	}
+	// 用完就删的对话框：退场放完再从页面上拿掉
+	function nsmaxRemoveLeft(element) {
+		const leaving = nsmaxLeaving.get(element);
+		if (leaving) leaving.queue.push(() => element.remove());
+		else element.remove();
+	}
+	// 弹出层的 ::backdrop 不接鼠标（浏览器规定），点弹窗外面会点到后面的页面：开着设置点一下旁边的帖子标题，直接就跳走了（2026-12-24 实测）。
+	// 在对话框下面垫一层看不见的挡板：后面的页面点不到、也不跟着悬停变色；点挡板当成点在对话框外面，交给各对话框自己的 click 处理（和 showModal 时一样）
+	function nsmaxLayerShield(dialog) {
+		const shield = document.createElement("div");
+		shield.setAttribute("popover", "manual");
+		shield.setAttribute("data-nsmax-shield", "");
+		shield.setAttribute("aria-hidden", "true");
+		shield.style.cssText = "position:fixed!important;inset:0!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;opacity:1!important";
+		// 焦点留在对话框里
+		shield.addEventListener("mousedown", (event) => event.preventDefault());
+		shield.addEventListener("click", (event) => {
+			event.stopPropagation();
+			// 对话框没经过 close() 就不在了：挡板不能留着挡住页面
+			if (!dialog.isConnected || !dialog.open) { shield.remove(); return; }
+			dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: event.clientX, clientY: event.clientY }));
+		});
+		dialog.before(shield);
+		shield.showPopover();
+		return shield;
+	}
+	function nsmaxShowDialog(dialog, { bare = false } = {}) {
 		if (typeof dialog.showPopover !== "function" || !(dialog instanceof HTMLDialogElement)) {
 			nsmaxMobileLock(dialog, true);
 			dialog.addEventListener("close", () => nsmaxMobileLock(dialog, false), { once: true });
 			try { return dialog.showModal(); } catch (error) { nsmaxMobileLock(dialog, false); throw error; }
 		}
 		if (dialog.open) return;
+		nsmaxLeaveNow(dialog);
 		if (!dialog.hasAttribute("data-nsmax-layer")) {
 			dialog.setAttribute("data-nsmax-layer", "");
 			dialog.setAttribute("popover", "manual");
+			// 对话框里的 <form method="dialog">（更新提示的「稍后提醒」）由浏览器直接关，不经过下面的 close()：挡板和弹出层会留在页面上，后面什么都点不到。改成走同一条路
+			dialog.addEventListener("submit", (event) => {
+				if (event.defaultPrevented || (event.submitter?.formMethod || event.target.method) !== "dialog") return;
+				event.preventDefault();
+				dialog.close(event.submitter?.value);
+			});
 			if (!dialog.hasAttribute("tabindex")) dialog.tabIndex = -1;
 			// 弹出层和模态对话框的浏览器默认样式不一样（内边距 0.25em / 1em，模态有最大宽高）：补一条零特异度的，各对话框自己的样式照样盖得过
 			const root = dialog.getRootNode();
@@ -202,19 +281,36 @@
 				const wasOpen = dialog.open;
 				const back = dialog._nsmaxFocusBack;
 				dialog._nsmaxFocusBack = null;
-				// 先按 <dialog> 的方式关（去掉 open、发 close 事件），再收起弹出层
-				if (wasOpen) HTMLDialogElement.prototype.close.call(dialog, value);
-				if (dialog.matches(":popover-open")) dialog.hidePopover();
+				const active = document.activeElement;
+				const inside = !active || active === document.body || dialog.contains(active) || active === dialog.getRootNode().host;
+				dialog._nsmaxShield?.remove();
+				dialog._nsmaxShield = null;
+				// 先按 <dialog> 的方式关（去掉 open、发 close 事件），退场放完再收起弹出层
+				const off = () => HTMLDialogElement.prototype.close.call(dialog, value);
+				const gone = () => { if (dialog.matches(":popover-open")) dialog.hidePopover(); };
+				if (wasOpen && !bare) nsmaxLeave(dialog, off, gone);
+				else if (!nsmaxLeaving.has(dialog)) {
+					if (wasOpen) off();
+					gone();
+				}
 				nsmaxMobileLock(dialog, false);
 				if (!nsmaxLayers.length) window.removeEventListener("keydown", nsmaxLayerKey);
-				const active = document.activeElement;
-				if (wasOpen && back?.isConnected && (!active || active === document.body || dialog.contains(active) || active === dialog.getRootNode().host)) back.focus({ preventScroll: true });
+				if (wasOpen && inside && back?.isConnected) back.focus({ preventScroll: true });
 			};
 		}
 		dialog._nsmaxFocusBack = document.activeElement;
 		// WebKit 打开弹出层时可能先执行自动聚焦；先记住并锁住原位置，避免聚焦滚动后才记下错误位置。
 		nsmaxMobileLock(dialog, true);
-		try { dialog.showPopover(); } catch (error) { nsmaxMobileLock(dialog, false); throw error; }
+		try {
+			// 看大图的弹层铺满整个窗口（bare），没有「外面」，也有自己的收回动画
+			if (!bare) dialog._nsmaxShield = nsmaxLayerShield(dialog);
+			dialog.showPopover();
+		} catch (error) {
+			dialog._nsmaxShield?.remove();
+			dialog._nsmaxShield = null;
+			nsmaxMobileLock(dialog, false);
+			throw error;
+		}
 		dialog.setAttribute("open", "");
 		nsmaxLayers.push(dialog);
 		window.addEventListener("keydown", nsmaxLayerKey);

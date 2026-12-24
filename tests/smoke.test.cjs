@@ -452,7 +452,7 @@ test("手机版块导航：菜单保留真实链接并支持 Escape 关闭", asy
 		assert.equal(await page.locator('dialog.nsmax-mobile-nav').isVisible(),true);
 		assert.ok(await page.locator('.nsmax-mobile-nav a[href*="/categories/"]').count()>=7);
 		await page.keyboard.press('Escape');
-		assert.equal(await page.locator('dialog.nsmax-mobile-nav').isVisible(),false);
+		await page.locator('dialog.nsmax-mobile-nav').waitFor({state:'hidden'});
 		assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
 		assert.deepEqual(errors,[]);
 	} finally {await context.close();}
@@ -544,12 +544,12 @@ test("设置弹窗：完整设置、关于说明和检查更新按需打开，�
 		assert.ok((await host.locator('dialog').boundingBox()).width<=940);
 		assert.deepEqual(await page.locator('#nsk-body').boundingBox(),before);
 		await host.getByRole('button',{name:'关闭',exact:true}).click();
-		assert.equal(await host.locator('dialog').isVisible(),false);
+		await host.locator('dialog').waitFor({state:'hidden'});
 		assert.deepEqual(await page.locator('#nsk-body').boundingBox(),before);
 		await page.getByRole('button',{name:'NodeSeek Max 设置',exact:true}).click();
 		assert.equal(await page.locator('#nspp-settings').count(),1);
 		await page.keyboard.press('Escape');
-		assert.equal(await host.locator('dialog').isVisible(),false);
+		await host.locator('dialog').waitFor({state:'hidden'});
 		assert.deepEqual(errors,[]);
 	}finally{await context.close();}
 });
@@ -588,7 +588,7 @@ test("手机关于弹窗：无横向溢出且检查更新能返回结果",async(
 		assert.equal(await host.getByRole('button',{name:'检查更新',exact:true}).isEnabled(),true);
 		assert.ok(await host.locator('input,select,textarea').count()>0);
 		await host.getByRole('button',{name:'关闭',exact:true}).click();
-		assert.equal(await host.locator('dialog').isVisible(),false);
+		await host.locator('dialog').waitFor({state:'hidden'});
 		assert.deepEqual(errors,[]);
 	}finally{await context.close();}
 });
@@ -798,7 +798,7 @@ test("头像与用户名悬停：仅一张资料卡且均含头像、按需请�
 		assert.equal(await page.locator('.nsmax-person-pop .nsmax-person-head img').count(),1);
 		assert.equal(Object.keys(calls).filter(path=>path.includes('/getInfo/')).length,1);
 		await page.keyboard.press('Escape');
-		assert.equal(await page.locator('.nsmax-person-pop').count(),0);
+		await page.waitForFunction(()=>!document.querySelector('.nsmax-person-pop'));
 		await page.mouse.move(5,5);
 		const nameLink=page.locator('ul.post-list>li .info-author a').first();
 		await nameLink.hover();
@@ -866,7 +866,7 @@ test("老浏览器没有 AbortSignal.any / AbortSignal.timeout（Safari 17.4 以
 		await page.locator('.post-list-item .post-title a').first().hover();
 		await page.waitForSelector('dialog.nspp-post-preview article');
 		await page.keyboard.press('Escape');
-		assert.equal(await page.locator('dialog.nspp-post-preview').isVisible(),false);
+		await page.locator('dialog.nspp-post-preview').waitFor({state:'hidden'});
 		assert.deepEqual(errors,[]);
 	}finally{await context.close();}
 });
@@ -883,7 +883,7 @@ test("帖子悬停预览：SB 卡片表面与标题色、按需读取、Escape �
 			assert.equal(style.radius,'12px');
 			assert.equal(style.title,dark?'rgb(242, 243, 248)':'rgb(28, 28, 30)');
 			await page.keyboard.press('Escape');
-			assert.equal(await page.locator('dialog.nspp-post-preview').isVisible(),false);
+			await page.locator('dialog.nspp-post-preview').waitFor({state:'hidden'});
 			assert.deepEqual(errors,[]);
 		}finally{await context.close();}
 	}
@@ -7725,7 +7725,9 @@ test("v1.8.40 对话框不用 showModal（模态会让整页每个元素重算�
 		});
 		assert.deepEqual(opened, { popover: true, modal: false, open: true, attr: true, onTop: true, focusInside: true, modalCalls: 0 });
 		await page.keyboard.press("Escape");
+		// 关掉是当场的（open 没了、焦点回去），画面淡出约 0.12 秒后弹出层才收起（2026-12-24）
 		await page.waitForFunction(() => !document.getElementById("nspp-settings").shadowRoot.querySelector("dialog").open);
+		await page.waitForFunction(() => !document.getElementById("nspp-settings").shadowRoot.querySelector("dialog").hasAttribute("data-nsmax-leaving"));
 		const closed = await page.evaluate(() => {
 			const dialog = document.getElementById("nspp-settings").shadowRoot.querySelector("dialog");
 			return { popover: dialog.matches(":popover-open"), visible: dialog.getClientRects().length > 0, focusBack: document.activeElement?.matches(".nsmax-header-action[data-nsmax-own-header='settings']") ?? false };
@@ -7775,7 +7777,7 @@ test("v1.8.40 页面切换动画的伪元素规则都写上 html（不写的话�
 		});
 		const transitions = selectors.filter((s) => s.includes("::view-transition"));
 		assert.ok(transitions.length >= 3, "有过渡规则");
-		assert.deepEqual(transitions.filter((s) => s.split(",").some((part) => !/^\s*html::view-transition/.test(part))), [], "都以 html 开头");
+		assert.deepEqual(transitions.filter((s) => s.split(",").some((part) => !/^\s*html(?:\[data-nsmax-[\w-]+\])?::view-transition/.test(part))), [], "都以 html 开头");
 		assert.deepEqual(selectors.filter((s) => /\.post-info \*?::(before|after)\s*$/.test(s) || /\.post-info \*::(before|after)/.test(s)), [], "列表信息行没有 *::before / *::after");
 		assert.deepEqual(selectors.filter((s) => /nsmax-tabs-container/.test(s)), [], "没有给 .tabs / .tabset 的旧规则");
 		assert.deepEqual(errors, []);

@@ -12,6 +12,8 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
    const {context,page,errors}=await open(browser,"https://www.nodeseek.com/new-discussion",{html:P.newPostPage({mobile:true}),seed,device:{...devices["iPhone 13"],viewport:{width,height}}});
    try{
     await ready(page);await page.locator(".nsmax-lucky-trigger").tap();const dialog=page.getByRole("dialog",{name:"一键抽奖",exact:true});
+    // 打开的动画放完再量：平移途中的坐标是小数，44px 会量成 43.99997
+    await dialog.waitFor();await dialog.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished)));
     const controls=await dialog.locator(".nsmax-dialog-close,.nsmax-dialog-button,.nsmax-lucky-chip,.nsmax-lucky-input:not([type=checkbox]),.nsmax-lucky-check").evaluateAll(nodes=>nodes.filter(e=>e.getClientRects().length).map(e=>({name:e.getAttribute("aria-label")||e.textContent.trim()||e.type,width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height})));
     assert.ok(controls.length>=10);assert.ok(controls.every(e=>e.height>=44&&e.width>=44),JSON.stringify({width,height,controls}));
     const value=await dialog.locator('input[type="datetime-local"]').inputValue();await dialog.getByRole("button",{name:"48 小时后",exact:true}).tap();

@@ -5248,7 +5248,9 @@ html[data-nsmax-theme] #nsk-body-left > .credit-table table td:nth-child(3) {
 }
 html[data-nsmax-theme] #nsk-body-left > .credit-table table td:nth-child(4) {
   color: var(--text-muted) !important;
-  font-family: var(--font-mono) !important;
+  /* 「2026/10/13 上午6:38:58」中间有中文，用正文字体 */
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 12.5px !important;
 }
 @media (max-width: 640px) {
@@ -7809,7 +7811,7 @@ html[data-nsmax-theme] #left-slide-panel .user-card-container .user-card .notify
   border-radius: var(--r-pill) !important;
   background: var(--danger) !important;
   box-sizing: border-box !important;
-  color: #fff !important;
+  color: var(--on-danger) !important;
   font-size: 11px !important;
   font-weight: 600 !important;
   line-height: 16px !important;
@@ -7837,7 +7839,16 @@ html[data-nsmax-theme] dialog.nsmax-mobile-nav:is(#nsmax-lv, *):is(#nsmax-b, *) 
   overscroll-behavior: contain !important;
 }
 html[data-nsmax-theme][data-nsmax-motion] dialog.nsmax-mobile-nav[open]:is(#nsmax-lv, *):is(#nsmax-b, *) {
-  animation: nsmax-drawer-left-in 180ms var(--ease-drawer) both !important;
+  animation: nsmax-drawer-left-in 240ms var(--ease-drawer) both !important;
+}
+html[data-nsmax-theme][data-nsmax-motion] dialog.nsmax-mobile-nav[data-nsmax-leaving]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  animation: nsmax-drawer-left-leave 200ms var(--ease-drawer) both !important;
+}
+html[data-nsmax-theme][data-nsmax-motion] dialog.nsmax-mobile-nav[data-nsmax-leaving]:is(#nsmax-lv, *):is(#nsmax-b, *)::backdrop {
+  animation: nsmax-backdrop-leave 200ms var(--ease-out) both !important;
+}
+@keyframes nsmax-drawer-left-leave {
+  to { transform: translateX(-100%); }
 }
 html[data-nsmax-theme][data-nsmax-motion] dialog.nsmax-mobile-nav[open]:is(#nsmax-lv, *):is(#nsmax-b, *)::backdrop {
   animation: nsmax-backdrop-in 150ms var(--ease-out) both !important;
@@ -9329,6 +9340,10 @@ html[data-nsmax-theme] .nspp-messages-top .nsmax-notice-tools input:focus:is(#ns
   border-color: var(--field-focus) !important;
   outline: 3px solid var(--field-ring) !important;
   outline-offset: 0 !important;
+}
+/* 「刷新」的图标只在手机上用（mobile.css），电脑上照旧是文字 */
+html[data-nsmax-theme] .nspp-messages-top .nsmax-notice-refresh > svg:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  display: none !important;
 }
 /* 刷新、全部已读：sb.sb .profile-toolbar 右侧的小胶囊——3px 12px、深一级细线、12.5px 弱化字；悬停墨色实底 */
 html[data-nsmax-theme] .nspp-messages-top :is(.nsmax-notice-tools, .nspp-messages-top-actions) > button:is(#nsmax-lv, *):is(#nsmax-b, *) {
@@ -12816,7 +12831,7 @@ html[data-nsmax-theme] dialog.nsmax-dialog:is(#nsmax-lv, *):is(#nsmax-b, *) {
   font-size: 14px !important;
   line-height: 1.6 !important;
 }
-html[data-nsmax-theme] dialog.nsmax-dialog[open]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+html[data-nsmax-theme] dialog.nsmax-dialog:is([open], [data-nsmax-leaving]):is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: flex !important;
   flex-direction: column !important;
 }
@@ -13233,7 +13248,9 @@ html[data-nsmax-theme] .nsmax-checkin .nsmax-checkin-stats > div:is(#nsmax-lv, *
 html[data-nsmax-theme] .nsmax-checkin .nsmax-checkin-stats dd:is(#nsmax-lv, *):is(#nsmax-b, *) {
   margin: 0 !important;
   color: var(--text-strong) !important;
-  font-family: var(--font-mono) !important;
+  /* 「第 11872」「2 鸡腿」「1 天」是中文和数字混排，用正文字体 */
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 17px !important;
   font-weight: 600 !important;
   line-height: 1.4 !important;
@@ -15413,7 +15430,9 @@ html[data-nsmax-theme][data-nsmax-page="fans"] .nsmax-member-stats:is(#nsmax-lv,
   min-width: 0 !important;
   overflow: hidden !important;
   color: var(--text-muted) !important;
-  font-family: var(--font-mono) !important;
+  /* 中文和数字混排的一行用正文字体（2026-12-24）：等宽字体里的空格、斜杠、数字都宽一截，夹在中文中间松松垮垮；等宽只留给纯数字 */
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 12.5px !important;
   line-height: 1.4 !important;
   text-overflow: ellipsis !important;
@@ -15800,7 +15819,8 @@ html[data-nsmax-theme] .nsmax-progress-item-label:is(#nsmax-lv, *) {
 }
 html[data-nsmax-theme] .nsmax-progress-item-num:is(#nsmax-lv, *) {
   color: var(--text-muted) !important;
-  font-family: var(--font-mono) !important;
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
   font-size: 12px !important;
   white-space: nowrap !important;
 }
@@ -16235,7 +16255,7 @@ html[data-nsmax-theme] body > svg[aria-hidden=true][style*="height:0"]:is(#nsmax
    标题下面一行作者（18px 头像 + 名字）· 分类 · 发帖时间，底部浏览 / 回复数和「打开原帖」：卡片一弹出来就有内容，
    不再是一个标题 + 一片灰条。加载中只有骨架（4 行），慢了才在上面补一句；正文到了淡入，
    比卡片长时底部渐隐提示还能滚。整张卡片是上下三段（头 / 正文 / 底），正文区自己滚，头和底不跟着滚走。 */
-html[data-nsmax-theme] dialog.nspp-post-preview[open]:not([hidden]):is(#nsmax-lv, *):is(#nsmax-b, *) {
+html[data-nsmax-theme] dialog.nspp-post-preview:is([open]:not([hidden]), [data-nsmax-leaving]):is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: flex !important;
   flex-direction: column !important;
   width: min(420px, calc(100vw - 28px)) !important;
@@ -18651,13 +18671,14 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-head > h2.nsmax-editor-heading:i
   html[data-nsmax-theme]:not([data-nsmax-touch])[data-nsmax-page="auth"] [data-nsmax-auth-app] .pure-radio > span:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     font-size: 13px !important;
   }
-  html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:is(:first-child, :last-child):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *),
+  html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:first-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *),
   html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:first-child a:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     font-family: var(--font-mono) !important;
     font-variant-numeric: tabular-nums !important;
   }
   html[data-nsmax-theme]:not([data-nsmax-touch]) .ruling-log table td:last-child:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     color: var(--text-muted) !important;
+    font-variant-numeric: tabular-nums !important;
   }
 }
 /* 排行榜前三名的名次数字：浅色下原来的橙、黄在白底上几乎看不清（对比度 2.8 / 1.9），手机和窄窗口也换成深一档的颜色 */
