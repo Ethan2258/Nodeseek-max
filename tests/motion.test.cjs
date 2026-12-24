@@ -17,6 +17,8 @@ const held=page=>page.evaluate(()=>window.__held);
 const watch=(page,find,read,ms)=>page.evaluate(`window.__watch(${find},${read},${ms||900})`);
 const frames=page=>page.evaluate(()=>window.__done);
 const panel='()=>document.getElementById("nspp-settings")?.shadowRoot?.querySelector("dialog")';
+// 打开的动画放完（不按固定毫秒等，机器慢也不会量在半路上）
+const settled=(page,find)=>page.waitForFunction(`(()=>{const e=(${find})();return e&&e.getAnimations().every(a=>a.playState==="finished")})()`);
 const openSettings=page=>page.getByRole("button",{name:"NodeSeek Max 设置",exact:true}).click();
 let chromium;
 test.before(async()=>{chromium=await launch();});
@@ -106,20 +108,20 @@ test("电脑：设置、屏蔽词菜单、深浅色菜单、抽奖弹窗、资�
  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...desktop(),html:P.listPage(),init:watcher});
  try{
   await ready(page);
-  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(300);
+  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await settled(page,panel);
   await watch(page,panel,fade);await page.keyboard.press("Escape");
   const mid=await page.evaluate(`(()=>{const d=(${panel})();return{open:d.open,inert:d.inert,focus:document.activeElement?.getAttribute("aria-label")}})()`);
   assert.equal(mid.open,false,"关掉是当场的");assert.equal(mid.focus,"NodeSeek Max 设置");
   faded(await frames(page),"设置");
   // 淡出途中再打开
-  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(250);
+  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await settled(page,panel);
   await page.evaluate(`(()=>{const d=(${panel})();d.close();document.querySelector('[aria-label="NodeSeek Max 设置"]').click()})()`);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(500);await settled(page,panel);
   assert.deepEqual(await page.evaluate(`(()=>{const d=(${panel})(),s=getComputedStyle(d);return{open:d.open,inert:d.inert,opacity:s.opacity,display:s.display,leaving:d.hasAttribute("data-nsmax-leaving"),inline:d.style.display}})()`),{open:true,inert:false,opacity:"1",display:"flex",leaving:false,inline:""});
   await page.keyboard.press("Escape");await page.waitForFunction(`!(${panel})().matches(":popover-open")`);
   for(const [name,kind] of [["关键词屏蔽","keywords"],["深浅色","colors"]]){
    const button=page.getByRole("button",{name,exact:true});
-   await button.click();await page.waitForSelector(`.nsmax-pop[data-kind=${kind}]`);await page.waitForTimeout(250);
+   await button.click();await page.waitForSelector(`.nsmax-pop[data-kind=${kind}]`);await settled(page,'()=>document.querySelector(".nsmax-pop")');
    await watch(page,'()=>document.querySelector(".nsmax-pop")',fade);await page.keyboard.press("Escape");
    assert.equal(await button.getAttribute("aria-expanded"),"false");
    faded(await frames(page),name);
@@ -140,7 +142,7 @@ test("电脑：设置、屏蔽词菜单、深浅色菜单、抽奖弹窗、资�
   await ready(post.page);
   await post.page.mouse.move(5,5);
   await post.page.locator(".nsmax-author-who a, .nsmax-author-name").first().hover();
-  await post.page.waitForSelector(".nsmax-person-pop");await post.page.waitForTimeout(250);
+  await post.page.waitForSelector(".nsmax-person-pop");await settled(post.page,'()=>document.querySelector(".nsmax-person-pop")');
   await watch(post.page,'()=>document.querySelector(".nsmax-person-pop")',fade);await post.page.keyboard.press("Escape");
   faded(await frames(post.page),"资料卡");
   assert.equal(await post.page.locator(".nsmax-person-pop").count(),0);
@@ -159,7 +161,7 @@ test("换深浅色：底色、标题、版块文字同一帧一起变，不会�
    for(const name of ["深色","浅色"]){
     await page.getByRole("button",{name:"深浅色",exact:true}).click();
     const item=page.getByRole("menuitemradio",{name,exact:true});
-    await item.waitFor();await page.waitForTimeout(250);
+    await item.waitFor();await settled(page,'()=>document.querySelector(".nsmax-pop")');
     await watch(page,"()=>document.body",look);await item.click();
     const seen=[...new Set(await frames(page))];
     assert.equal(seen.length,2,`${mobile?"手机":"电脑"} ${reducedMotion} 换到${name}：只有换之前、换之后两种样子 ${JSON.stringify(seen)}`);
@@ -167,7 +169,7 @@ test("换深浅色：底色、标题、版块文字同一帧一起变，不会�
    }
    await page.waitForFunction(()=>!document.documentElement.hasAttribute("data-nsmax-color-switch"));
    // 在设置里选：面板和后面的页面也是同一帧一起变
-   await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(400);
+   await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await settled(page,panel);
    const both='(e,s)=>[getComputedStyle(document.body).backgroundColor,s.backgroundColor,getComputedStyle(e.querySelector("h2")).color].join(" | ")';
    await watch(page,panel,both);await page.locator("#nspp-settings").getByRole("radio",{name:"深色",exact:true}).click();
    const seen=[...new Set(await frames(page))];
