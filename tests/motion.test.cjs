@@ -10,6 +10,10 @@ const phone=(width=390,height=844)=>({viewport:{width,height},device:{...devices
 const engines=(process.env.NSMAX_MOBILE_ENGINES||"chromium,webkit").split(",");
 // 从现在起每一帧记一次某个元素的样子（在页面里量，不受测试进程快慢影响）：__watch(找元素的函数, 记什么) → __frames()
 const watcher=`window.__watch=(find,read,ms=900)=>{const out=[];const t0=performance.now();window.__done=new Promise(done=>{const tick=()=>{const e=find();out.push(e&&e.getClientRects().length?read(e,getComputedStyle(e)):null);if(performance.now()-t0<ms)requestAnimationFrame(tick);else done(out)};requestAnimationFrame(tick)})}`;
+// 把动画定在某一刻再量：__hold(找元素的函数, [第几毫秒…], 记什么)。CI 上的 WebKit 用软件画，第一帧能有几百毫秒，短动画整个夹在两帧之间，逐帧记什么也看不到
+const holder=`window.__hold=(find,at,read)=>{window.__held=(async()=>{for(let i=0;i<600;i++){const e=find(),list=e&&e.getClientRects().length?e.getAnimations().filter(a=>a.effect.getComputedTiming().duration>0):[];if(list.length){const all=[...list,...(document.querySelector(".global-mask")?.getAnimations()||[])],out=[];for(const ms of at){for(const a of all){a.pause();a.currentTime=ms}out.push(read(e,getComputedStyle(e)))}for(const a of all)a.play();return out}await new Promise(r=>requestAnimationFrame(r))}return null})();}`;
+const hold=(page,find,at,read)=>page.evaluate(`window.__hold(${find},${JSON.stringify(at)},${read})`);
+const held=page=>page.evaluate(()=>window.__held);
 const watch=(page,find,read,ms)=>page.evaluate(`window.__watch(${find},${read},${ms||900})`);
 const frames=page=>page.evaluate(()=>window.__done);
 const panel='()=>document.getElementById("nspp-settings")?.shadowRoot?.querySelector("dialog")';
@@ -60,7 +64,7 @@ test("有新版本的提示框：点「稍后提醒」、点外面、按 Esc 都
  const newer=`{const at=window.GM_xmlhttpRequest;window.GM_xmlhttpRequest=details=>/\\.meta\\.js/.test(details.url)?(setTimeout(()=>details.onload({status:200,responseText:"// ==UserScript==\\n// @version 99.0.0\\n// ==/UserScript=="}),0),{abort(){}}):at(details);}`;
  for(const device of [desktop(),phone()]){
   const touch=!!device.device;
-  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...device,html:P.listPage(),scriptSource:newer+require("node:fs").readFileSync(require("node:path").join(__dirname,"../nodeseek-max.user.js"),"utf8")});
+  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...device,html:P.listPage(),scriptSource:newer+require("node:fs").readFileSync(process.env.NSMAX_SCRIPT_PATH||require("node:path").join(__dirname,"../nodeseek-max.user.js"),"utf8")});
   const box=page.locator(".nspp-confirm-dialog");
   const ask=async()=>{
    await openSettings(page);
@@ -178,26 +182,29 @@ for(const engine of engines){
  test.before(async()=>{browser=engine==="webkit"?await webkit.launch():await launch();});
  test.after(async()=>{await browser?.close();});
  test(`${engine} 手机：设置从底下滑上来、滑下去；侧滑菜单整块平移、遮罩淡入淡出；面板跟着手指走，划够了关、没划够弹回去`,async()=>{
-  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{...phone(),html:P.listPage({mobile:true}),init:watcher});
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{...phone(),html:P.listPage({mobile:true}),init:holder});
   try{
    await ready(page);
    const top='(e)=>Math.round(e.getBoundingClientRect().top)';
-   await watch(page,panel,top,1500);await openSettings(page);
-   const up=(await frames(page)).filter(v=>v!==null);
-   assert.ok(up.some(v=>v>40&&v<840),`打开时从底下滑上来 ${JSON.stringify(up)}`);assert.equal(up.at(-1),0);
-   await watch(page,panel,top,1200);await page.evaluate(`(${panel})().close()`);
-   const down=await frames(page),end=down.indexOf(null);
-   assert.ok(end>0&&down.slice(0,end).some(v=>v>40),`关掉时滑下去再收走 ${JSON.stringify(down)}`);
-   const drawer=page.locator("#left-slide-panel"),menu=page.getByRole("button",{name:"打开菜单",exact:true});
+   await hold(page,panel,[0,60],top);await openSettings(page);
+   const up=await held(page);
+   assert.ok(up&&up[0]>=840&&up[1]>40&&up[1]<up[0],`打开时从底下滑上来 ${JSON.stringify(up)}`);
+   await page.waitForFunction(`(${panel})().getBoundingClientRect().top===0`);
+   await page.evaluate(`(${panel})().close();window.__hold(${panel},[0,60],${top})`);
+   const down=await held(page);
+   assert.ok(down&&down[0]===0&&down[1]>40,`关掉时滑下去再收走 ${JSON.stringify(down)}`);
+   await page.waitForFunction(`!(${panel})().getClientRects().length`);
+   const drawer=page.locator("#left-slide-panel"),menu=page.getByRole("button",{name:"打开菜单",exact:true}),side='()=>document.getElementById("left-slide-panel")';
    const state='(e)=>{const m=document.querySelector(".global-mask"),s=getComputedStyle(m);return{x:Math.round(e.getBoundingClientRect().left),left:e.offsetLeft,hidden:getComputedStyle(e).visibility==="hidden",mask:s.visibility==="hidden"?0:+(+s.opacity).toFixed(2)}}';
-   await watch(page,'()=>document.getElementById("left-slide-panel")',state,1200);await menu.tap();
-   const slid=await frames(page);
-   assert.ok(slid.some(v=>v.x<-20&&v.x>-290),`打开时一路滑进来 ${JSON.stringify(slid)}`);
-   assert.ok(slid.some(v=>v.mask>0.05&&v.mask<0.95),`遮罩淡入 ${JSON.stringify(slid)}`);
-   assert.ok(slid.every(v=>v.left===0),"动的是平移，不是 left（不用每帧重新排版）");
-   assert.deepEqual(slid.at(-1),{x:0,left:0,hidden:false,mask:1});
-   const touch=(type,x,y)=>drawer.dispatchEvent(type,{touches:type==="touchend"?[]:[{identifier:0,clientX:x,clientY:y}],changedTouches:[{identifier:0,clientX:x,clientY:y}]});
    const now=()=>page.evaluate(`(${state})(document.getElementById("left-slide-panel"))`);
+   await hold(page,side,[0,40],state);await menu.tap();
+   const slid=await held(page);
+   assert.ok(slid&&slid[0].x<=-300&&slid[1].x<-20&&slid[1].x>-290,`打开时一路滑进来 ${JSON.stringify(slid)}`);
+   assert.ok(slid[0].mask===0&&slid[1].mask>0.05&&slid[1].mask<0.95,`遮罩淡入 ${JSON.stringify(slid)}`);
+   assert.ok(slid.every(v=>v.left===0&&!v.hidden),"动的是平移，不是 left（不用每帧重新排版）");
+   await page.waitForFunction(()=>!document.getElementById("left-slide-panel").getAnimations().length&&!document.querySelector(".global-mask").getAnimations().length);
+   assert.deepEqual(await now(),{x:0,left:0,hidden:false,mask:1});
+   const touch=(type,x,y)=>drawer.dispatchEvent(type,{touches:type==="touchend"?[]:[{identifier:0,clientX:x,clientY:y}],changedTouches:[{identifier:0,clientX:x,clientY:y}]});
    // 划一点点就松手：跟着走了 40px，再弹回原位
    await touch("touchstart",250,300);await touch("touchmove",240,301);await touch("touchmove",200,303);
    const little=await now();assert.equal(little.x,-40,JSON.stringify(little));assert.ok(little.mask<0.95,JSON.stringify(little));
@@ -210,11 +217,12 @@ for(const engine of engines){
    // 划够了：从手指停的地方接着滑出去，不跳回来再走
    await touch("touchstart",250,300);await touch("touchmove",240,301);await touch("touchmove",120,303);
    assert.equal((await now()).x,-120);
-   await watch(page,'()=>document.getElementById("left-slide-panel")',state,1000);await touch("touchend",120,303);
-   const out=await frames(page);
+   await hold(page,side,[0,60],state);await touch("touchend",120,303);
+   const out=await held(page);
    assert.equal(await drawer.getAttribute("aria-modal"),"false");
-   assert.ok(out.every(v=>v.x<=-119),`接着往外滑 ${JSON.stringify(out)}`);
-   assert.ok(out.at(-1).hidden&&out.at(-1).x<=-300&&out.at(-1).mask===0,JSON.stringify(out.at(-1)));
+   assert.ok(out&&Math.abs(out[0].x+120)<=1&&out[1].x<-130&&!out[1].hidden,`接着往外滑 ${JSON.stringify(out)}`);
+   await page.waitForFunction(()=>getComputedStyle(document.getElementById("left-slide-panel")).visibility==="hidden");
+   const gone=await now();assert.ok(gone.x<=-300&&gone.mask===0,JSON.stringify(gone));
    await page.waitForFunction(()=>document.body.style.position!=="fixed");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
