@@ -183,11 +183,13 @@
 	function mountHeaderActions(ctx, colors) {
 		const { signal } = ctx;
 		let pop = null;
+		let left = null;
 		const close = (focusBack) => {
 			if (!pop) return;
 			const { element, anchor } = pop;
 			pop = null;
-			element.remove();
+			left = element;
+			nsmaxLeave(element, null, () => element.remove());
 			anchor.setAttribute("aria-expanded", "false");
 			if (focusBack) anchor.focus?.({ preventScroll: true });
 		};
@@ -195,6 +197,8 @@
 			const same = pop?.anchor === anchor;
 			close(false);
 			if (same) return;
+			// 换开另一个菜单：前一个不再慢慢淡出，马上让位
+			if (left) nsmaxLeaveNow(left);
 			const element = document.createElement("div");
 			element.className = "nsmax-pop";
 			element.setAttribute("popover", "manual");

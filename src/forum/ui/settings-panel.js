@@ -152,6 +152,8 @@
 		const style = element$1("style", settings_sb_default + loading_default);
 		const syncHost = () => host.toggleAttribute("data-dark", document.documentElement.hasAttribute("data-nsmax-dark") || document.body.classList.contains("dark-layout"));
 		syncHost();
+		// 开着设置换深浅色（在这里选的，或者系统到点自己换）：面板和页面同一下换
+		nsmaxColorRoots.set(shadow, syncHost);
 		const launch = element$1("button");
 		launch.type = "button";
 		launch.append(toolIcon("settings"));

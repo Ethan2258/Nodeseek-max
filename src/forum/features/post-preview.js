@@ -158,7 +158,9 @@
 			request?.abort();
 			clearTimeout(slowTimer);
 			keepOpen();
-			view.close();
+			// 手机上是弹出层，close() 自己带退场；电脑上是悬停卡片，在这里淡出
+			if (view.open && !view.matches(":popover-open")) nsmaxLeave(view, () => view.close());
+			else view.close();
 			view.hidden = true;
 		};
 		document.addEventListener("keydown", event => {
@@ -448,6 +450,7 @@
 				if (closeImage) return;
 				keepOpen();
 				if (!view.hidden && source === link) return;
+				nsmaxLeaveNow(view);
 				source = link;
 				// 今日热门那一行的链接里除了标题还有名次和浏览数，只取标题（以前卡片标题成了「3日榜热帖……960」）
 				title.textContent = (link.querySelector(":scope > .nsmax-hot-text") || link).textContent?.trim() || "打开原帖";

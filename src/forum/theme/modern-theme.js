@@ -1,3 +1,31 @@
+	// 有自己 shadow root 的界面（设置面板）登记在这里：换颜色时和页面同一下换，它里面的过渡也跳到终点
+	var nsmaxColorRoots = new Map();
+	// 换深浅色（2026-12-24）：以前底色当场就换，标题、链接、按钮的文字颜色却各自带着 0.12 秒的过渡慢慢变，中间那一下深底配深字、浅底配浅字，
+	// 整页闪一下。现在各处的过渡直接跳到终点，新旧两张画面整页一起淡过去（浏览器的视图过渡）；不支持的浏览器、没开动效时整页一下子换好
+	function nsmaxFadeColors(apply) {
+		const root = document.documentElement;
+		const change = () => {
+			apply();
+			for (const sync of nsmaxColorRoots.values()) sync();
+			if (typeof document.getAnimations !== "function") return;
+			// 文字颜色是继承的：外层的过渡跳到终点，里层才跟着开始自己的过渡，要多收几遍（实测两三遍就没有了）
+			for (let pass = 0; pass < 6; pass++) {
+				const running = [document, ...nsmaxColorRoots.keys()].flatMap((scope) => scope.getAnimations()).filter((animation) => "transitionProperty" in animation);
+				if (!running.length) break;
+				for (const animation of running) nsmaxTry("finishTransition", () => animation.finish());
+			}
+		};
+		if (nsmaxCalmMotion() || typeof document.startViewTransition !== "function") {
+			change();
+			return;
+		}
+		// 顶栏、侧栏在换页时各是单独一层（view-transition-name，见 first-paint.js）；这里要整页一起淡，换色期间合回一层
+		const mark = String(Date.now() + Math.random());
+		root.setAttribute("data-nsmax-color-switch", mark);
+		const fade = document.startViewTransition(change);
+		fade.ready.catch(() => {});
+		fade.finished.catch(() => {}).then(() => { if (root.getAttribute("data-nsmax-color-switch") === mark) root.removeAttribute("data-nsmax-color-switch"); });
+	}
 	var modernTheme = {
 		id: "modern-theme",
 		alwaysEnabled: true,
@@ -258,7 +286,7 @@
 				ctx.signal.addEventListener("abort", () => bodyClass.disconnect(), { once: true });
 			}
 			media.addEventListener("change", () => {
-				if (colorMode === "system") applyColorMode();
+				if (colorMode === "system") nsmaxFadeColors(applyColorMode);
 			}, { signal: ctx.signal });
 			const colors = {
 				get: () => colorMode,
@@ -266,7 +294,10 @@
 					colorMode = mode;
 					ctx.set("colorMode", mode);
 					ctx.set("autoDark", false);
-					applyColorMode();
+					// 换了模式、颜色其实不变（浅色换成跟随系统、系统也是浅色）时不用过渡
+					const dark = mode === "site" ? null : nsmaxColorModeIsDark(mode, media);
+					if (dark === root.hasAttribute("data-nsmax-dark")) applyColorMode();
+					else nsmaxFadeColors(applyColorMode);
 				}
 			};
 			nsmaxLiveColors = colors;

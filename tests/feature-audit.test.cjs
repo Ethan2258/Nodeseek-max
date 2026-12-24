@@ -137,7 +137,8 @@ test("输入法候选词还开着时按 Esc：关键词弹窗、资料卡备注�
 		await imeEscape(pop.getByRole("textbox", { name: "要屏蔽的关键词" }));
 		assert.equal(await pop.count(), 1, "关键词弹窗还开着");
 		await page.keyboard.press("Escape");
-		assert.equal(await pop.count(), 0, "真按 Esc 关掉");
+		// 真按 Esc 关掉（淡出约 0.12 秒后从页面上拿掉）
+		await pop.waitFor({ state: "detached" });
 
 		await page.locator("ul.post-list>li .info-author a").first().hover();
 		await page.waitForSelector(".nsmax-person-pop dd");

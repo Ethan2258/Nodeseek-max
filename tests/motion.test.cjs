@@ -1,0 +1,224 @@
+"use strict";
+// 打开、关闭、切换的顺畅度（2026-12-24）：弹窗后面的页面点不到、点外面能关；关掉时淡出不是一帧没了；手机上的设置、侧滑菜单滑进滑出、跟手；
+// 换深浅色整页一起变；手机上几处以前不一致的尺寸
+const test=require("node:test"),assert=require("node:assert/strict");
+const {webkit,devices}=require("playwright"),{launch,open}=require("./harness.cjs"),P=require("./fixtures/pages.cjs");
+const ready=p=>p.waitForFunction(()=>performance.getEntriesByName("nsmax:deferred-start").length&&!document.documentElement.hasAttribute("data-nsmax-mounting"));
+const seed={"nsmax:migrate:font-sbsb":true,"nspp:settings:www.nodeseek.com":{"attendance":{enabled:false},"modern-theme":{font:"system"}}};
+const desktop=(width=1440,height=900)=>({viewport:{width,height},seed});
+const phone=(width=390,height=844)=>({viewport:{width,height},device:{...devices["iPhone 13"],viewport:{width,height}},seed});
+const engines=(process.env.NSMAX_MOBILE_ENGINES||"chromium,webkit").split(",");
+// 从现在起每一帧记一次某个元素的样子（在页面里量，不受测试进程快慢影响）：__watch(找元素的函数, 记什么) → __frames()
+const watcher=`window.__watch=(find,read,ms=900)=>{const out=[];const t0=performance.now();window.__done=new Promise(done=>{const tick=()=>{const e=find();out.push(e&&e.getClientRects().length?read(e,getComputedStyle(e)):null);if(performance.now()-t0<ms)requestAnimationFrame(tick);else done(out)};requestAnimationFrame(tick)})}`;
+const watch=(page,find,read,ms)=>page.evaluate(`window.__watch(${find},${read},${ms||900})`);
+const frames=page=>page.evaluate(()=>window.__done);
+const panel='()=>document.getElementById("nspp-settings")?.shadowRoot?.querySelector("dialog")';
+const openSettings=page=>page.getByRole("button",{name:"NodeSeek Max 设置",exact:true}).click();
+let chromium;
+test.before(async()=>{chromium=await launch();});
+test.after(async()=>{await chromium?.close();});
+
+test("电脑：开着设置点后面的帖子标题只关设置、不跳走，后面的行也不跟着悬停；点面板里面不关；抽奖弹窗有填的内容，点外面不关",async()=>{
+ const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...desktop(),html:P.listPage()});
+ try{
+  await ready(page);
+  const at=await page.locator(".post-list-item .post-title > a").nth(3).evaluate(e=>{const r=e.getBoundingClientRect();return{x:r.left+4,y:r.top+r.height/2};});
+  const behind=()=>page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest(".post-list-item"),at);
+  assert.equal(await behind(),true);
+  await openSettings(page);
+  await page.waitForFunction(`(${panel})()?.open`);
+  const box=await page.evaluate(`(()=>{const r=(${panel})().getBoundingClientRect();return{left:r.left,top:r.top,right:r.right}})()`);
+  assert.ok(at.x<box.left,"标题露在面板外面，点得到");
+  assert.equal(await behind(),false,"面板开着时后面的页面被挡住");
+  await page.mouse.click(box.left+200,box.top+24);
+  assert.equal(await page.evaluate(`(${panel})().open`),true,"点面板里面不关");
+  await page.mouse.click(at.x,at.y);
+  await page.waitForFunction(`!(${panel})().open`);
+  await page.waitForFunction(()=>!document.querySelector("[data-nsmax-leaving]"));
+  assert.equal(new URL(page.url()).pathname,"/","没有点进帖子");
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="NodeSeek Max 设置");
+  assert.equal(await behind(),true,"关掉以后照常能点");
+  assert.equal(await page.locator("[data-nsmax-shield]").count(),0);
+  assert.deepEqual(errors,[]);
+ }finally{await context.close();}
+ const draft=await open(chromium,"https://www.nodeseek.com/new-discussion",{...desktop(),html:P.newPostPage()});
+ try{
+  await ready(draft.page);
+  await draft.page.locator(".nsmax-lucky-trigger").click();
+  await draft.page.locator(".nsmax-lucky-dialog input[type=text]").first().fill("50 鸡腿");
+  await draft.page.mouse.click(60,250);
+  assert.equal(await draft.page.locator(".nsmax-lucky-dialog[open]").count(),1);
+  assert.equal(await draft.page.locator(".nsmax-lucky-dialog input[type=text]").first().inputValue(),"50 鸡腿");
+  await draft.page.keyboard.press("Escape");
+  await draft.page.waitForFunction(()=>!document.querySelector(".nsmax-lucky-dialog,[data-nsmax-shield]"));
+  assert.deepEqual(draft.errors,[]);
+ }finally{await draft.context.close();}
+});
+
+test("电脑：设置、屏蔽词菜单、深浅色菜单、抽奖弹窗、资料卡关掉时淡出再收走；淡出途中点不到、焦点已经还回去，马上再开也正常；减弱动态时当场收走",async()=>{
+ const fade='(e,s)=>+s.opacity';
+ const faded=(list,label)=>{
+  const gone=list.indexOf(null);
+  assert.ok(gone>0,`${label}：最后收走了 ${JSON.stringify(list)}`);
+  assert.ok(list.slice(0,gone).some(v=>v>0.02&&v<0.98),`${label}：中间有半透明的帧 ${JSON.stringify(list)}`);
+  assert.ok(list.slice(gone).every(v=>v===null),`${label}：收走以后不再闪出来 ${JSON.stringify(list)}`);
+ };
+ const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...desktop(),html:P.listPage(),init:watcher});
+ try{
+  await ready(page);
+  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(300);
+  await watch(page,panel,fade);await page.keyboard.press("Escape");
+  const mid=await page.evaluate(`(()=>{const d=(${panel})();return{open:d.open,inert:d.inert,focus:document.activeElement?.getAttribute("aria-label")}})()`);
+  assert.equal(mid.open,false,"关掉是当场的");assert.equal(mid.focus,"NodeSeek Max 设置");
+  faded(await frames(page),"设置");
+  // 淡出途中再打开
+  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(250);
+  await page.evaluate(`(()=>{const d=(${panel})();d.close();document.querySelector('[aria-label="NodeSeek Max 设置"]').click()})()`);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await page.evaluate(`(()=>{const d=(${panel})(),s=getComputedStyle(d);return{open:d.open,inert:d.inert,opacity:s.opacity,display:s.display,leaving:d.hasAttribute("data-nsmax-leaving"),inline:d.style.display}})()`),{open:true,inert:false,opacity:"1",display:"flex",leaving:false,inline:""});
+  await page.keyboard.press("Escape");await page.waitForFunction(`!(${panel})().matches(":popover-open")`);
+  for(const [name,kind] of [["关键词屏蔽","keywords"],["深浅色","colors"]]){
+   const button=page.getByRole("button",{name,exact:true});
+   await button.click();await page.waitForSelector(`.nsmax-pop[data-kind=${kind}]`);await page.waitForTimeout(250);
+   await watch(page,'()=>document.querySelector(".nsmax-pop")',fade);await page.keyboard.press("Escape");
+   assert.equal(await button.getAttribute("aria-expanded"),"false");
+   faded(await frames(page),name);
+   assert.equal(await page.locator(".nsmax-pop").count(),0);
+  }
+  // 两个菜单换着开：前一个马上让位，不叠在一起
+  await page.getByRole("button",{name:"关键词屏蔽",exact:true}).click();await page.waitForSelector(".nsmax-pop[data-kind=keywords]");
+  await page.getByRole("button",{name:"深浅色",exact:true}).click();
+  assert.deepEqual(await page.locator(".nsmax-pop").evaluateAll(list=>list.map(e=>e.dataset.kind)),["colors"]);
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);
+  assert.equal(await page.evaluate(`(()=>{const d=(${panel})();d.close();return d.matches(":popover-open")||d.getClientRects().length>0})()`),false,"减弱动态：当场收走");
+  assert.deepEqual(errors,[]);
+ }finally{await context.close();}
+ const post=await open(chromium,"https://www.nodeseek.com/post-1000-1",{...desktop(),html:P.postPage(),init:watcher});
+ try{
+  await ready(post.page);
+  await post.page.mouse.move(5,5);
+  await post.page.locator(".nsmax-author-who a, .nsmax-author-name").first().hover();
+  await post.page.waitForSelector(".nsmax-person-pop");await post.page.waitForTimeout(250);
+  await watch(post.page,'()=>document.querySelector(".nsmax-person-pop")',fade);await post.page.keyboard.press("Escape");
+  faded(await frames(post.page),"资料卡");
+  assert.equal(await post.page.locator(".nsmax-person-pop").count(),0);
+  assert.deepEqual(post.errors,[]);
+ }finally{await post.context.close();}
+});
+
+test("换深浅色：底色、标题、版块文字同一帧一起变，不会有深底配深字的一瞬间；换完不留标记，减弱动态时也一样",async()=>{
+ for(const reducedMotion of ["no-preference","reduce"])for(const size of [desktop(),phone()]){
+  const mobile=size.viewport.width<700;
+  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com/",{...size,html:P.listPage({mobile}),init:watcher});
+  try{
+   await page.emulateMedia({reducedMotion});
+   await ready(page);
+   const look='(e,s)=>[s.backgroundColor,getComputedStyle(document.querySelector(".post-list-item .post-title > a")).color,getComputedStyle(document.querySelector("#nsk-head ul.nav-menu>li>a, ul.mobile-nav a")).color].join(" | ")';
+   for(const name of ["深色","浅色"]){
+    await page.getByRole("button",{name:"深浅色",exact:true}).click();
+    const item=page.getByRole("menuitemradio",{name,exact:true});
+    await item.waitFor();await page.waitForTimeout(250);
+    await watch(page,"()=>document.body",look);await item.click();
+    const seen=[...new Set(await frames(page))];
+    assert.equal(seen.length,2,`${mobile?"手机":"电脑"} ${reducedMotion} 换到${name}：只有换之前、换之后两种样子 ${JSON.stringify(seen)}`);
+    assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute("data-nsmax-dark")),name==="深色");
+   }
+   await page.waitForFunction(()=>!document.documentElement.hasAttribute("data-nsmax-color-switch"));
+   // 在设置里选：面板和后面的页面也是同一帧一起变
+   await openSettings(page);await page.waitForFunction(`(${panel})()?.open`);await page.waitForTimeout(400);
+   const both='(e,s)=>[getComputedStyle(document.body).backgroundColor,s.backgroundColor,getComputedStyle(e.querySelector("h2")).color].join(" | ")';
+   await watch(page,panel,both);await page.locator("#nspp-settings").getByRole("radio",{name:"深色",exact:true}).click();
+   const seen=[...new Set(await frames(page))];
+   assert.equal(seen.length,2,`${mobile?"手机":"电脑"} ${reducedMotion} 在设置里换：${JSON.stringify(seen)}`);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }
+});
+
+for(const engine of engines){
+ let browser;
+ test.before(async()=>{browser=engine==="webkit"?await webkit.launch():await launch();});
+ test.after(async()=>{await browser?.close();});
+ test(`${engine} 手机：设置从底下滑上来、滑下去；侧滑菜单整块平移、遮罩淡入淡出；面板跟着手指走，划够了关、没划够弹回去`,async()=>{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{...phone(),html:P.listPage({mobile:true}),init:watcher});
+  try{
+   await ready(page);
+   const top='(e)=>Math.round(e.getBoundingClientRect().top)';
+   await watch(page,panel,top,1500);await openSettings(page);
+   const up=(await frames(page)).filter(v=>v!==null);
+   assert.ok(up.some(v=>v>40&&v<840),`打开时从底下滑上来 ${JSON.stringify(up)}`);assert.equal(up.at(-1),0);
+   await watch(page,panel,top,1200);await page.evaluate(`(${panel})().close()`);
+   const down=await frames(page),end=down.indexOf(null);
+   assert.ok(end>0&&down.slice(0,end).some(v=>v>40),`关掉时滑下去再收走 ${JSON.stringify(down)}`);
+   const drawer=page.locator("#left-slide-panel"),menu=page.getByRole("button",{name:"打开菜单",exact:true});
+   const state='(e)=>{const m=document.querySelector(".global-mask"),s=getComputedStyle(m);return{x:Math.round(e.getBoundingClientRect().left),left:e.offsetLeft,hidden:getComputedStyle(e).visibility==="hidden",mask:s.visibility==="hidden"?0:+(+s.opacity).toFixed(2)}}';
+   await watch(page,'()=>document.getElementById("left-slide-panel")',state,1200);await menu.tap();
+   const slid=await frames(page);
+   assert.ok(slid.some(v=>v.x<-20&&v.x>-290),`打开时一路滑进来 ${JSON.stringify(slid)}`);
+   assert.ok(slid.some(v=>v.mask>0.05&&v.mask<0.95),`遮罩淡入 ${JSON.stringify(slid)}`);
+   assert.ok(slid.every(v=>v.left===0),"动的是平移，不是 left（不用每帧重新排版）");
+   assert.deepEqual(slid.at(-1),{x:0,left:0,hidden:false,mask:1});
+   const touch=(type,x,y)=>drawer.dispatchEvent(type,{touches:type==="touchend"?[]:[{identifier:0,clientX:x,clientY:y}],changedTouches:[{identifier:0,clientX:x,clientY:y}]});
+   const now=()=>page.evaluate(`(${state})(document.getElementById("left-slide-panel"))`);
+   // 划一点点就松手：跟着走了 40px，再弹回原位
+   await touch("touchstart",250,300);await touch("touchmove",240,301);await touch("touchmove",200,303);
+   const little=await now();assert.equal(little.x,-40,JSON.stringify(little));assert.ok(little.mask<0.95,JSON.stringify(little));
+   await page.waitForTimeout(150);await touch("touchend",200,303);
+   assert.equal(await drawer.getAttribute("aria-modal"),"true");
+   await page.waitForFunction(()=>document.getElementById("left-slide-panel").getBoundingClientRect().left===0);
+   // 上下划是滚动面板，不跟着横着走
+   await touch("touchstart",250,300);await touch("touchmove",246,270);await touch("touchmove",150,240);
+   assert.equal((await now()).x,0);await touch("touchend",150,240);assert.equal(await drawer.getAttribute("aria-modal"),"true");
+   // 划够了：从手指停的地方接着滑出去，不跳回来再走
+   await touch("touchstart",250,300);await touch("touchmove",240,301);await touch("touchmove",120,303);
+   assert.equal((await now()).x,-120);
+   await watch(page,'()=>document.getElementById("left-slide-panel")',state,1000);await touch("touchend",120,303);
+   const out=await frames(page);
+   assert.equal(await drawer.getAttribute("aria-modal"),"false");
+   assert.ok(out.every(v=>v.x<=-119),`接着往外滑 ${JSON.stringify(out)}`);
+   assert.ok(out.at(-1).hidden&&out.at(-1).x<=-300&&out.at(-1).mask===0,JSON.stringify(out.at(-1)));
+   await page.waitForFunction(()=>document.body.style.position!=="fixed");
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
+ test(`${engine} 手机：在页面顶上不露出「回到顶部」；通知页标签和按钮排在一行；私信的刷新是圆的；几处输入框、下拉、按钮都是 44px 高`,async()=>{
+  const at=async(url,html,run)=>{const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...phone(),html});try{await ready(page);await run(page);assert.deepEqual(errors,[]);}finally{await context.close();}};
+  await at("/post-1000-1",P.postPage({mobile:true}),async page=>{
+   const shown=()=>page.evaluate(()=>getComputedStyle(document.querySelector("#fast-nav-button-group")).opacity);
+   assert.equal(await shown(),"0","刚打开就在顶上，不用回顶部");
+   await page.evaluate(()=>scrollTo(0,900));await page.waitForTimeout(400);await page.evaluate(()=>scrollTo(0,600));
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector("#fast-nav-button-group")).opacity==="1");
+   await page.evaluate(()=>scrollTo(0,0));await page.waitForFunction(()=>getComputedStyle(document.querySelector("#fast-nav-button-group")).opacity==="0");
+  });
+  await at("/notification#/atMe",P.messageCenterPage({mobile:true}),async page=>{
+   await page.waitForSelector(".nsmax-notice-refresh");
+   const row=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),tab=r(".nsmax-message-tabs>a"),fresh=r(".nsmax-notice-refresh"),read=r(".nspp-messages-top-actions>button");return{tab:tab.top+tab.height/2,fresh:fresh.top+fresh.height/2,read:read.top+read.height/2,w:fresh.width,h:fresh.height};});
+   assert.ok(Math.abs(row.fresh-row.read)<1&&Math.abs(row.fresh-row.tab)<6,JSON.stringify(row));assert.ok(Math.abs(row.w-32)<.5&&Math.abs(row.h-32)<.5,JSON.stringify(row));
+   assert.equal(await page.locator(".nsmax-notice-refresh").getAttribute("aria-label"),"刷新通知");
+  });
+  await at("/notification#/message?mode=list",P.messageCenterPage({mobile:true}),async page=>{
+   await page.waitForFunction(()=>document.querySelector(".nspp-messages-refresh")?.getClientRects().length);
+   const size=await page.evaluate(()=>{const r=document.querySelector(".nspp-messages-refresh").getBoundingClientRect(),i=document.querySelector(".nspp-messages-sidebar .nspp-messages-search>input").getBoundingClientRect();return{w:r.width,h:r.height,input:i.height};});
+   assert.ok(Math.abs(size.w-34)<.5&&Math.abs(size.h-34)<.5&&Math.abs(size.input-size.h)<.5,JSON.stringify(size));
+  });
+  for(const [url,html,selector] of [["/lucky",P.luckyPage({mobile:true}),".sample-panel>form input:not([type=checkbox])"],["/new-discussion",P.newPostPage({mobile:true}),".topic-select select"],["/setting",P.settingPage({mobile:true}),"[data-nsmax-setting-actions]>.btn"],["/board",P.boardRealPage({mobile:true}),".nsmax-checkin-button"]])await at(url,html,async page=>{
+   await page.waitForSelector(selector);
+   const heights=await page.locator(selector).evaluateAll(list=>list.filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect().height));
+   assert.ok(heights.length&&heights.every(h=>Math.abs(h-44)<.5),`${url} ${JSON.stringify(heights)}`);
+  });
+ });
+}
+
+test("中文和数字混排的一行不用等宽字体：成员资料、签到四格、今日鸡腿、账簿和管理记录的时间",async()=>{
+ for(const [url,html,selector] of [["/fans?type=follow",P.fansPage(),".nsmax-member-stats"],["/board",P.boardRealPage(),".nsmax-checkin-stats dd"],["/progress",P.progressPage(),".nsmax-progress-item-num"],["/credit",P.creditPage(),".credit-table tbody td:nth-child(4)"],["/ruling",P.rulingPage(),".ruling-log tbody td:last-child"]]){
+  const {context,page,errors}=await open(chromium,"https://www.nodeseek.com"+url,{...desktop(),html});
+  try{
+   await ready(page);await page.waitForSelector(selector);
+   const fonts=await page.locator(selector).evaluateAll(list=>list.map(e=>[getComputedStyle(e).fontFamily,getComputedStyle(e).fontVariantNumeric]));
+   assert.ok(fonts.length&&fonts.every(([family,numeric])=>!/^ui-monospace/.test(family)&&numeric==="tabular-nums"),`${url} ${JSON.stringify(fonts[0])}`);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }
+});

@@ -53,7 +53,11 @@
 		search.type = "search";
 		search.placeholder = "筛选已加载的通知";
 		search.setAttribute("aria-label", search.placeholder);
-		const refresh = button$1("刷新");
+		// 手机上只露出图标（和私信列表的刷新一样），不然「刷新」「全部已读」放不进标签那一行，要另占一行、左边空一大片
+		const refresh = button$1("", "nsmax-notice-refresh");
+		refresh.append(toolIcon("refresh"), node("span", "", "刷新"));
+		refresh.title = "刷新通知";
+		refresh.setAttribute("aria-label", refresh.title);
 		toolbar.append(search, refresh);
 		const list = node("div", "nspp-messages-conversations nsmax-notice-list");
 		const info = node("p", "nspp-messages-list-status");

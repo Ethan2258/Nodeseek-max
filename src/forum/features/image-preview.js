@@ -68,7 +68,7 @@
 		dialog.className = "nspp-image-preview";
 		dialog.setAttribute("aria-label", "图片预览");
 		document.body.append(dialog);
-		nsmaxShowDialog(dialog);
+		nsmaxShowDialog(dialog, { bare: true });
 		document.documentElement.classList.add("nsmax-viewing");
 		let viewer;
 		let closed = false;

@@ -69,7 +69,8 @@ for(const engine of engines){
   }finally{await context.close();}
  });
  test(`${engine} 手机消息中心：放到第二行的「刷新」「全部已读」和卡片底边留出空隙，放得下时标签下划线仍贴底`,async()=>{
-  for(const [width,wrapped] of [[390,true],[600,false]]){
+  // 2026-12-24 起手机上「刷新」只有图标，390px 也放得进一行；更窄的才折到第二行
+  for(const [width,wrapped] of [[320,true],[390,false],[600,false]]){
    const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification",{...phone(width,844),html:P.notificationPage({mobile:true})});
    try{
     await ready(page);
@@ -163,7 +164,7 @@ for(const engine of engines){
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{...phone(),html:P.listPage({mobile:true,count:20}),init});
   try{
    await ready(page);
-   await page.waitForSelector("#left-slide-panel .nsmax-drawer-tabs button");
+   await page.waitForSelector("#left-slide-panel .nsmax-drawer-tabs button",{state:"attached"});
    assert.equal(await page.evaluate(()=>window.__panelScrollWrites),0,"搭侧栏时不写 scrollTop");
    await page.getByRole("button",{name:"打开菜单",exact:true}).tap();
    const drawer=page.locator("#left-slide-panel");

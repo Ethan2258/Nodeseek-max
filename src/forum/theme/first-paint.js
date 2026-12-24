@@ -184,7 +184,10 @@
 					// viewport meta 已解析，重新校准设备默认字号；显式保存的字号仍由 themeOptions 保留。
 					nsmaxSetAttr(root, "data-nsmax-size", themeOptions().fontSize);
 					const touch = nsmaxTouchLayout();
-					if (root.hasAttribute("data-nsmax-touch") !== touch) root.toggleAttribute("data-nsmax-touch", touch);
+					if (root.hasAttribute("data-nsmax-touch") !== touch) {
+						root.toggleAttribute("data-nsmax-touch", touch);
+						root.toggleAttribute("data-nsmax-scroll-down", touch);
+					}
 					if (touch || matchMedia("(pointer: coarse)").matches) nsmaxThemeRequire("touch");
 					if (!touch) nsmaxThemeRequire("side");
 					const mode = nsmaxColorMode(options);
@@ -249,6 +252,8 @@ html[data-nsmax-theme][data-nsmax-nav="sidebar"] #nsk-left-panel-container{view-
 html::view-transition-group(nsmax-side),html::view-transition-group(nsmax-nav){animation-duration:0s}
 html::view-transition-old(nsmax-side):only-child,html::view-transition-old(nsmax-nav):only-child{animation:nsmax-vt-out 130ms var(--ease-out) both}
 html::view-transition-new(nsmax-side):only-child,html::view-transition-new(nsmax-nav):only-child{animation:nsmax-vt-in 160ms var(--ease-out) both}}
+html[data-nsmax-color-switch] :is(body>header,#nsk-head,ul.mobile-nav,#nsk-right-panel-container,#nsk-left-panel-container){view-transition-name:none!important}
+html[data-nsmax-color-switch]::view-transition-old(root),html[data-nsmax-color-switch]::view-transition-new(root){animation-duration:200ms}
 html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pending]{color:var(--link-hover)!important}
 html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-slide-panel,dialog.nsmax-mobile-nav) a[data-nsmax-nav-pending]:not([aria-current="page"]){opacity:.72;transition:opacity 100ms var(--ease-out),color 100ms var(--ease-out)}
 @keyframes nsmax-nav-bar{from{transform:scaleX(0)}to{transform:scaleX(.9)}}
@@ -963,8 +968,12 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		setTimeout(release, 2500);
 	}
 	function applyThemeAttributes(root, options) {
+		const first = !root.hasAttribute("data-nsmax-theme");
 		root.setAttribute("data-nsmax-theme", "");
-		root.toggleAttribute("data-nsmax-touch", nsmaxTouchLayout());
+		const touch = nsmaxTouchLayout();
+		root.toggleAttribute("data-nsmax-touch", touch);
+		// 手机上「回到顶部」在页面顶上时收着（ui-runtime.js 的 onScroll 接着管）：打开时先当在顶上，不为它读滚动位置（会让浏览器当场排版）
+		if (first && touch) root.setAttribute("data-nsmax-scroll-down", "");
 		root.toggleAttribute("data-nsmax-auth", /^\/(?:signIn|register|login|signin|signup)(?:\.html)?\/?$/i.test(location.pathname));
 		root.dataset.nsmaxPage = nsmaxPageKind();
 		// 帖子页排法：经典（sb.sb 帖子页的左侧作者栏）或简洁（以前的紧凑排法），回复区标题栏的「简洁模式」切换，记在本机

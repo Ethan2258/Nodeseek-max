@@ -7885,7 +7885,7 @@ function nsmaxTagStructure() {
 		const media = matchMedia("(pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-width: 960px) and (max-height: 600px)");
 		const stopScroll = nsmaxKeepTouchScroll(ctx, media);
 		const bound = new WeakSet();
-		let panel = null, panelMask = null, nativeSearch = null;
+		let panel = null, panelMask = null, nativeSearch = null, drawerDrag = false;
 		// 切到别的标签时回到顶部。第一次搭侧栏时不写 scrollTop：侧栏刚建好、还没滚过，写它会让浏览器当场把整页样式和排版算一遍（手机首页首帧刚画完时约 50–80ms，4 倍降速）
 		const drawerView = (view, resetScroll = true) => {
 			if (!panel) return;
@@ -7923,7 +7923,7 @@ function nsmaxTagStructure() {
 			nsmaxSyncOverlayViewport();
 			for (const owner of [...nsmaxMobileScrollOwners]) if (!owner?.isConnected) nsmaxMobileLock(owner, false);
 			const nextPanel = document.getElementById("left-slide-panel");
-			if (panel && panel !== nextPanel) { nsmaxMobileLock(panel, false); if (panelMask?.isConnected) panelMask.style.display = "none"; }
+			if (panel && panel !== nextPanel) { drawerDrag = false; nsmaxMobileLock(panel, false); if (panelMask?.isConnected) { panelMask.style.display = "none"; nsmaxDropAttr(panelMask, "data-nsmax-drawer-mask"); } }
 			panel = nextPanel;
 			panelMask = panel?.parentElement?.querySelector(".global-mask") || null;
 			if (panel && !panel.querySelector(":scope > .nsmax-drawer-head")) {
@@ -7966,10 +7966,50 @@ function nsmaxTagStructure() {
 					if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) { event.preventDefault(); last?.focus(); }
 					else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) { event.preventDefault(); first?.focus(); }
 				}, { signal: ctx.signal });
+				// 左右划：面板跟着手指走、遮罩跟着变淡，松手时划得够远或够快就关、不然弹回去（以前要划完松手才一下子收走）。
+				// 跟手时写的是 important 的行内 transform，松手撤掉，剩下的一段由样式里的过渡走完
 				let swipe = null;
-				panel.addEventListener("touchstart", event => { const touch = event.touches[0]; swipe = event.touches.length === 1 && !event.target.closest("input,textarea,select,[contenteditable=true]") ? { x: touch.clientX, y: touch.clientY } : null; }, { passive: true, signal: ctx.signal });
-				panel.addEventListener("touchend", event => { const touch = event.changedTouches[0], start = swipe; swipe = null; if (!start || !touch) return; const dx = touch.clientX - start.x, dy = touch.clientY - start.y; if (dx < -72 && Math.abs(dx) > Math.abs(dy) * 1.5) closeMenu(); }, { passive: true, signal: ctx.signal });
-				panel.addEventListener("touchcancel", () => { swipe = null; }, { passive: true, signal: ctx.signal });
+				const drag = (shift) => {
+					drawerDrag = true;
+					panel.style.setProperty("transition", "none", "important");
+					panel.style.setProperty("transform", `translateX(${Math.round(shift)}px)`, "important");
+					if (!panelMask) return;
+					panelMask.style.setProperty("transition", "none", "important");
+					panelMask.style.opacity = String(Math.max(0, 1 + shift / swipe.width));
+				};
+				const drop = () => {
+					swipe = null;
+					if (!drawerDrag) return;
+					drawerDrag = false;
+					for (const element of [panel, panelMask]) for (const name of ["transition", "transform", "opacity"]) element?.style.removeProperty(name);
+				};
+				panel.addEventListener("touchstart", event => {
+					const touch = event.touches[0];
+					drop();
+					if (event.touches.length === 1 && !event.target.closest("input,textarea,select,[contenteditable=true]")) swipe = { x: touch.clientX, y: touch.clientY, at: event.timeStamp, from: null, width: 300 };
+				}, { passive: true, signal: ctx.signal });
+				panel.addEventListener("touchmove", event => {
+					if (!swipe) return;
+					const touch = event.touches[0];
+					if (event.touches.length !== 1) { drop(); return; }
+					if (swipe.from === null) {
+						const dx = touch.clientX - swipe.x, dy = touch.clientY - swipe.y;
+						if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+						// 先往上下走的是滚动面板，这一下不再当成左右划
+						if (dx > 0 || Math.abs(dx) < Math.abs(dy) * 1.5) { swipe = null; return; }
+						swipe.from = touch.clientX;
+						swipe.width = panel.offsetWidth || 300;
+					}
+					drag(Math.min(0, touch.clientX - swipe.from));
+				}, { passive: true, signal: ctx.signal });
+				panel.addEventListener("touchend", event => {
+					const touch = event.changedTouches[0], start = swipe;
+					drop();
+					if (!start || !touch) return;
+					const dx = touch.clientX - start.x, dy = touch.clientY - start.y, quick = dx < -32 && dx / Math.max(1, event.timeStamp - start.at) < -.5;
+					if ((dx < -72 || quick) && Math.abs(dx) > Math.abs(dy) * 1.5) closeMenu();
+				}, { passive: true, signal: ctx.signal });
+				panel.addEventListener("touchcancel", drop, { passive: true, signal: ctx.signal });
 			}
 			if (panel) {
 				const open = parseFloat(panel.style.left) === 0, firstOpen = open && !nsmaxMobileScrollOwners.has(panel);
@@ -7977,6 +8017,7 @@ function nsmaxTagStructure() {
 				for (const [name,value] of [["role","dialog"],["aria-label","站点菜单"],["aria-modal",String(open)]]) if (panel.getAttribute(name) !== value) panel.setAttribute(name,value);
 				const toggle = document.querySelector("#toggle-left-panel > a");
 				if (toggle) for (const [name,value] of [["role","button"],["aria-label","打开菜单"],["aria-expanded",String(open)]]) if (toggle.getAttribute(name) !== value) toggle.setAttribute(name,value);
+				if (panelMask) nsmaxSetAttr(panelMask, "data-nsmax-drawer-mask", open ? "open" : "");
 				nsmaxMobileLock(panel, open);
 				for (const link of panel.querySelectorAll(".category-mobile a[href]")) { const current = new URL(link.href, location.href); const selected = current.pathname === location.pathname && current.search === location.search; if (link.classList.contains("selected") !== selected) link.classList.toggle("selected", selected); if (selected) nsmaxSetAttr(link, "aria-current", "page"); else nsmaxDropAttr(link, "aria-current"); }
 				if (firstOpen) panel.focus({ preventScroll: true });
@@ -8008,6 +8049,8 @@ function nsmaxTagStructure() {
 			}, { capture: true, signal: ctx.signal });
 		};
 		const observer = new MutationObserver(records => {
+			// 面板正跟着手指走：每一帧写的都是行内 transform，松手时再同步一次
+			if (drawerDrag) return;
 			if (records.some(r => r.type === "attributes" ? r.target.matches?.("#left-slide-panel,.global-mask,.search-overlay") : [...r.addedNodes,...r.removedNodes].some(n => n.nodeType === 1 && (n.matches?.("#left-slide-panel,.search-overlay") || n.querySelector?.("#left-slide-panel,.search-overlay")))) || [...nsmaxMobileScrollOwners].some(owner => !owner?.isConnected)) sync();
 		});
 		const observe = () => { observer.disconnect(); if (media.matches) observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] }); };
@@ -8021,7 +8064,9 @@ function nsmaxTagStructure() {
 			closeSearch();
 			if (panel && parseFloat(panel.style.left) === 0) closeMenu();
 		}, { signal: ctx.signal });
-		// 手机上往下翻时把「回到顶部」收起来，往回翻或到页底再出来：以前它一直浮在右下角，压着正文和回复按钮
+		// 手机上往下翻时把「回到顶部」收起来，往回翻或到页底再出来：以前它一直浮在右下角，压着正文和回复按钮。
+		// 本来就在页面顶上（一屏还没翻过去）时也收着（2026-12-24）：刚打开页面它就压在第几条帖子的右边，点了也没有地方可回。
+		// 打开时就收着（first-paint.js），浏览器恢复到页面中间时也是往回翻一下就出来
 		let lastY = 0, lastYReady = false, scrollFrame = 0;
 		const onScroll = () => {
 			// 电脑上（不是手机布局）这个收起用不上：不排帧、不读滚动位置和页面高度（以前每滚一帧都读一次，鼠标下面的行刚换了悬停样式时要当场重算）
@@ -8029,10 +8074,11 @@ function nsmaxTagStructure() {
 			scrollFrame = requestAnimationFrame(() => {
 				scrollFrame = 0;
 				const y = scrollY, delta = lastYReady ? y - lastY : 0;
+				if (!lastYReady) lastY = y;
 				lastYReady = true;
 				if (Math.abs(delta) < 8 && y > 0) return;
 				const atEnd = y + innerHeight >= document.documentElement.scrollHeight - 24;
-				const down = media.matches && delta > 0 && y > 120 && !atEnd;
+				const down = media.matches && (y < 200 || delta > 0 && !atEnd);
 				if (root.hasAttribute("data-nsmax-scroll-down") !== down) root.toggleAttribute("data-nsmax-scroll-down", down);
 				lastY = y;
 			});
@@ -8468,7 +8514,7 @@ function nsmaxTagStructure() {
 					dialog.append(head, body, foot);
 					document.body.append(dialog);
 					const close = () => dialog.close();
-					dialog.addEventListener("close", () => dialog.remove());
+					dialog.addEventListener("close", () => nsmaxRemoveLeft(dialog));
 					closeButton.addEventListener("click", close);
 					cancel.addEventListener("click", close);
 					const values = () => {
@@ -9537,7 +9583,7 @@ function nsmaxTagStructure() {
 		dialog.append(head, body, foot);
 		document.body.append(dialog);
 		let stopped = false;
-		dialog.addEventListener("close", () => { stopped = true; dialog.remove(); });
+		dialog.addEventListener("close", () => { stopped = true; nsmaxRemoveLeft(dialog); });
 		dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
 		close.addEventListener("click", () => dialog.close());
 		const pad = (n) => String(n).padStart(2, "0");
@@ -9679,7 +9725,12 @@ function nsmaxTagStructure() {
 			if (!link || link.closest(".nsmax-person-pop, .hover-user-card, #fast-nav-button-group, .nsmax-sb-account, #nsk-right-panel-container, .nspp-user-card, .head-container")) return null;
 			try { const url = new URL(link.href,location.href); return url.origin === location.origin && /^\/space\/\d+\/?$/.test(url.pathname) ? link : null; } catch { return null; }
 		};
-		const hide = () => { clearTimeout(opening); clearTimeout(closing); serial++; pop?.remove(); pop = null; anchor = null; document.documentElement.removeAttribute("data-nsmax-person-open"); };
+		let left = null;
+		const hide = () => {
+			clearTimeout(opening); clearTimeout(closing); serial++;
+			if (pop) { const card = left = pop; nsmaxLeave(card, null, () => card.remove()); }
+			pop = null; anchor = null; document.documentElement.removeAttribute("data-nsmax-person-open");
+		};
 		const closeSoon = () => { if (pop?.querySelector(".nsmax-person-note-form")) return; clearTimeout(opening); clearTimeout(closing); closing = setTimeout(hide,160); };
 		const place = (preBox) => { if (!pop || !anchor) return; const box = preBox || anchor.getBoundingClientRect(); pop.style.left = Math.max(8,Math.min(box.left,innerWidth-pop.offsetWidth-8))+"px"; pop.style.top = Math.max(8,Math.min(box.bottom+8,innerHeight-pop.offsetHeight-8))+"px"; };
 		const show = async link => {
@@ -9687,7 +9738,9 @@ function nsmaxTagStructure() {
 			if (url.origin !== location.origin || !id) return;
 			if (anchor === link && pop) { clearTimeout(closing); return; }
 			nsmaxTry("nsmaxEnsureOverlayCss", nsmaxEnsureOverlayCss);
-			hide(); anchor = link; const ticket = ++serial;
+			// 换到另一个人：前一张马上让位，不和新的叠在一起
+			hide(); if (left) nsmaxLeaveNow(left);
+			anchor = link; const ticket = ++serial;
 			const owner = link.closest(".content-item,.post-list-item,.user-head");
 			const findAvatarSrc = () => {
 				return link.querySelector("img")?.src
