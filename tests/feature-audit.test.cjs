@@ -315,3 +315,78 @@ test("签到页横幅：站点回了别的错误（不是今天已签过）时�
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
+
+test("签到：本机时间比站点快、刚过零点时，站点说的「今天」还是昨天——不记成新的一天已签，也不弹失败提示", async () => {
+	// 本机 12 月 26 日 0 点 0 分 5 秒，站点还在 25 日；签到榜上自己的记录是 25 日的
+	const now = new Date("2026-12-25T16:00:05Z");
+	const board = { status: 200, body: { list: [], record: { id: 1, member_id: 1, day_id: 1540, gain: 5, created_at: "2026-12-25T10:37:51.000Z" }, order: 10, total: 20 } };
+	for (const answer of [SIGNED, { status: 200, body: { success: true, message: "签到成功，获得 5 个鸡腿", gain: 5 } }]) {
+		const { context, page, errors, calls } = await open(browser, "https://www.nodeseek.com/", {
+			html: listPage(), api: { "/api/attendance": [answer], "/api/attendance/board": [board, board] }, beforeNavigate: (p) => p.clock.setFixedTime(now)
+		});
+		try {
+			await ready(page);
+			await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key) || "{}")["failed:1"], STATE, { timeout: 8e3 });
+			assert.notEqual((await signState(page))["day:1"], "2026-12-26", "新的一天还没签，不能记成已签");
+			assert.deepEqual((await toasts(page)).filter((text) => text.includes("没成功")), []);
+			await refresh(page);
+			assert.equal(calls["/api/attendance"], 1, "等 10 分钟再试，不是每刷新一次就试");
+			assert.equal(await signButton(page).evaluate((el) => el.hidden), false, "按钮还在");
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	}
+});
+
+test("签到：签到榜上的记录是别的账号的（别的标签页换了账号），不算这个账号签过", async () => {
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), api: {
+		"/api/attendance": [{ status: 500, body: { success: false, message: "系统繁忙" } }],
+		"/api/attendance/board": [{ status: 200, body: { list: [], record: { id: 1, member_id: 2, day_id: 1540, gain: 5, created_at: new Date().toISOString() }, order: 10, total: 20 } }]
+	} });
+	try {
+		await ready(page);
+		await waitToast(page, "签到没成功");
+		assert.notEqual((await signState(page))["day:1"], beijingDay());
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("签到：没签成以后开新标签页也接着等 10 分钟；回到这一页时按存储里最新的时间算，不用这一页的旧记录", async () => {
+	const down = { status: 502, body: {} };
+	const { context, page: a, errors, calls } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), api: { "/api/attendance": [down, SIGNED] } });
+	try {
+		await ready(a);
+		await waitToast(a, "签到没成功");
+		await a.waitForFunction(() => !document.querySelector("#nspp-tools [aria-busy]"));
+		await dropLocks(a);
+		const { page: b, errors: errorsB } = await secondTab(context, "https://www.nodeseek.com/");
+		await ready(b);
+		await signButton(b).waitFor({ state: "attached", timeout: 5e3 });
+		await b.waitForTimeout(600);
+		assert.equal(calls["/api/attendance"], 1, "新标签页没有马上再签");
+		assert.deepEqual((await toasts(b)).filter((text) => text.includes("签到")), []);
+		await b.close();
+		// 页面在往返缓存里时收不到别的页的 storage 事件：同一页里直接改存储也没有这个事件，回到前台时要重读
+		await a.evaluate((key) => { const state = JSON.parse(localStorage.getItem(key)); state["failed:1"].at -= 11 * 60e3; localStorage.setItem(key, JSON.stringify(state)); document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); }, STATE);
+		await signedToday(a);
+		assert.equal(calls["/api/attendance"], 2);
+		assert.deepEqual([...errors, ...errorsB], []);
+	} finally { await context.close(); }
+});
+
+test("签到：请求先断、过一会儿才离开页面（Safari 点链接时是这个顺序）也不算没签成", async () => {
+	let hold;
+	const held = new Promise((resolve) => { hold = resolve; });
+	const { context, page, errors, calls } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), beforeNavigate: (p) => p.route(/\/api\/attendance\?/, (route) => hold(route)) });
+	try {
+		await ready(page);
+		await (await held).abort();
+		for (let i = 0; i < 50 && !calls["/api/attendance/board"]; i++) await page.waitForTimeout(20);
+		await page.waitForTimeout(200);
+		await page.evaluate(() => { for (const type of ["pagehide", "pageshow"]) window.dispatchEvent(new PageTransitionEvent(type, { persisted: true })); });
+		await page.waitForFunction(() => !document.querySelector("#nspp-tools [aria-busy]"));
+		await page.waitForTimeout(300);
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), []);
+		assert.deepEqual(await signState(page), {});
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
