@@ -152,18 +152,6 @@
 		const state = () => GM_getValue$1(STATE_KEY, {});
 		let pending;
 		let prompting = false;
-		async function notifyUpdate() {
-			await withTabLock("script-update-notification", 0, async () => {
-				const latest = state();
-				if (signal.aborted || !latest.version || !isNewerVersion(latest.version, NSMAX_VERSION)) return;
-				if (latest.notifiedVersion === latest.version && Date.now() - (latest.notifiedAt || 0) < REMINDER_INTERVAL) return;
-				if (systemNotify(`发现新版本 v${latest.version}，当前 v${NSMAX_VERSION}。点击前往更新。`, UPDATE_URL, "nspp:script-update", "发现新版本")) GM_setValue$1(STATE_KEY, {
-					...state(),
-					notifiedVersion: latest.version,
-					notifiedAt: Date.now()
-				});
-			});
-		}
 		async function prompt(manual) {
 			const latest = state();
 			if (signal.aborted || prompting || !latest.version || !isNewerVersion(latest.version, NSMAX_VERSION)) return;
@@ -195,7 +183,6 @@
 					version
 				});
 				if (version && isNewerVersion(version, NSMAX_VERSION)) {
-					await notifyUpdate();
 					if (manual) await prompt(true);
 					else prompt(false).catch(() => {});
 				} else if (manual) notify(`当前已是最新版本（v${NSMAX_VERSION}）`);

@@ -1937,6 +1937,29 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    s=await fade();assert.equal(s.opacity,0,`放得下时不渐隐：${JSON.stringify(s)}`);
   });
  });
+ test(`${engine} 站点节日主题的圣诞帽：戴在头像左上角、大小跟着头像走，名字和帖子数这些链接不戴；站点没开节日主题时什么都不多`,async()=>{
+  // 站点（登录后、设置里开着「启用节日主题」）给每个用户主页链接加的样式，位置按原站 48px 头像写死
+  const hat='.post-list-item a[href^="/space"]:after,#nsk-body-left [href^="/space"]:after{transform:rotate(-15deg);background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'64\' height=\'64\'%3E%3Crect width=\'64\' height=\'64\' fill=\'red\'/%3E%3C/svg%3E");background-size:18px 18px;background-repeat:no-repeat;content:"";position:absolute;width:18px;height:18px;left:20px;top:8px}';
+  const read=()=>{const out=[];for(const a of document.querySelectorAll('#nsk-body-left a[href^="/space"]')){if(!a.getClientRects().length||getComputedStyle(a).visibility==="hidden")continue;const s=getComputedStyle(a,"::after"),img=a.querySelector("img"),box=img?.getBoundingClientRect(),link=a.getBoundingClientRect();out.push({name:a.className||a.parentElement.className,avatar:!!img,hat:s.content!=="none",size:box?.width,fits:!!box&&Math.abs(box.left-link.left)<1&&Math.abs(box.top-link.top)<1,anchored:getComputedStyle(a).position==="relative",w:parseFloat(s.width),left:parseFloat(s.left),top:parseFloat(s.top),pointer:s.pointerEvents});}return out;};
+  for(const mobile of [false,true])for(const [url,html,layout] of [["/",P.listPage],["/post-1000-1",P.postPage,"classic"],["/post-1000-1",P.postPage,"simple"],["/notification#/atMe",P.messageCenterPage]]){
+   const where=`${mobile?"手机":"电脑"} ${url} ${layout||""}`;
+   for(const css of [hat,""]){
+    const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...(mobile?phone():desk),html:html({mobile}),css,init:layout?`localStorage.setItem("nsmax:post-layout","${layout}")`:""});
+    try{
+     await ready(page);if(url.startsWith("/notification"))await page.waitForSelector(".nsmax-notice-avatar");
+     const links=await page.evaluate(read),avatars=links.filter(l=>l.avatar);
+     assert.ok(avatars.length,where);
+     if(!css){assert.deepEqual(links.filter(l=>l.hat),[],`${where} 没开节日主题`);continue;}
+     assert.deepEqual(links.filter(l=>!l.avatar&&l.hat),[],`${where} 文字链接不戴帽子`);
+     for(const a of avatars){
+      assert.ok(a.hat&&a.anchored&&a.fits&&a.pointer==="none",`${where} ${JSON.stringify(a)}`);
+      assert.ok(near(a.w,a.size/2,.6)&&a.left<0&&a.top<0&&a.left>-a.size/4&&a.top>-a.size/4,`${where} ${JSON.stringify(a)}`);
+     }
+     assert.deepEqual(errors,[]);
+    }finally{await context.close();}
+   }
+  }
+ });
 }
 // 在 Node 这边把 rgb() 字符串换成「r,g,b」（和页面里 __rgb 的输出一样）
 function __rgbNode(s){const m=s.match(/[\d.]+/g)||[];return m.slice(0,3).map(Number).join(",");}

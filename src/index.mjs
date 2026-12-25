@@ -15,7 +15,7 @@ export default [
 	"redirect.js",
 	// Part 2：论坛增强，只在 NodeSeek / DeepFlood 上运行。打开外层函数、启动时的公共工具、选择器整理
 	"forum/boot.js",
-	// 油猴存储接口、写入队列、进页遮罩、功能状态存储、系统通知
+	// 油猴存储接口、写入队列、进页遮罩、功能状态存储
 	"forum/core/gm-storage.js",
 	// 站点接口请求队列：请求节奏、限流退避、后台配额
 	"forum/core/request-queue.js",

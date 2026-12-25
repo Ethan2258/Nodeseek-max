@@ -68,7 +68,7 @@
 		{
 			id: "notification-categories",
 			title: "通知分类",
-			description: "侧边卡片分别显示回复、@我、私信；每60秒检查，新回复、@我和私信使用系统通知，失败保留上次结果。",
+			description: "侧边卡片分别显示回复、@我、私信的未读数；每60秒检查，失败保留上次结果。",
 			group: "操作辅助",
 			defaults: { enabled: true },
 			mount(ctx) {
@@ -218,37 +218,10 @@
 						if (typeof nsmaxIconSwapper === "object" && nsmaxIconSwapper) nsmaxIconSwapper.apply("right");
 						if (typeof nsmaxBuildAccountCard === "function") nsmaxBuildAccountCard();
 					};
-					// 新数字：画出来、记下；announce 时和上次比，多出来的发系统通知
-					const update = (counts, announce) => {
-						const previous = ctx.get(cacheKey);
+					// 新数字：画出来、记下。只更新角标，不弹通知（2026-12-25 起，以前多出来的会发系统通知）
+					const update = (counts) => {
 						render(counts);
 						ctx.set(cacheKey, counts);
-						if (announce && previous && !ctx.signal.aborted) for (const [key, label, title, path] of [
-									[
-										"reply",
-										"评论/回复",
-										"收到了评论/回复",
-										"reply"
-									],
-									[
-										"atMe",
-										"@提醒",
-										"有人 @你",
-										"atMe"
-									],
-									[
-										"message",
-										"私信",
-										"收到了私信",
-										"message?mode=list"
-									]
-								]) {
-									const before = previous[key];
-									const count = counts[key];
-									if (!Number.isFinite(before) || before < 0 || !Number.isFinite(count) || count <= before) continue;
-									const message = `收到 ${count - before} 条新${label}，当前有 ${count} 条${label}未读`;
-									if (!systemNotify(message, `${location.origin}/notification#/${path}`, `nspp:${location.hostname}:${uid}:${key}`, title)) ctx.notify(message);
-								}
 					};
 					// fresh：切回标签页、从后退缓存回来时立刻查（1 秒内不重复，标签页之间只让 2 秒）；后台每分钟的轮询照旧各标签页合用一次
 					const run = async (fresh = false) => {
@@ -259,7 +232,7 @@
 							const refresh = async () => {
 								const result = await ctx.request("/api/notification/unread-count");
 								if (!result.success || !result.unreadCount) throw new Error("Invalid response");
-								update(result.unreadCount, true);
+								update(result.unreadCount);
 								failed = false;
 							};
 							// 别的页面一分钟内查过就用它存下的结果；它没等到回应就关掉了、什么都没存时自己查，不挂着 0 等下一分钟
@@ -281,7 +254,7 @@
 								reply: seeded.reply,
 								atMe: seeded.atMe,
 								message: seeded.message
-							}, true);
+							});
 							seededReady = true;
 						}
 					} catch {}
@@ -301,7 +274,7 @@
 						channel = new BroadcastChannel(nsmaxUnreadChannel(uid));
 						channel.addEventListener("message", (event) => {
 							try {
-								if (event.data?.counts) update(event.data.counts, false);
+								if (event.data?.counts) update(event.data.counts);
 							} catch {}
 						});
 					};

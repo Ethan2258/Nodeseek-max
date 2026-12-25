@@ -109,7 +109,7 @@
 		"attendance": { tab: "tools" },
 		"compose": { tab: "tools" },
 		"image-upload": { tab: "tools" },
-		"notification-categories": { tab: "tools", title: "通知未读提醒", description: "更新资料卡的通知角标；收到新的回复、@ 或私信时提醒。消息中心原有分类始终保留。" },
+		"notification-categories": { tab: "tools", title: "资料卡未读数", description: "右侧资料卡上写着回复、@我、私信各有几条没读，每分钟更新一次。只更新数字，不弹通知。消息中心原有分类始终保留。" },
 		"private-messages": { tab: "tools", title: "消息中心整理", description: "消息页改成左边会话和通知分类、右边内容的两栏，私信可以用 Markdown 和传图。会话和消息按账号在本机存一份（翻得快、能看到更早的记录）。关掉后用站点原版消息页，本机不再存私信。" },
 		"request-settings": { tab: "tools", master: false }
 	};

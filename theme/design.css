@@ -18934,3 +18934,30 @@ html[data-nsmax-theme][data-nsmax-page="auth"] [data-nsmax-auth-app] fieldset > 
     border-radius: var(--r) !important;
   }
 }
+/* 节日帽子（站点设置 → 常用偏好 → 启用节日主题，登录后才有）：站点给 #nsk-body-left 和帖子列表里每个用户主页链接都加一个 ::after 小帽子，
+   绝对定位、按原站头像的位置写死。我们的头像换了位置和大小，帽子就飘在作者栏角上；名字、帖子数、鸡腿这些链接也各叠一顶。
+   这里只改位置和大小，帽子图还是站点给的，不写 content：站点没开节日主题时 ::after 不存在，什么都不会多出来。
+   头像上的歪戴在左上角，大小跟着头像走，不挡脸也不挡点击 */
+html[data-nsmax-theme] .post-list-item > a[href^="/space"],
+html[data-nsmax-theme] #nsk-body-left .avatar-wrapper > a[href^="/space"],
+html[data-nsmax-theme] #nsk-body-left :is(.nsmax-author-avatar, .nsmax-notice-avatar)[href^="/space"] {
+  position: relative !important;
+}
+html[data-nsmax-theme] .post-list-item > a[href^="/space"]::after,
+html[data-nsmax-theme] #nsk-body-left .avatar-wrapper > a[href^="/space"]::after,
+html[data-nsmax-theme] #nsk-body-left :is(.nsmax-author-avatar, .nsmax-notice-avatar)[href^="/space"]::after {
+  position: absolute !important;
+  inset: -22% auto auto -18% !important;
+  width: 50% !important;
+  height: 50% !important;
+  margin: 0 !important;
+  background-position: center !important;
+  background-size: contain !important;
+  transform: rotate(-28deg) scaleX(-1) !important;
+  pointer-events: none !important;
+}
+/* 头像以外的链接（名字、帖子数、正文里贴的主页链接……）不戴。不加 !important：以后给这些链接写自己的 ::after 不会被这条盖掉 */
+html[data-nsmax-theme] .post-list-item > :not(a) a[href^="/space"]::after,
+html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a, .post-list-item > a, .nsmax-author-avatar, .nsmax-notice-avatar)::after {
+  content: none;
+}

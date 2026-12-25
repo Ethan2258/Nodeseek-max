@@ -98,7 +98,6 @@
 // @grant        GM.setValue
 // @grant        GM.listValues
 // @grant        GM.xmlHttpRequest
-// @grant        GM_notification
 // @grant        GM_registerMenuCommand
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
