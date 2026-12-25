@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { launch, open } = require("./harness.cjs");
-const { listPage } = require("./fixtures/pages.cjs");
+const { listPage, boardPage } = require("./fixtures/pages.cjs");
 const KEY = "nspp:settings:www.nodeseek.com";
 let browser;
 test.before(async () => { browser = await launch(); });
@@ -191,6 +191,127 @@ test("资料卡缓存：过期的那些写新的时顺手清掉，不在会话�
 		const keys = await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("nsmax:person:")));
 		assert.ok(keys.includes("nsmax:person:777"), "没过期的留着");
 		assert.equal(keys.some((key) => /:9\d{4}$/.test(key)), false, "过期的清掉");
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+// 2026-12-25 真站：今天签过以后再签，站点回的是 HTTP 500 {"success":false,"message":"今天已完成签到，请勿重复操作"}（不是 4xx）。
+// 以前 5xx 一律当成没签成，什么都不记，于是每刷新一次就再签一次、再弹一次「签到没成功」
+const STATE = "nspp:state:www.nodeseek.com:attendance";
+const SIGNED = { status: 500, body: { success: false, message: "今天已完成签到，请勿重复操作" } };
+const beijingDay = (at = Date.now()) => new Date(at + 8 * 36e5).toISOString().slice(0, 10);
+const toasts = (page) => page.evaluate(() => Array.from(document.querySelectorAll(".nsmax-toast"), (toast) => toast.textContent));
+const waitToast = (page, text) => page.waitForFunction((text) => Array.from(document.querySelectorAll(".nsmax-toast")).some((toast) => toast.textContent.includes(text)), text, { timeout: 8e3 });
+const signState = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "{}"), STATE);
+const signedToday = (page) => page.waitForFunction(([key, day]) => JSON.parse(localStorage.getItem(key) || "{}")["day:1"] === day, [STATE, beijingDay()], { timeout: 8e3 });
+const signButton = (page) => page.locator("#nspp-tools .nspp-tool-icon[title='签到'], #nspp-tools .nspp-tool-icon[title='已签到']");
+// 签到请求跨标签页 10 秒内只发一次（withTabLock）：清掉锁，测的才是「记住了，所以不再发」，不是「被锁挡住」
+const dropLocks = (page) => page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes(":lock:")) localStorage.removeItem(key); });
+const refresh = async (page) => {
+	await page.waitForFunction(() => !document.querySelector("#nspp-tools [aria-busy]"));
+	await dropLocks(page);
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await ready(page);
+	await signButton(page).waitFor({ state: "attached", timeout: 5e3 });
+	await page.waitForTimeout(600);
+};
+
+test("签到：站点用 HTTP 500 回「今天已完成签到」时记成今天已签，不弹失败提示，刷新后不再发请求", async () => {
+	const { context, page, errors, calls } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), api: { "/api/attendance": [SIGNED, SIGNED, SIGNED] } });
+	try {
+		await ready(page);
+		await signedToday(page);
+		assert.equal(await signButton(page).evaluate((el) => el.hidden), true, "签到按钮收起来");
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), []);
+		await refresh(page);
+		assert.equal(calls["/api/attendance"], 1, "刷新后没有再发签到请求");
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), []);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("签到：真没签成时，刷新后 10 分钟内不再自动发、不再弹；过了 10 分钟再试一次但当天不再弹；手动点每次都有回应", async () => {
+	const down = { status: 502, body: {} };
+	const { context, page, errors, calls } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), api: { "/api/attendance": [down, down, down, SIGNED] } });
+	try {
+		await ready(page);
+		await waitToast(page, "签到没成功");
+		await refresh(page);
+		assert.equal(calls["/api/attendance"], 1, "刷新后 10 分钟内没有再自动签");
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), [], "刷新后不再弹一次");
+		// 把记下的失败时间拨到 11 分钟前
+		await page.evaluate((key) => { const state = JSON.parse(localStorage.getItem(key)); state["failed:1"].at -= 11 * 60e3; localStorage.setItem(key, JSON.stringify(state)); }, STATE);
+		await refresh(page);
+		assert.equal(calls["/api/attendance"], 2, "过了 10 分钟自动再试");
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), [], "同一天自动签没成只提示一次");
+		await dropLocks(page);
+		await signButton(page).dispatchEvent("click");
+		await waitToast(page, "签到没成功");
+		assert.equal(calls["/api/attendance"], 3);
+		assert.notEqual((await signState(page))["day:1"], beijingDay(), "没签成不记成今天已签");
+		await page.waitForFunction(() => !document.querySelector("#nspp-tools [aria-busy]"));
+		await dropLocks(page);
+		await signButton(page).dispatchEvent("click");
+		await waitToast(page, "今天已经签到过了");
+		await signedToday(page);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("签到：站点只说出错、没说原因时查签到榜上自己的记录——是今天的就记成已签，是昨天的不算", async () => {
+	for (const [at, signed] of [[Date.now(), true], [Date.now() - 864e5, false]]) {
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), api: {
+			"/api/attendance": [{ status: 500, body: { success: false, message: "系统繁忙" } }],
+			"/api/attendance/board": [{ status: 200, body: { list: [], record: { id: 1, member_id: 1, day_id: 1540, gain: 5, created_at: new Date(at).toISOString() }, order: 10, total: 20 } }]
+		} });
+		try {
+			await ready(page);
+			if (signed) {
+				await signedToday(page);
+				assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), []);
+			} else {
+				await waitToast(page, "签到没成功");
+				assert.equal((await signState(page))["day:1"], undefined, "昨天的记录不算今天签过");
+			}
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	}
+});
+
+test("签到：离开页面时被打断的签到不算没签成，不弹提示、不让下一页等 10 分钟", async () => {
+	let hold;
+	const held = new Promise((resolve) => { hold = resolve; });
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage(), beforeNavigate: (p) => p.route(/\/api\/attendance\?/, (route) => hold(route)) });
+	try {
+		await ready(page);
+		const route = await held;
+		// persisted：页面进往返缓存（整页关掉的那种离开，模块本来就停了）
+		await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+		await route.abort();
+		await page.waitForFunction(() => !document.querySelector("#nspp-tools [aria-busy]"));
+		await page.waitForTimeout(300);
+		assert.deepEqual((await toasts(page)).filter((text) => text.includes("签到")), []);
+		assert.deepEqual(await signState(page), {}, "没有记下失败，也没有记成已签");
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test("签到页横幅：站点回了别的错误（不是今天已签过）时不写成「今日已完成签到」，按钮留着", async () => {
+	let body = { message: "USER NOT FOUND", status: 404, success: false };
+	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/board", {
+		html: boardPage(), seed: { [KEY]: { attendance: { enabled: false } } },
+		beforeNavigate: (p) => p.route(/\/api\/attendance\?/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify(body) }))
+	});
+	try {
+		await page.waitForSelector(".nsmax-board-banner .nsmax-board-btn-fixed");
+		await page.locator(".nsmax-board-btn-fixed").click();
+		await page.waitForFunction(() => document.querySelector(".nsmax-board-banner-text")?.textContent.includes("USER NOT FOUND"));
+		assert.match(await page.locator(".nsmax-board-banner-text").innerText(), /^签到没成功/);
+		assert.equal(await page.locator(".nsmax-board-btn-fixed").isEnabled(), true, "按钮留着，可以再点");
+		body = SIGNED.body;
+		await page.locator(".nsmax-board-btn-fixed").click();
+		await page.waitForSelector(".nsmax-board-badge-done");
+		assert.match(await page.locator(".nsmax-board-banner").innerText(), /今天已完成签到/);
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
