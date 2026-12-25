@@ -18956,6 +18956,13 @@ html[data-nsmax-theme] #nsk-body-left :is(.nsmax-author-avatar, .nsmax-notice-av
   transform: rotate(-28deg) scaleX(-1) !important;
   pointer-events: none !important;
 }
+/* 列表和通知里的头像只有 24px，一半大的帽子糊成一个红点，放大一些 */
+html[data-nsmax-theme] .post-list-item > a[href^="/space"]::after,
+html[data-nsmax-theme] #nsk-body-left .nsmax-notice-avatar[href^="/space"]::after {
+  inset: -29% auto auto -25% !important;
+  width: 64% !important;
+  height: 64% !important;
+}
 /* 头像以外的链接（名字、帖子数、正文里贴的主页链接……）不戴。不加 !important：以后给这些链接写自己的 ::after 不会被这条盖掉 */
 html[data-nsmax-theme] .post-list-item > :not(a) a[href^="/space"]::after,
 html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a, .post-list-item > a, .nsmax-author-avatar, .nsmax-notice-avatar)::after {

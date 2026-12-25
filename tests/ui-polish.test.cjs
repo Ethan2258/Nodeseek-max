@@ -1953,7 +1953,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
      assert.deepEqual(links.filter(l=>!l.avatar&&l.hat),[],`${where} 文字链接不戴帽子`);
      for(const a of avatars){
       assert.ok(a.hat&&a.anchored&&a.fits&&a.pointer==="none",`${where} ${JSON.stringify(a)}`);
-      assert.ok(near(a.w,a.size/2,.6)&&a.left<0&&a.top<0&&a.left>-a.size/4&&a.top>-a.size/4,`${where} ${JSON.stringify(a)}`);
+      assert.ok(near(a.w,a.size*(a.size<28?.64:.5),.6)&&a.left<0&&a.top<0&&a.left>-a.size*.3&&a.top>-a.size*.3,`${where} ${JSON.stringify(a)}`);
      }
      assert.deepEqual(errors,[]);
     }finally{await context.close();}
