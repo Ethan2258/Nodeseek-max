@@ -3591,9 +3591,9 @@
 					const res = await fetch(`/api/attendance?random=${random}`, { method: "POST" });
 					const data = await res.json().catch(() => null);
 					// 没签上（断网、限流页、验证页这些回的不是数据的）：按钮留着、说清原因，可以再点（以前一律写「已尝试签到，请刷新页面查看」，
-					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧
-					if (!data) {
-						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
+					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧；回了别的错误（比如没登录的 USER NOT FOUND）也算没签上
+					if (!data || !data.success && !nsmaxSignedMessage(data.message)) {
+						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${data ? data.message || `HTTP ${res.status}` : res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
 						btns.forEach(b => { b.disabled = false; });
 						return;
 					}

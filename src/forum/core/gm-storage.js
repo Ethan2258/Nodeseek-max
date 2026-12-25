@@ -236,6 +236,10 @@
 					if (event.key === null) for (const reset of nsmaxFeatureStores.values()) reset();
 					else nsmaxFeatureStores.get(event.key)?.();
 				});
+				// 在往返缓存里的页面收不到 storage 事件：回到前台时都重读（capture：赶在各功能自己的 visibilitychange 之前）
+				for (const type of ["visibilitychange", "pageshow"]) window.addEventListener(type, () => {
+					if (!document.hidden) for (const reset of nsmaxFeatureStores.values()) reset();
+				}, true);
 			} catch {}
 		}
 		return {
