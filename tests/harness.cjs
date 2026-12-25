@@ -41,7 +41,9 @@ const gmShim = (seed, fontFiles, manager) => `(() => {
 	};
 	window.__gmMenus = {};
 	window.GM_registerMenuCommand = (name, callback) => { window.__gmMenus[name] = callback; };
-	window.GM_notification = () => {};
+	// 脚本不再弹系统通知（2026-12-25）：谁调用了就记下来，测试里查
+	window.__gmNotifications = [];
+	window.GM_notification = (details) => { window.__gmNotifications.push(details); };
 	window.unsafeWindow = window;
 	window.__gmRequests = [];
 	window.GM_xmlhttpRequest = (details) => {

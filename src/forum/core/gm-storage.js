@@ -20,7 +20,6 @@
 		enumerable: true
 	}) : target, mod));
 	var _GM_getValue = (() => typeof GM_getValue != "undefined" ? GM_getValue : void 0)();
-	var _GM_notification = (() => typeof GM_notification != "undefined" ? GM_notification : void 0)();
 	var _GM_registerMenuCommand = (() => typeof GM_registerMenuCommand != "undefined" ? GM_registerMenuCommand : void 0)();
 	var _GM_setValue = (() => typeof GM_setValue != "undefined" ? GM_setValue : void 0)();
 	var _GM_xmlhttpRequest = (() => typeof GM_xmlhttpRequest != "undefined" ? GM_xmlhttpRequest : void 0)();
@@ -266,20 +265,4 @@
 	function GM_registerMenuCommand$1(label, callback) {
 		const register = typeof _GM_registerMenuCommand === "function" ? _GM_registerMenuCommand : _monkeyWindow.GM_registerMenuCommand;
 		if (typeof register === "function") register(label, callback);
-	}
-	function systemNotify(text, url, tag, title = "新消息") {
-		const notify = typeof _GM_notification === "function" ? _GM_notification : _monkeyWindow.GM_notification;
-		if (typeof notify !== "function") return false;
-		try {
-			notify({
-				title: `NodeSeek Max · ${title}`,
-				text,
-				url,
-				tag,
-				timeout: 1e4
-			});
-			return true;
-		} catch {
-			return false;
-		}
 	}

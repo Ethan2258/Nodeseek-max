@@ -83,6 +83,21 @@ for(const engine of engines){
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
+ test(`${engine} 有了新的回复、@我、私信，或者脚本有新版本：资料卡角标照常变，不弹系统通知也不弹页面提示`,async()=>{
+  // 上次记下的是 0，这次接口说各有 1 条：2026-12-25 以前会弹三条系统通知（没有系统通知的管理器改成页面里的提示条）
+  const init=`localStorage.setItem("nspp:state:www.nodeseek.com:notification-categories",JSON.stringify({"counts:1":{reply:0,atMe:0,message:0}}));window.__toasts=[];new MutationObserver(list=>{for(const r of list)for(const n of r.addedNodes)if(/收到 \\d+ 条新/.test(n.textContent||""))window.__toasts.push(n.textContent)}).observe(document,{childList:true,subtree:true});`;
+  const newer=`// ==UserScript==\n// @version      99.0.0\n// ==/UserScript==\n`;
+  for(const manager of [undefined,{type:"userscripts",delay:5}]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:P.listPage({}),viewport:{width:1440,height:900},seed,manager,init:`${init}{const xhr=window.GM_xmlhttpRequest;if(xhr)window.GM_xmlhttpRequest=d=>d.url.includes("/releases/")?(setTimeout(()=>d.onload({status:200,responseText:${JSON.stringify(newer)}}),20),{abort(){}}):xhr(d);}`});
+   try{
+    await ready(page);
+    await page.waitForFunction(()=>document.querySelectorAll(".nspp-notification-link .nspp-unread-count").length===3,null,{timeout:5000});
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.evaluate(()=>[window.__gmNotifications,window.__toasts]),[[],[]]);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
  test(`${engine} 未读数（上游 NodeSeek++ 26.1030）：先用页面自带的未读数；别的标签页在消息中心标完已读，资料卡角标马上跟着变`,async()=>{
   const html=P.listPage({}).replace('member_name: "tester" }','member_name: "tester", unViewedCount: { reply: 2, atMe: 0, message: 5 } }');
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html,viewport:{width:1440,height:900},seed,api:{"/api/notification/unread-count":[{status:200,body:{success:true,unreadCount:{reply:2,atMe:0,message:5}}}]}});
