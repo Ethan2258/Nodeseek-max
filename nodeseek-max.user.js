@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Max
 // @namespace    https://github.com/Ethan2258/Nodeseek-max
-// @version      1.9.114
+// @version      1.9.115
 // @description  NodeSeek 全能增强：融合 NodeSeek++、外链自动跳转、黑名单通知屏蔽与侧栏热榜，并提供可配置的现代化界面主题。
 // @author       Ethan
 // @license      GPL-3.0-only
@@ -889,7 +889,7 @@ var nsmaxRedirecting = false;
 		if (!/^text\/plain/i.test(document.contentType || "")) return;
 		nsmaxPlainErrorPage = true;
 	}
-	var NSMAX_VERSION = "1.9.114";
+	var NSMAX_VERSION = "1.9.115";
 	// 合并几个中止信号 / 定时中止（2026-11-07）：AbortSignal.any 要 Safari 17.4、Chrome 116、Firefox 124 起才有，
 	// 更老的 iPhone 上每个请求都直接报错（热榜、预览、私信全取不到）。有原生的就用原生的，没有就自己接一下
 	var nsmaxSignalAny = typeof AbortSignal.any === "function" ? (signals) => AbortSignal.any(signals) : (signals) => {
@@ -1889,7 +1889,12 @@ var nsmaxRedirecting = false;
 				}
 				throw new Error(challenge ? "需要完成站点验证：请刷新页面通过验证后再试" : "站点限流中，请稍后重试");
 			}
-			if (!response.ok) throw new Error(`请求失败（HTTP ${response.status}）`);
+			if (!response.ok) {
+				// 站点拒绝时也回 JSON 说明原因（比如今天签过再签：HTTP 500 加「今天已完成签到，请勿重复操作」）：状态码和内容带在错误上，要看原因的地方自己看
+				const error = Object.assign(new Error(`请求失败（HTTP ${response.status}）`), { status: response.status });
+				if (/json/i.test(response.headers.get("content-type") || "")) error.body = await response.json().catch(() => null);
+				throw error;
+			}
 			if (responseType === "text") return until && response.body ? await readUntil(response, until) : await response.text();
 			if (response.status === 204) return null;
 			try {
@@ -5680,6 +5685,10 @@ var nsmaxRedirecting = false;
 		const op = comments.find((comment) => Number(comment?.floorIndex) === 0)?.poster?.name || document.querySelector("#nsk-body-left .nsk-post .author-info a[href*='/space/']")?.textContent.trim();
 		return [...people.values()].sort((a, b) => (b.name === op) - (a.name === op) || b.order - a.order);
 	}
+	// 站点说「今天签过了」（2026-12-25 真站：HTTP 500 {"success":false,"message":"今天已完成签到，请勿重复操作"}）
+	function nsmaxSignedMessage(message) {
+		return /已经?(?:完成)?签[到过]|重复签到/.test(String(message || ""));
+	}
 	var actionFeatures = [
 		{
 			id: "attendance",
@@ -5716,9 +5725,9 @@ var nsmaxRedirecting = false;
 					const key = `day:${memberId}`;
 					// 北京时间的日期 YYYY-MM-DD（UTC+8，没有夏令时）。不用带时区的 Intl.DateTimeFormat：第一次创建要加载时区数据，
 					// 每次打开页面都在挂载阶段卡三十毫秒左右
-					const day = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+					const day = (at = Date.now()) => new Date(at + 8 * 36e5).toISOString().slice(0, 10);
 					const control = button$2("签到", () => {
-						run();
+						run(true);
 					}, ctx);
 					control.className = "nspp-action nspp-tool-icon";
 					const renderControl = (label = "签到") => {
@@ -5743,11 +5752,20 @@ var nsmaxRedirecting = false;
 						}
 					};
 					sync();
-					// 上次没签成（网络出错、站点限流）的时间：自动签到隔 10 分钟再试，手动点按钮随时可以
-					let failedAt = 0;
+					// 上次没签成（网络出错、站点限流）：{ at: 什么时候, told: 哪天提示过 }。自动签到隔 10 分钟再试、一天只提示一次，手动点按钮随时可以。
+					// 存在本机、各标签页共用（2026-12-25：以前只记在这一页里，一刷新就忘，每刷新一次再发一次、再弹一次）
+					const failedKey = `failed:${memberId}`;
+					const failure = () => {
+						const saved = ctx.get(failedKey);
+						// 时间在以后的（改过系统时间）不算数，免得一直不再试
+						return { at: saved?.at <= Date.now() ? saved.at : 0, told: saved?.told };
+					};
+					// 离开这一页（进往返缓存）几次：签到请求被离页打断的不算没签成
+					let leaves = 0;
+					window.addEventListener("pagehide", () => { leaves++; }, { signal: ctx.signal });
 					const tick = () => {
 						sync();
-						if (ctx.get("automatic") && !known() && !document.hidden && !control.disabled && Date.now() - failedAt > 10 * 60e3) run();
+						if (ctx.get("automatic") && !known() && !document.hidden && !control.disabled && Date.now() - failure().at > 10 * 60e3) run();
 					};
 					window.addEventListener("focus", tick, { signal: ctx.signal });
 					document.addEventListener("visibilitychange", tick, { signal: ctx.signal });
@@ -5775,7 +5793,17 @@ var nsmaxRedirecting = false;
 							animation.cancel();
 						};
 					};
-					async function run() {
+					// 站点没说清楚时（出错、没回话）查签到榜：record 是自己今天的签到记录，看日期确认是今天的。限流冷却中不查
+					const signedOnBoard = async () => {
+						if (nsmaxLocalGet(COOLDOWN_KEY(), 0) > Date.now()) return false;
+						try {
+							const at = Date.parse((await ctx.request("/api/attendance/board?page=1"))?.record?.created_at);
+							return Number.isFinite(at) && day(at) === day();
+						} catch {
+							return false;
+						}
+					};
+					async function run(manual = false) {
 						if (control.disabled || ctx.signal.aborted) return;
 						if (known()) {
 							complete(false);
@@ -5787,36 +5815,49 @@ var nsmaxRedirecting = false;
 						renderControl("签到中…");
 						control.setAttribute("aria-busy", "true");
 						const requestDay = day();
+						const leftBefore = leaves;
+						const record = (signedDay, fresh) => {
+							ctx.set(key, signedDay);
+							if (known()) complete(fresh);
+							else sync();
+						};
 						try {
 							// 用上面认出来的 memberId：页面没有 __config__.user（只能从 Cookie / 资料卡链接认人）时，
 							// 以前这里读 user.member_id 直接报错，被下面的 catch 当成「签到失败」记成今天已签，其实一次都没签
-							await withTabLock(`attendance:${memberId}`, 1e4, async () => {
+							const ran = await withTabLock(`attendance:${memberId}`, 1e4, async () => {
 								if (ctx.signal.aborted) return;
 								if (known()) {
 									complete(false);
 									return;
 								}
-								const result = await ctx.request(`/api/attendance?random=${ctx.get("mode") === "random"}`, { method: "POST" });
-								if (ctx.signal.aborted) return;
-								ctx.set(key, requestDay);
-								if (known()) complete(!!result?.success);
-								else sync();
-								if (result?.success) ctx.notify(result.message || (Number.isFinite(Number(result.gain)) && result.gain !== null && result.gain !== "" ? `签到成功，获得 ${result.gain} 个鸡腿` : "签到成功"));
-							});
-						} catch (error) {
-							// 2026-11-09：请求没成（断网、限流、站点验证、站点出错）不再记成今天已签：以前按钮当天就藏起来，一次都没签上也不会再试。
-							// 现在按钮留着，自动签到 10 分钟后再试（提示只弹一次）。站点明确拒绝的（4xx，比如今天已经签过）照旧记下
-							if (!ctx.signal.aborted) {
-								const status = Number(String(error?.message || "").match(/HTTP (\d+)/)?.[1]);
-								if (status >= 400 && status < 500 && status !== 403 && status !== 429) {
-									ctx.set(key, requestDay);
-									if (known()) complete(false);
-									else sync();
-								} else {
-									if (!failedAt) ctx.notify("签到没成功，10 分钟后自动再试，也可以点签到按钮重试");
-									failedAt = Date.now();
-									sync();
+								let result, refused;
+								try {
+									result = await ctx.request(`/api/attendance?random=${ctx.get("mode") === "random"}`, { method: "POST" });
+								} catch (error) {
+									refused = error;
+									result = error?.body;
 								}
+								if (ctx.signal.aborted) return;
+								if (!result?.success) {
+									// 2026-12-25：今天签过的，站点回 HTTP 500 加一句「今天已完成签到」。以前按状态码猜（4xx 算签过、5xx 算没签成），
+									// 正好猜反，天天刷新天天弹「签到没成功」。现在看站点说的话，没说清楚的再查签到榜
+									if (nsmaxSignedMessage(result?.message)) record(requestDay, false);
+									else if (leaves === leftBefore && await signedOnBoard()) record(day(), false);
+									else throw refused || new Error("站点没有签到成功");
+									if (manual) ctx.notify("今天已经签到过了");
+									return;
+								}
+								record(requestDay, true);
+								ctx.notify(result.message || (Number.isFinite(Number(result.gain)) && result.gain !== null && result.gain !== "" ? `签到成功，获得 ${result.gain} 个鸡腿` : "签到成功"));
+							});
+							if (!ran && manual && !ctx.signal.aborted) ctx.notify("刚刚试过签到，过几秒再点");
+						} catch {
+							// 2026-11-09：请求没成（断网、限流、站点验证、站点出错）不记成今天已签，按钮留着，自动签到 10 分钟后再试
+							if (!ctx.signal.aborted && leaves === leftBefore) {
+								const tell = manual || failure().told !== day();
+								ctx.set(failedKey, { at: Date.now(), told: day() });
+								if (tell) ctx.notify(ctx.get("automatic") ? "签到没成功，10 分钟后自动再试，也可以点签到按钮重试" : "签到没成功，可以再点一次签到按钮");
+								sync();
 							}
 						} finally {
 							control.disabled = false;
@@ -27221,9 +27262,9 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 					const res = await fetch(`/api/attendance?random=${random}`, { method: "POST" });
 					const data = await res.json().catch(() => null);
 					// 没签上（断网、限流页、验证页这些回的不是数据的）：按钮留着、说清原因，可以再点（以前一律写「已尝试签到，请刷新页面查看」，
-					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧
-					if (!data) {
-						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
+					// 按钮也收掉了，其实一次都没签上）。站点回了结果的（成功、今天已签过）照旧；回了别的错误（比如没登录的 USER NOT FOUND）也算没签上
+					if (!data || !data.success && !nsmaxSignedMessage(data.message)) {
+						banner.querySelector(".nsmax-board-banner-text").textContent = `签到没成功（${data ? data.message || `HTTP ${res.status}` : res.ok ? "站点返回的不是数据，可能要重新登录或完成站点验证" : `HTTP ${res.status}`}），可以再点一次，`;
 						btns.forEach(b => { b.disabled = false; });
 						return;
 					}

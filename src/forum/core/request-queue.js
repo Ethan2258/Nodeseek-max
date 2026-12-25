@@ -477,7 +477,12 @@
 				}
 				throw new Error(challenge ? "需要完成站点验证：请刷新页面通过验证后再试" : "站点限流中，请稍后重试");
 			}
-			if (!response.ok) throw new Error(`请求失败（HTTP ${response.status}）`);
+			if (!response.ok) {
+				// 站点拒绝时也回 JSON 说明原因（比如今天签过再签：HTTP 500 加「今天已完成签到，请勿重复操作」）：状态码和内容带在错误上，要看原因的地方自己看
+				const error = Object.assign(new Error(`请求失败（HTTP ${response.status}）`), { status: response.status });
+				if (/json/i.test(response.headers.get("content-type") || "")) error.body = await response.json().catch(() => null);
+				throw error;
+			}
 			if (responseType === "text") return until && response.body ? await readUntil(response, until) : await response.text();
 			if (response.status === 204) return null;
 			try {
