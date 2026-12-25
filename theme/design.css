@@ -18963,6 +18963,10 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-notice-avatar[href^="/space"]::afte
   width: 64% !important;
   height: 64% !important;
 }
+/* 浅色：白绒球落在白底上看不见，加一圈很淡的描边。整条写在 :where() 里不占特异度，别人在「论坛扩展」里用 filter 把帽子改成绿色的照样生效 */
+:where(html[data-nsmax-theme]:not([data-nsmax-dark]) .post-list-item > a[href^="/space"], html[data-nsmax-theme]:not([data-nsmax-dark]) #nsk-body-left :is(.avatar-wrapper > a, .nsmax-author-avatar, .nsmax-notice-avatar)[href^="/space"])::after {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / .4));
+}
 /* 头像以外的链接（名字、帖子数、正文里贴的主页链接……）不戴。不加 !important：以后给这些链接写自己的 ::after 不会被这条盖掉 */
 html[data-nsmax-theme] .post-list-item > :not(a) a[href^="/space"]::after,
 html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a, .post-list-item > a, .nsmax-author-avatar, .nsmax-notice-avatar)::after {

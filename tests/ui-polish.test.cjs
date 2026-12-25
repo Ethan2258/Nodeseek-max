@@ -1959,6 +1959,11 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
     }finally{await context.close();}
    }
   }
+  // 浅色下给白绒球描一圈边；有人在「论坛扩展」里用 filter 把帽子改成绿色的，照样是绿的
+  for(const [css,want] of [[hat,/drop-shadow/],[`${hat}.post-list-item a[href^="/space"]:after{filter:hue-rotate(115deg)}`,/^hue-rotate\(115deg\)$/]]){
+   const {context,page}=await open(browser,"https://www.nodeseek.com/",{...desk,html:P.listPage(),css});
+   try{await ready(page);assert.match(await page.locator(".post-list-item>a").first().evaluate(e=>getComputedStyle(e,"::after").filter),want);}finally{await context.close();}
+  }
  });
 }
 // 在 Node 这边把 rgb() 字符串换成「r,g,b」（和页面里 __rgb 的输出一样）
