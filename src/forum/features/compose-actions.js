@@ -299,14 +299,16 @@
 							animation.cancel();
 						};
 					};
-					// 站点没说清楚时（出错、没回话）查签到榜：record 是自己今天的签到记录，看日期确认是今天的。限流冷却中不查
-					const signedOnBoard = async () => {
-						if (nsmaxLocalGet(COOLDOWN_KEY(), 0) > Date.now()) return false;
+					// 签到榜上自己的记录（record）是哪天签的；是别的账号的（别的标签页换了账号）返回「别的账号」；没有记录、没查到时返回空串。限流冷却中不查
+					const boardDay = async () => {
+						if (nsmaxLocalGet(COOLDOWN_KEY(), 0) > Date.now()) return "";
 						try {
-							const at = Date.parse((await ctx.request("/api/attendance/board?page=1"))?.record?.created_at);
-							return Number.isFinite(at) && day(at) === day();
+							const row = (await ctx.request("/api/attendance/board?page=1"))?.record;
+							const at = Date.parse(row?.created_at);
+							if (!Number.isFinite(at)) return "";
+							return row.member_id === void 0 || String(row.member_id) === String(memberId) ? day(at) : "别的账号";
 						} catch {
-							return false;
+							return "";
 						}
 					};
 					async function run(manual = false) {
@@ -344,20 +346,33 @@
 									result = error?.body;
 								}
 								if (ctx.signal.aborted) return;
-								if (!result?.success) {
-									// 2026-12-25：今天签过的，站点回 HTTP 500 加一句「今天已完成签到」。以前按状态码猜（4xx 算签过、5xx 算没签成），
-									// 正好猜反，天天刷新天天弹「签到没成功」。现在看站点说的话，没说清楚的再查签到榜
-									if (nsmaxSignedMessage(result?.message)) record(requestDay, false);
-									else if (leaves === leftBefore && await signedOnBoard()) record(day(), false);
-									else throw refused || new Error("站点没有签到成功");
+								// 2026-12-25：今天签过的，站点回 HTTP 500 加一句「今天已完成签到」。以前按状态码猜（4xx 算签过、5xx 算没签成），
+								// 正好猜反，天天刷新天天弹「签到没成功」。现在看站点说的话，没说清楚的查签到榜
+								const already = !result?.success && nsmaxSignedMessage(result?.message);
+								if (!result?.success && !already) {
+									const listed = leaves === leftBefore ? await boardDay() : "";
+									if (ctx.signal.aborted) return;
+									if (listed !== day()) throw refused || new Error("站点没有签到成功");
+									record(listed, false);
 									if (manual) ctx.notify("今天已经签到过了");
 									return;
 								}
-								record(requestDay, true);
-								ctx.notify(result.message || (Number.isFinite(Number(result.gain)) && result.gain !== null && result.gain !== "" ? `签到成功，获得 ${result.gain} 个鸡腿` : "签到成功"));
+								record(requestDay, !already);
+								if (already && manual) ctx.notify("今天已经签到过了");
+								else if (!already) ctx.notify(result.message || (Number.isFinite(Number(result.gain)) && result.gain !== null && result.gain !== "" ? `签到成功，获得 ${result.gain} 个鸡腿` : "签到成功"));
+								// 再对一下签到榜：本机时间偏快、刚过零点时，站点说的「今天」还是昨天，记成新的一天就漏签了。
+								// 对不上就改回来，等 10 分钟再试（不算没签成，不弹提示）
+								const listed = await boardDay();
+								if (ctx.signal.aborted || !listed || listed === requestDay) return;
+								ctx.set(key, listed);
+								ctx.set(failedKey, { ...failure(), at: Date.now() });
+								animation?.cancel();
+								sync();
 							});
 							if (!ran && manual && !ctx.signal.aborted) ctx.notify("刚刚试过签到，过几秒再点");
-						} catch {
+						} catch (error) {
+							// Safari 点链接时先断请求、过一会儿才离页：没等到回话的先等一等，页面真要走就不算没签成
+							if (!manual && !error?.status) await new Promise((resolve) => setTimeout(resolve, 1500));
 							// 2026-11-09：请求没成（断网、限流、站点验证、站点出错）不记成今天已签，按钮留着，自动签到 10 分钟后再试
 							if (!ctx.signal.aborted && leaves === leftBefore) {
 								const tell = manual || failure().told !== day();

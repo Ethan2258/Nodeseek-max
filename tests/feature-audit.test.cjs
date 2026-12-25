@@ -318,11 +318,12 @@ test("签到页横幅：站点回了别的错误（不是今天已签过）时�
 
 test("签到：本机时间比站点快、刚过零点时，站点说的「今天」还是昨天——不记成新的一天已签，也不弹失败提示", async () => {
 	// 本机 12 月 26 日 0 点 0 分 5 秒，站点还在 25 日；签到榜上自己的记录是 25 日的
-	const now = new Date("2026-12-25T16:00:05Z");
+	// 只挪 Date.now：Playwright 的 page.clock 会连 performance 一起换掉，脚本的启动标记就读不到了
+	const init = `{ const now = Date.now.bind(Date); Date.now = () => now() + ${Date.parse("2026-12-25T16:00:05Z") - Date.now()}; }`;
 	const board = { status: 200, body: { list: [], record: { id: 1, member_id: 1, day_id: 1540, gain: 5, created_at: "2026-12-25T10:37:51.000Z" }, order: 10, total: 20 } };
 	for (const answer of [SIGNED, { status: 200, body: { success: true, message: "签到成功，获得 5 个鸡腿", gain: 5 } }]) {
 		const { context, page, errors, calls } = await open(browser, "https://www.nodeseek.com/", {
-			html: listPage(), api: { "/api/attendance": [answer], "/api/attendance/board": [board, board] }, beforeNavigate: (p) => p.clock.setFixedTime(now)
+			html: listPage(), api: { "/api/attendance": [answer], "/api/attendance/board": [board, board] }, init
 		});
 		try {
 			await ready(page);
