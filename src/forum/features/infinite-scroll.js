@@ -104,45 +104,25 @@
 			}
 			return item;
 		};
-		const components = [];
-		// 原站评论菜单的 Vue 实例：每接一页找一次（以前每接一层楼都把整页的菜单翻一遍）
-		const findNativeMenu = () => Array.from(document.querySelectorAll(".comment-menu")).map(menu => menu.__vue__).find(instance => typeof instance?.setIndex === "function");
-		const attachActions = (item, data, url, native) => {
-			const config = unsafeWindow$1.__config__;
+		const attachActions = (item, data, url) => {
+			// 有这一层的数据就照原站的菜单建一份（见 nsmaxPageFloorMenus）。2026-12-27：以前直接读元素上的 __vue__，油猴、Userscripts 里脚本在
+			// 隔离世界，读到的一直是空的，每层都退回下面那排「打开该评论原页」的链接
 			const record = data?.comments?.find(row => String(row.floorIndex) === item.id);
-			if (native && record && Array.isArray(config?.postData?.comments)) {
-				let index = config.postData.comments.findIndex(row => row.commentId === record.commentId);
-				if (index < 0) { index = config.postData.comments.length; config.postData.comments.push(record); }
-				const mount = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
-				if (!mount.parentElement) item.append(mount);
-				let component;
-				try {
-					// 真站帖子页（2026-12-21 查到）每层菜单是 new Vue({ 菜单选项 }) 直接建的，构造器就是空的 Vue：以前只传 parent，建出来的没有菜单的方法，
-					// 每层都退回下面那排「打开该评论原页」的链接。构造器自己带菜单方法时（组件写法）照旧，不带时把菜单选项一起传
-					const Menu = native.constructor;
-					component = new Menu(Menu.options?.methods?.setIndex ? { parent: native.$parent } : { ...native.$options, el: undefined, parent: native.$parent });
-					component.setIndex(index);
-					component.$mount(mount);
-					components.push(component);
-					return;
-				} catch (error) { component?.$destroy(); nsmaxRecordError("comment-actions", error); }
-			}
-			{
-				const menu = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
-				if (!menu.parentElement) item.append(menu);
-				const counts = new Map(Array.from(menu.querySelectorAll(".menu-item"), action => [action.title, action.querySelector("span")?.textContent.trim()]).filter(([, count]) => /^[\d.,]+(?:[kKwW万千])?$/.test(count || "")));
-				menu.className = "comment-menu";
-				menu.replaceChildren();
-				for (const [label, icon] of [["点赞","thumbup"],["加鸡腿","drumstick"],["反对","thumbdown"],["引用","quote"],["回复","reply"]]) {
-					const link = document.createElement("a");
-					link.className = "menu-item";
-					link.href = url.pathname + "#" + item.id;
-					link.title = label;
-					link.setAttribute("aria-label", label + "（打开该评论原页）");
-					link.append(toolIcon(icon));
-					if (counts.has(label)) { const count = document.createElement("span"); count.textContent = counts.get(label); count.setAttribute("data-nsmax-action-count", ""); link.append(count); }
-					menu.append(link);
-				}
+			if (record && nsmaxTry("comment-actions", () => nsmaxFloorMenus().mount(item, record))) return;
+			const menu = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
+			if (!menu.parentElement) item.append(menu);
+			const counts = new Map(Array.from(menu.querySelectorAll(".menu-item"), action => [action.title, action.querySelector("span")?.textContent.trim()]).filter(([, count]) => /^[\d.,]+(?:[kKwW万千])?$/.test(count || "")));
+			menu.className = "comment-menu";
+			menu.replaceChildren();
+			for (const [label, icon] of [["点赞","thumbup"],["加鸡腿","drumstick"],["反对","thumbdown"],["引用","quote"],["回复","reply"]]) {
+				const link = document.createElement("a");
+				link.className = "menu-item";
+				link.href = url.pathname + "#" + item.id;
+				link.title = label;
+				link.setAttribute("aria-label", label + "（打开该评论原页）");
+				link.append(toolIcon(icon));
+				if (counts.has(label)) { const count = document.createElement("span"); count.textContent = counts.get(label); count.setAttribute("data-nsmax-action-count", ""); link.append(count); }
+				menu.append(link);
 			}
 		};
 		const button = early && early.previousElementSibling === list ? early : document.createElement("button");
@@ -231,7 +211,6 @@
 					}
 					fresh.push(child);
 				}
-				const native = comments ? findNativeMenu() : null;
 				if (!list._nsmaxAppendEndBound) {
 					list._nsmaxAppendEndBound = true;
 					list.addEventListener("animationend", (event) => {
@@ -245,7 +224,7 @@
 					sliceNodes.push(imported);
 					if (!comments) nsmaxAppendedNodes.add(imported);
 					list.append(imported);
-					if (comments) attachActions(imported, data, url, native);
+					if (comments) attachActions(imported, data, url);
 				};
 				// 接上来的楼层与列表行当场按主题整理完再绘制（过滤屏蔽词、别名、中文时间、等级、楼中楼 / 奖品 / 回帖足迹 / 悬停预览绑定）：
 				// 否则会先露出未整理的生肉行，等 100ms 后的整页整理再跳变
@@ -407,6 +386,5 @@
 			cancelAnimationFrame(scrollFrame);
 			button.remove();
 			pause.remove();
-			for (const component of components) component.$destroy();
 		};
 	}

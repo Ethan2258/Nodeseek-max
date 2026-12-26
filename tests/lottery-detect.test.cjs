@@ -539,6 +539,8 @@ test("v1.9.94 「抽奖」分类并入本机记下的抽奖帖：第一页并不
 
 test("v1.9.94 后台取帖子页贴着限流走、各标签页共用一个配额（标准每 10 秒 15 篇起、均匀发、最多先连着 3 篇；每 10 秒的篇数记在本机，没被限流慢慢往上调，最多 18）", async () => {
 	const pages = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`/post-${1000 + i}-1`, postOf(1000 + i)]));
+	// 连着的 3 篇以后，每一篇该在第几毫秒取。看累计的时刻，不看相邻两篇的间隔：机器忙时有一篇晚几十毫秒，间隔就一长一短（2026-12-27）
+	const late = (gaps, every) => { let at = 0; return gaps.slice(3).map((gap, i) => (at += gap) - every * (i + 1)); };
 	const run = async (seedRate) => {
 		const starts = [];
 		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/search?q=%E6%8A%BD%E5%A5%96", {
@@ -558,12 +560,12 @@ test("v1.9.94 后台取帖子页贴着限流走、各标签页共用一个配额
 	// 没记过：每 10 秒 15 篇 → 每篇约 667ms；前 3 篇只隔着扫描通道自己的 150ms
 	const first = await run(0);
 	assert.equal(first.rate?.n, 15, "起步每 10 秒 15 篇，记在本机：" + JSON.stringify(first.rate));
-	for (const gap of first.gaps.slice(3)) assert.ok(gap >= 600, "连着的 3 篇以后均匀隔开约 667ms：" + first.gaps.join());
+	for (const ms of late(first.gaps, 667)) assert.ok(ms >= -100, "连着的 3 篇以后均匀隔开约 667ms：" + first.gaps.join());
 	assert.ok(first.gaps[0] < 500 && first.gaps[1] < 500, "前 3 篇连着取：" + first.gaps.join());
 	assert.ok(first.total < 12e3, "16 篇十来秒取完（以前每 1.1 秒一篇要 15 秒以上）：" + first.total);
 	// 没被限流、已经调到最多的每 10 秒 18 篇：每篇约 556ms（记下的数比上限大也按 18 算）
 	const fast = await run(25);
-	for (const gap of fast.gaps.slice(3)) assert.ok(gap >= 500 && gap < 640, "每 10 秒 18 篇时每篇约 556ms：" + fast.gaps.join());
+	for (const ms of late(fast.gaps, 556)) assert.ok(ms >= -100 && ms < 400, "每 10 秒 18 篇时每篇约 556ms：" + fast.gaps.join());
 });
 
 test("v1.9.94 按文字认的抽奖帖记成 \"lottery,text\"：再打开时规则已经不认了就撤掉（按开奖链接认的不动）；开奖时间写成日期（time=2026-11-28）的不当成 1970 年", async () => {

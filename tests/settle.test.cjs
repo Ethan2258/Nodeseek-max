@@ -1,6 +1,6 @@
 "use strict";
 // 2026-12-27：点开帖子更快、页面打开后不再自己动。原因和实测数字见各段注释和 CHANGELOG v1.9.117
-const test = require("node:test"), assert = require("node:assert/strict");
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
 const { webkit, devices } = require("playwright"), { launch, open } = require("./harness.cjs"), P = require("./fixtures/pages.cjs");
 const { sitePage, serveSiteScript } = require("./fixtures/site-scripts.cjs");
 const S = "https://www.nodeseek.com";
@@ -234,6 +234,56 @@ for (const engine of engines) {
 					await ready(page);
 				});
 			}
+		}
+	});
+
+	// 点头像的那一下在 document 上就截住了：靠 window 上的点击画进度条的浏览器（没有 Navigation API 的 Safari）、靠点击收起的资料卡，都要照常
+	test(`${engine} 点小头像：没有 Navigation API 的浏览器顶上照样出进度条，资料卡当场收起；按着 Ctrl 点开新标签页，这一页不动`, async () => {
+		const html = sitePage(P.listPage({ count: 12 })), to = /<li class="post-list-item[\s\S]*?<a href="(\/space\/\d+)"/.exec(html)[1], avatar = `ul.post-list a[href="${to}"] img.avatar-normal`, card = ".nsmax-person-pop";
+		const beforeNavigate = async (page) => {
+			await serveSiteScript(page);
+			await page.route("**" + to, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.fallback(); });
+		};
+		const scriptSource = `Object.defineProperty(window, "navigation", { value: undefined, configurable: true });\n${fs.readFileSync(process.env.NSMAX_SCRIPT_PATH || path.join(__dirname, "../nodeseek-max.user.js"), "utf8")}`;
+		await visit("/", { ...desk, html, pages: { [to]: P.nativeSpacePage() }, scriptSource, beforeNavigate }, async (page, context) => {
+			await page.waitForFunction(() => window.__siteReady);
+			await page.waitForTimeout(200);
+			// 正在换页时 WebKit 不让外面读页面：在页面里记下来，到了新页面再看
+			await page.evaluate((card) => {
+				new MutationObserver(() => { if (document.getElementById("nsmax-nav-progress")) sessionStorage.setItem("bar", "有"); }).observe(document.body, { childList: true });
+				// 收起有 0.1 秒左右的淡出，淡出中的不算还开着
+				window.addEventListener("click", () => setTimeout(() => sessionStorage.setItem("card", document.querySelector(`${card}:not([data-nsmax-leaving])`) ? "还开着" : "收起了"), 0), true);
+			}, card);
+			const over = async () => {
+				await page.mouse.move(5, 500);
+				await page.waitForTimeout(150);
+				await page.locator(avatar).first().hover();
+				await page.waitForSelector(card, { timeout: 4e3 });
+			};
+			const read = () => page.evaluate(() => ({ at: location.pathname, bar: sessionStorage.getItem("bar"), card: sessionStorage.getItem("card") }));
+			if (engine === "chromium") {
+				await over();
+				const [tab] = await Promise.all([context.waitForEvent("page", { timeout: 4e3 }), page.locator(avatar).first().click({ modifiers: ["ControlOrMeta"] })]);
+				await page.waitForTimeout(300);
+				assert.deepEqual(await read(), { at: "/", bar: null, card: "收起了" });
+				await tab.close();
+			}
+			await over();
+			await page.locator(avatar).first().click({ noWaitAfter: true });
+			await page.waitForURL("**" + to, { timeout: 6e3 });
+			assert.deepEqual(await read(), { at: to, bar: "有", card: "收起了" });
+			await ready(page);
+		});
+	});
+
+	// 脚本管理器注入时 <html> 往往已经在了，启动那一段当场就跑。它写好的值，要是存在排在后面的 var 里，等执行到那句 var 又被清成初始值：
+	// 「脚本自己跳页时画进度条」（nsmaxNavStart）因此从没生效过。查的是没压缩的脚本，压缩不改先后
+	if (engine === "chromium") test("启动时写好的状态，不会被排在后面的 var 清掉", async () => {
+		let count = 0;
+		const scriptSource = fs.readFileSync(path.join(__dirname, "../nodeseek-max.user.js"), "utf8").replace(/^\tvar ([A-Za-z_$][\w$]*) = /gm, (all, name) => (count++, `\tif (${name} !== undefined) (window.__wiped ||= []).push(${JSON.stringify(name)});\n${all}`));
+		assert.ok(count > 300, "找到的顶层变量：" + count);
+		for (const mode of [{}, { injectWhenRoot: true }, { injectAfterPaint: true }]) for (const [url, html] of [["/", P.listPage({ count: 12 })], ["/post-1000-1", P.postPage()]]) {
+			await visit(url, { ...desk, html, scriptSource, ...mode }, async (page) => assert.deepEqual(await page.evaluate(() => window.__wiped || []), [], `${url} ${JSON.stringify(mode)}`));
 		}
 	});
 

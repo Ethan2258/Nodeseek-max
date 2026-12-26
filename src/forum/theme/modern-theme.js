@@ -763,17 +763,11 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		card.classList.add("nsmax-sb-account-host");
 	}
 	function mountSbMobileNav(ctx) {
+		// 手机版顶栏自带 ≡（打开站点的侧滑菜单，里面有资料卡和所有版块），不再加一个重复的版块按钮。
+		// 按钮在页面解析阶段就已放进顶栏（见 nsmaxPlaceMenuButton），这里只接上点击行为
+		const button = nsmaxPlaceMenuButton();
+		if (!button) return () => {};
 		const head = document.getElementById("nsk-head");
-		// 手机版顶栏自带 ≡（打开站点的侧滑菜单，里面有资料卡和所有版块），不再加一个重复的版块按钮
-		if (!head || document.getElementById("toggle-left-panel")) return () => {};
-		const button = document.createElement("button");
-		button.type = "button";
-		button.className = "nsmax-header-action nsmax-mobile-menu";
-		button.dataset.nsmaxOwnHeader = "menu";
-		button.title = "所有版块";
-		button.setAttribute("aria-label", "所有版块");
-		button.setAttribute("aria-expanded", "false");
-		button.append(toolIcon("unordered"));
 		const dialog = document.createElement("dialog");
 		dialog.className = "nsmax-mobile-nav";
 		dialog.setAttribute("aria-label", "所有版块");
@@ -804,10 +798,8 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		}, { signal: ctx.signal });
 		dialog.addEventListener("close", () => button.setAttribute("aria-expanded", "false"), { signal: ctx.signal });
 		dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); }, { signal: ctx.signal });
-		head.append(button);
 		document.body.append(dialog);
-		// 版块一行放不下时（窗口 1000px 上下；登录后右边按钮多，更早），放不下的整个排到看不见的第二行（design.css 第 58 节），
-		// 这时在 #nsk-head 上标 data-nsmax-nav-overflow 亮出 ≡：藏起来的版块和 NQ 都在 ≡ 菜单里
+		// 版块放不放得下，第一帧已经量过一次（见 nsmaxSyncNavOverflow），之后有变化再改。
 		// 排到第二行的版块只是挪了位置、尺寸没变，ResizeObserver 收不到；用以版块条为根的 IntersectionObserver 看每一项还在不在可见的那一行里
 		// （样式晚到、字体换了、窗口变宽变窄、NQ 后加进来，都会重新报）
 		const nav = head.querySelector(":scope > ul.nav-menu");

@@ -58,8 +58,10 @@
 		const views = Number(data.views);
 		const viewsVal = (data.views !== void 0 && data.views !== null && Number.isFinite(views)) ? String(views) : "—";
 		// 回复总数见 nsmaxPostReplyCount（以前在评论区文字里找第一个「N 条回复」，多页的帖子找到的是楼中楼框底的「共 1 条回复」）
+		// 准确数还没拿到时写下限（「41+」），和 nsmaxShowPostReplyCount 写的一样（2026-12-27：以前这里写「—」、那边写「41+」，每轮整理来回改）
 		const replyCount = nsmaxPostReplyCount();
-		const repliesVal = replyCount === null ? "—" : String(replyCount);
+		const replyFloor = replyCount === null ? nsmaxPostReplyFloor() : null;
+		const repliesVal = replyCount !== null ? String(replyCount) : replyFloor !== null ? `${replyFloor}+` : "—";
 
 		if (!stats) {
 			stats = document.createElement("div");
@@ -80,8 +82,7 @@
 			if (items.length === 2) {
 				const vSpan = items[0].querySelector("span");
 				if (vSpan && vSpan.textContent.trim() !== viewsVal.trim()) vSpan.textContent = viewsVal;
-				const rSpan = items[1].querySelector("span");
-				if (rSpan && rSpan.textContent.trim() !== repliesVal.trim()) rSpan.textContent = repliesVal;
+				nsmaxSetReplyStat(items[1].querySelector("span"), repliesVal);
 			}
 		}
 		const container = document.querySelector("#nsk-body-left .comment-container");
@@ -168,8 +169,8 @@
 			ownerOnly = sessionStorage.getItem(nsmaxOwnerOnlyKey()) === "1";
 		} catch {}
 		nsmaxApplyOwnerOnly(comments, only, ownerOnly);
-		const pages = Number(data.postPageCount);
-		const text = replyCount !== null ? `${replyCount} 条回复` : Number.isFinite(pages) && pages > 1 ? `全部回复 · 共 ${pages} 页` : `${comments.querySelectorAll("li.content-item[id]").length} 条回复`;
+		const { pages } = nsmaxPostPages();
+		const text = replyCount !== null ? `${replyCount} 条回复` : pages > 1 ? `全部回复 · 共 ${pages} 页` : `${comments.querySelectorAll("li.content-item[id]").length} 条回复`;
 		if (heading.textContent !== text) heading.textContent = text;
 	}
 	// 只看楼主：楼主自己的楼层标 data-nsmax-by-owner；楼主回复在别人楼层里（楼中楼）的，那一层标 data-nsmax-owner-context 留着当上下文；

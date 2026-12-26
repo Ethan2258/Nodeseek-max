@@ -4013,7 +4013,7 @@ test("页面更顺滑（2026-10-18）：主题里没有最右边是多参数 :is
 		assert.deepEqual(bare.filter((sel) => /(^|[\s>+~])::selection$/.test(sel)), [], "没有任意后代的 ::selection 规则：" + bare.join(" | "));
 		// 2026-12-27：从 html 挪到 body 上——根元素自己带着 ::selection 时，它的样式每重算一次，整页元素都要跟着重算（见 tests/settle.test.cjs）
 		assert.deepEqual(bare.filter((sel) => /^html[^ ]*::selection$/.test(sel)), [], "html 本身上不挂：" + bare.join(" | "));
-		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\] body[^ ]*::selection$/.test(sel)), `body 上挂了一条：${bare.join(" | ")}`);
+		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\][^ ]* body[^ ]*::selection$/.test(sel)), `body 上挂了一条：${bare.join(" | ")}`);
 		assert.equal(state.deepBg, state.bodyBg, "页面深处的文字选中颜色和 body 上的一样（高亮继承）");
 		assert.notEqual(state.deepBg, "rgba(0, 0, 0, 0)");
 		assert.deepEqual(errors, []);
@@ -4127,7 +4127,8 @@ test("第五批（2026-10-18）：侧栏卡片之间一样宽；回复框间距�
 		assert.equal(state.toSubmit, 22, "输入框和发送按钮之间 22px");
 		assert.ok(Math.abs(state.bottom - 16) <= 1, "发送按钮下面 16px：" + state.bottom);
 		assert.ok(!state.colors.includes("rgb(13, 188, 121)") && !state.colors.includes("rgb(46, 164, 79)"), `不再是站点的绿色：${state.colors}`);
-		assert.equal(state.reserved, 52, "站点的空占位按「点赞」那一排画好后的高度先撑开");
+		// 2026-12-27 起占位里先排一份看不见的按钮，高度就是画好后的 52.5px（和真按钮逐块对过，见 tests/settle.test.cjs）
+		assert.ok(state.reserved === 52 || state.reserved === 53, "站点的空占位按「点赞」那一排画好后的高度先撑开：" + state.reserved);
 		assert.deepEqual(post.errors, []);
 	} finally { await post.context.close(); }
 });
