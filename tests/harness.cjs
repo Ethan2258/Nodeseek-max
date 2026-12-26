@@ -93,6 +93,7 @@ const gmShim = (seed, fontFiles, manager) => `(() => {
 		delete window.GM_registerMenuCommand; delete window.GM_notification; delete window.unsafeWindow;
 		if (manager.legacyXhr === false) delete window.GM_xmlhttpRequest;
 	}
+	if (manager?.type === "tampermonkey-dom") { window.GM_info = { scriptHandler: "Tampermonkey", sandboxMode: "dom", version: "5.6" }; window.GM = { info: window.GM_info }; }
 })();`;
 
 const apiResponses = {
@@ -115,7 +116,8 @@ const apiResponses = {
 	] }
 };
 
-async function launch() {
+// options：额外的启动参数，比如 { ignoreDefaultArgs: ["--hide-scrollbars"] } 让滚动条真的画出来
+async function launch(options = {}) {
 	// NSMAX_CHROMIUM：本地没有 Playwright 自带的 Chromium 时，指向已安装的 Chrome / Edge 可执行文件
 	const candidates = [
 		"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -123,20 +125,25 @@ async function launch() {
 	];
 	const defaultChrome = candidates.find(p => fs.existsSync(p));
 	const executablePath = process.env.NSMAX_CHROMIUM || defaultChrome;
-	return chromium.launch({ executablePath, args: ["--disable-gpu"] });
+	// 「悬停预加载」的预取由浏览器进程自己发，不经过下面 open() 的拦截，以前会真的连到 nodeseek.com（2026-12-27）：
+	// 不走系统代理、域名一律解析不了，请求就出不了这台机器
+	return chromium.launch({ executablePath, args: ["--disable-gpu", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"], ...options });
 }
 
 // 打开一个页面：所有请求都在本地处理，外部网络一律拒绝。
 // api：按接口路径给出依次返回的响应 [{ status, headers, body }]，用完后回到默认模拟数据；calls 记录每个接口被请求的次数。
 // injectWhenRoot：等 <html> 元素出现后再执行脚本（Tampermonkey 在 Chrome 上的实际注入时机），默认在文档创建时执行。
 // injectAfterPaint：页面画出第一帧之后才执行脚本（油猴默认的「Content Script API」注入得晚时就是这样）。
+// manager: { type: "tampermonkey-dom" }：脚本放进隔离世界，读不到页面自己的变量，也看不到站点挂在元素上的 Vue 实例。
+// 油猴按 @sandbox DOM 跑就是这样（用户电脑上的真实情况）；页面在 page.evaluate 里看不到脚本，反过来也一样。只有 Chromium 做得到
 async function open(browser, url, { html, seed, fontFiles, manager, colorScheme = "light", viewport = { width: 1280, height: 900 }, device = {}, pages = {}, script = true, css = "", api = {}, external = {}, init = "", injectWhenRoot = false, injectAfterPaint = false, beforeNavigate, scriptSource = SCRIPT } = {}) {
 	const calls = {};
 	const context = await browser.newContext({ colorScheme, viewport, deviceScaleFactor: 1, ...device });
 	const errors = [];
 	const body = `${gmShim(seed, fontFiles, manager)}\n;(function () {\n${scriptSource}\n})();`;
 	const run = `const run = () => { try { (0, eval)(${JSON.stringify(body)}); } catch (error) { window.__injectError = String(error); throw error; } };`;
-	if (script) await context.addInitScript({ content: injectAfterPaint
+	const isolated = manager?.type === "tampermonkey-dom";
+	if (script && !isolated) await context.addInitScript({ content: injectAfterPaint
 		? `(() => { if (window.top !== window) return; ${run} new PerformanceObserver((list, observer) => { if (!list.getEntries().some((entry) => entry.name === "first-contentful-paint")) return; observer.disconnect(); setTimeout(run, 0); }).observe({ type: "paint", buffered: true }); })();`
 		: injectWhenRoot ? `(() => { ${run} if (document.documentElement) run(); else new MutationObserver((records, observer) => { if (!document.documentElement) return; observer.disconnect(); run(); }).observe(document, { childList: true }); })();` : body });
 	if (init) await context.addInitScript({ content: init });
@@ -194,6 +201,11 @@ async function open(browser, url, { html, seed, fontFiles, manager, colorScheme 
 	page.on("console", (message) => {
 		if (message.type() === "error" && !/Failed to load resource|net::ERR_FAILED/.test(message.text())) errors.push(`console: ${message.text()}`);
 	});
+	if (script && isolated) {
+		const client = await context.newCDPSession(page);
+		await client.send("Page.enable");
+		await client.send("Page.addScriptToEvaluateOnNewDocument", { worldName: "userscript", source: `if (window.top === window) { ${run} run(); }` });
+	}
 	if (beforeNavigate) await beforeNavigate(page);
 	await page.goto(url, { waitUntil: "domcontentloaded" });
 	return { context, page, errors, calls };

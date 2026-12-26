@@ -1012,8 +1012,8 @@ test("列表图标与抽奖：五项单图标、SB 悬停色、抽奖标签唯�
 		await page.waitForSelector('.nsmax-prize-badge');
 		const row=page.locator('ul.post-list>li').first();
 		assert.equal(await row.locator('.nsmax-prize-badge').innerText(),'抽奖');
-		// 2026-10-23 起五项的图标由主题 CSS 画（::before 遮罩），不再插 svg；站点原来的图标都藏着
-		assert.equal(await row.locator('.post-info').evaluate(info=>Array.from(info.children).filter(el=>{const b=getComputedStyle(el,'::before');return b.content==='""'&&b.display!=='none'&&(b.maskImage||b.webkitMaskImage||'none')!=='none';}).length),5);
+		// 2026-10-23 起五项的图标由主题 CSS 画（::before），不再插 svg；站点原来的图标都藏着。2026-12-27 起是画好颜色的背景图，不再用遮罩（见 tests/settle.test.cjs）
+		assert.equal(await row.locator('.post-info').evaluate(info=>Array.from(info.children).filter(el=>{const b=getComputedStyle(el,'::before');return b.content==='""'&&b.display!=='none'&&b.backgroundImage.startsWith('url(');}).length),5);
 		assert.equal(await row.locator('.post-info svg:visible').count(),0);
 		await row.hover();
 		await page.waitForFunction(()=>getComputedStyle(document.querySelector('ul.post-list>li')).backgroundColor==='rgb(242, 244, 247)');
@@ -4004,15 +4004,17 @@ test("页面更顺滑（2026-10-18）：主题里没有最右边是多参数 :is
 			} };
 			walk(sheet.cssRules);
 			const deep = document.querySelector(".post-list-item .post-title a");
-			return { slow, selection, deepBg: getComputedStyle(deep, "::selection").backgroundColor, rootBg: getComputedStyle(document.documentElement, "::selection").backgroundColor };
+			return { slow, selection, deepBg: getComputedStyle(deep, "::selection").backgroundColor, bodyBg: getComputedStyle(document.body, "::selection").backgroundColor };
 		}, css);
 		assert.deepEqual(state.slow, [], "最右边的多参数 :is() 都拆成了能分桶的选择器");
 		// 慢的是「任意后代 ::selection」（html ::selection：每次整页重算样式给每个元素算一份）；按标签名、类名挂的
 		// （textarea::selection、楼中楼「楼主」小标签的反色，2026-10-24）只算那几种元素，不算
 		const bare = state.selection.map((sel) => sel.replace(/\([^)]*\)/g, ""));
 		assert.deepEqual(bare.filter((sel) => /(^|[\s>+~])::selection$/.test(sel)), [], "没有任意后代的 ::selection 规则：" + bare.join(" | "));
-		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\][^ ]*::selection$/.test(sel)), `html 本身上挂了一条：${bare.join(" | ")}`);
-		assert.equal(state.deepBg, state.rootBg, "页面深处的文字选中颜色和 html 上的一样（高亮继承）");
+		// 2026-12-27：从 html 挪到 body 上——根元素自己带着 ::selection 时，它的样式每重算一次，整页元素都要跟着重算（见 tests/settle.test.cjs）
+		assert.deepEqual(bare.filter((sel) => /^html[^ ]*::selection$/.test(sel)), [], "html 本身上不挂：" + bare.join(" | "));
+		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\] body[^ ]*::selection$/.test(sel)), `body 上挂了一条：${bare.join(" | ")}`);
+		assert.equal(state.deepBg, state.bodyBg, "页面深处的文字选中颜色和 body 上的一样（高亮继承）");
 		assert.notEqual(state.deepBg, "rgba(0, 0, 0, 0)");
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
