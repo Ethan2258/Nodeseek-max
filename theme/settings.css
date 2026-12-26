@@ -89,7 +89,7 @@ textarea{scrollbar-width:thin;scrollbar-color:var(--s-line-strong) transparent}
 .module[data-off] .module-fields{opacity:.5}
 /* 勾选：sb.sb .check——15px 勾选框（品牌色）+ 13.5px 文字，间距 6px */
 .check{display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;color:var(--s-text);font-size:13px;line-height:1.6;cursor:pointer}
-.check small{margin-left:2px;color:var(--s-subtle);font-size:12.5px}
+.check small{margin-left:8px;color:var(--s-subtle);font-size:12.5px}
 .module-toggle{gap:6px}
 .module-toggle .module-title{cursor:pointer}
 input[type=checkbox]{flex:none;width:15px;height:15px;margin:0;accent-color:var(--s-brand);cursor:pointer}
@@ -124,22 +124,18 @@ button.alt{padding:6px 14px;border:1px solid var(--s-line);border-radius:var(--s
 button.alt:hover{background:var(--s-panel-hover)}
 button.primary{padding:6px 16px;border:1px solid var(--s-action-border);border-radius:var(--s-r-pill);background:var(--s-action);color:var(--s-action-text);font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),transform 100ms var(--s-ease)}
 button.primary:hover:not(:disabled){border-color:var(--s-action-hover);background:var(--s-action-hover)}
-:is(.close,.segments button,button.alt,button.primary,.about-content>button):not(:disabled):active,.about-links a:active{transform:translateY(1px)}
+:is(.close,.segments button,button.alt,button.primary):not(:disabled):active,.about-links a:active{transform:translateY(1px)}
 /* 关于：标题 + 版本、说明、链接、功能列表、检查更新 */
 .about-content{padding:18px 0;font-size:13px;line-height:1.7}
-.about-heading{display:flex;align-items:baseline;gap:8px}
-.about-heading>strong{color:var(--s-text-strong);font-size:15px;font-weight:600}
-.about-version{color:var(--s-muted);font:400 12px var(--s-mono)}
+.about-content>p:first-child{margin-top:0}
 .about-content>p{margin:6px 0 0;color:var(--s-muted);font-size:12.5px;line-height:1.7}
 .about-content>p.about-timing[data-late]{color:var(--s-warning-text)}
 .about-content>p.about-preload[data-miss]{color:var(--s-warning-text)}
 .about-links{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 /* 「下载安装 / 手动更新 / 使用说明……」：卡片里的细线小胶囊一档 28px / 12px（以前 12.5px 字、行高跟着字体走，29.25px） */
-.about-links a{padding:3px 12px;border:1px solid var(--s-line-strong);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-muted);font-size:12px;line-height:20px;text-decoration:none;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),color 140ms var(--s-ease),transform 100ms var(--s-ease)}
+.about-links a{padding:3px 12px;border:1px solid var(--s-line);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-muted);font-size:12px;line-height:20px;text-decoration:none;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),color 140ms var(--s-ease),transform 100ms var(--s-ease)}
 .about-links a:hover{border-color:var(--s-action-border);background:var(--s-action);color:var(--s-action-text)}
 .about-features{margin:0 0 16px;padding-left:18px;color:var(--s-muted);font-size:12.5px;line-height:1.75}
-.about-content>button{padding:3px 12px;border:1px solid var(--s-line);border-radius:var(--s-r-pill);background:var(--s-panel);color:var(--s-text);font-size:12px;font-weight:500;line-height:20px;transition:background-color 140ms var(--s-ease),border-color 140ms var(--s-ease),transform 100ms var(--s-ease)}
-.about-content>button:hover{background:var(--s-panel-hover)}
 /* 提示：sb.sb .toast——底部居中、反色底、卡片圆角、13.5px；出错用危险色实底 */
 .toast{position:fixed;inset:auto auto 24px 50%;z-index:2147483646;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);margin:0;padding:9px 10px 9px 16px;border:0;border-radius:var(--s-r);background:var(--s-inverse);color:var(--s-inverse-text);font:13.5px/1.5 var(--s-font);box-shadow:var(--s-shadow);transform:translateX(-50%);animation:nspp-toast-in 170ms var(--s-ease) both}
 .toast[data-type=error]{background:var(--s-danger-fill);color:var(--s-on-danger)}
@@ -151,7 +147,7 @@ button.primary:hover:not(:disabled){border-color:var(--s-action-hover);backgroun
 @media(max-width:640px){
 dialog{width:calc(100vw - 16px);height:calc(100dvh - 24px)}
 .head{gap:10px;padding:10px 12px}
-.version{display:none}
+@media(max-width:339px){.version{display:none}}
 .tabs-row{flex-wrap:wrap;gap:0;padding:0 12px}
 .tabs-row input.search{order:-1;width:100%;margin:10px 0 2px}
 .tab-bar{flex:1 1 100%}
@@ -173,7 +169,7 @@ dialog:focus{outline:none}
 .tabs-row{padding:0 12px;flex-wrap:wrap;gap:0}.tab-bar{gap:12px}.tab{min-height:44px;padding:10px 4px}
 .tabs-row input.search{width:100%;min-height:44px;margin:6px 0;font-size:16px}
 .body{padding:0 16px 8px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
-.module{padding:18px 0}.module-title{font-size:15px}.lead{font-size:13px}.check{min-height:44px;align-items:center;gap:10px;font-size:14px;line-height:1.6}.check small{margin-left:4px}
+.module{padding:18px 0}.module-title{font-size:15px}.lead{font-size:13px}.check{min-height:44px;align-items:center;gap:10px;font-size:14px;line-height:1.6}.check small{margin-left:8px}
 input[type=checkbox]{width:20px;height:20px}.grid input[type=number]{width:100%;max-width:220px}
 input:not([type=checkbox]):not([type=file]),select,textarea{font-size:16px;min-height:44px}.label{font-size:14px}.segments button{min-height:44px;min-width:44px;padding:8px 12px;font-size:14px}.segments{gap:8px}.segment-note{font-size:13px}
 .foot{flex:none;gap:8px;padding:10px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));flex-wrap:wrap;background:var(--s-panel)}

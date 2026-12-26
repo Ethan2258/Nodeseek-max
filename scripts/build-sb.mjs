@@ -416,7 +416,7 @@ const pageMarkers = [
 	["space", /\.discussion-wrapper\b|\.nsmax-space\b|\.head-container\b|\.profile-head\b/],
 	// 手机顶栏的 .nsmax-search-close 每一页都有，不是搜索页专属
 	["search", /\.nsmax-search(?!-close)\b/],
-	["credit", /\.credit-|\.nsmax-credit\b|\.points-/],
+	["credit", /\.credit-|\.nsmax-credit\b|\.points-|\.stardust-|\[data-nsmax-stardust\]/],
 	["progress", /#progress-mount\b|\[data-nsmax-progress|\.nsmax-progress\b/]
 ];
 const anchoredPatternOf = (pattern) => new RegExp("^(?:" + pattern.source + ")");

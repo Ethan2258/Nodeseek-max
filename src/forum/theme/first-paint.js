@@ -719,7 +719,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			if (/^\/space\/\d+/.test(earlyPath)) nsmaxTry("early:nsmaxPrepareSpace", nsmaxPrepareSpace);
 			if (earlyPath === "/search" && parsed(document.getElementById("nsk-body-left"))) nsmaxTry("early:nsmaxPrepareSearch", nsmaxPrepareSearch);
 			if (/^\/board(?:\/|$)/.test(earlyPath) && parsed(document.querySelector(".board-container, #nsk-body-left"))) nsmaxTry("early:nsmaxPrepareBoard", nsmaxPrepareBoard);
-			if (/^\/credit(?:\/|$)/.test(earlyPath)) {
+			if (/^\/(?:credit|ruling|stardust\/list)(?:\/|$)/.test(earlyPath)) {
 				nsmaxTry("early:nsmaxPrepareCredit", nsmaxPrepareCredit);
 				nsmaxTry("early:nsmaxWatchCredit", () => nsmaxWatchCredit({ signal: new AbortController().signal }));
 			}

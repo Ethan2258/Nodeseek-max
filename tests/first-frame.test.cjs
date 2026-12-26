@@ -69,9 +69,9 @@ for(const engine of engines){
   }finally{await context.close();}
  });
  test(`${engine} 手机消息中心：放到第二行的「刷新」「全部已读」和卡片底边留出空隙，放得下时标签下划线仍贴底`,async()=>{
-  // 2026-12-24 起手机上「刷新」只有图标，390px 也放得进一行；更窄的才折到第二行
-  for(const [width,wrapped] of [[320,true],[390,false],[600,false]]){
-   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification",{...phone(width,844),html:P.notificationPage({mobile:true})});
+  // 2026-12-24 起手机上「刷新」只有图标，390px 也放得进一行；2026-12-26 起 320px 也放得进，未读数是三位数时才折到第二行
+  for(const [width,wrapped,count] of [[320,true,120],[320,false,1],[390,false,1],[600,false,1]]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/notification",{...phone(width,844),html:P.notificationPage({mobile:true}),api:{"/api/notification/unread-count":[{status:200,body:{success:true,unreadCount:{all:count*3,atMe:count,reply:count,message:count}}}]}});
    try{
     await ready(page);
     await page.waitForSelector(".nsmax-message-tabs .nspp-messages-count");

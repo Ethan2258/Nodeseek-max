@@ -38,7 +38,7 @@
 		if (kind === "lucky") keys.add("board");
 		if (kind === "list") {
 			if (location.pathname === "/search") keys.add("search");
-			if (/^\/credit(?:\/|$)/.test(location.pathname)) keys.add("credit");
+			if (/^\/(?:credit|stardust)(?:\/|$)/.test(location.pathname)) keys.add("credit");
 			if (/^\/ruling(?:\/|$)/.test(location.pathname)) keys.add("ruling");
 			if (/^\/progress(?:\/|$)/.test(location.pathname)) keys.add("progress");
 		}
@@ -103,6 +103,14 @@
 	}
 	function nsmaxSetAttr(el, name, value = "") {
 		if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
+	}
+	// 阅读限制：站点写数字（几级以上能看）或「私有」。标出来由样式画成「🔒 Lv1」「🔒 私有」（「私有」前面不加 Lv）
+	function nsmaxMarkLockLevel(span, level) {
+		if (!level || span.getAttribute("data-nsmax-lock-level") === level) return;
+		const ranked = /^\d+$/.test(level);
+		span.setAttribute("data-nsmax-lock-level", level);
+		span.toggleAttribute("data-nsmax-lock-word", !ranked);
+		span.title = ranked ? `等级 Lv${level} 及以上才能看` : level;
 	}
 	function nsmaxDropAttr(el, name) {
 		if (el && el.hasAttribute(name)) el.removeAttribute(name);
@@ -336,13 +344,11 @@
 			if (!link || link.tagName !== "A" || span.className) continue;
 			nsmaxFlag(span, "data-nsmax-lock", true);
 			const level = (span.textContent || "").trim();
-			if (level && span.getAttribute("data-nsmax-lock-level") !== level) {
-				span.setAttribute("data-nsmax-lock-level", level);
-				span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
-			}
+			nsmaxMarkLockLevel(span, level);
 			if (link.firstElementChild !== span) link.prepend(span);
 		}
 		for (const a of selectorNav.querySelectorAll(".discussion-wrapper > a")) nsmaxFlag(a, "data-nsmax-excerpt", !!a.querySelector(":scope > p"));
+		nsmaxTagUntitled(selectorNav);
 		for (const item of selectorNav.querySelectorAll(".discussion-wrapper .discussion-item")) {
 			const next = item.nextElementSibling;
 			nsmaxFlag(item, "data-nsmax-has-excerpt", !!next && next.matches("a") && !!next.querySelector(":scope > p"));
@@ -3653,15 +3659,34 @@
 			if (userLink) userLink.classList.add("nsmax-board-username");
 		});
 	}
+	// 楼层的「edited 16h 19min ago」没有 datetime，准确时间写在 title 里（「Edited 2026-08-25 19:41:17 by 酒神」，北京时间）：按它算，
+	// 和前面的发布时间一个写法（「编辑于 3 天前」「编辑于 2026-08-25 19:41」），title 一起改成中文
+	function nsmaxEditedTimeText(el) {
+		const stamp = /(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})/.exec(el.title);
+		const time = stamp && forumTime(`${stamp[1]}T${stamp[2]}+08:00`);
+		if (!time) return null;
+		const by = /^Edited .* by (.+)$/.exec(el.title)?.[1];
+		if (/^Edited /.test(el.title)) el.title = `${by ? `${by} ` : ""}编辑于 ${time.full}`;
+		return `编辑于 ${time.text}`;
+	}
 	// 中文时间：time / .date-created / .date-updated 的文字换成「3 小时前」这类中文相对时间（超过 30 天显示到分钟的日期）。
 	// 不需要改时返回 null。页面解析阶段（nsmaxApplyChineseTimes）和「内容增强」模块共用。
 	function nsmaxChineseTimeText(el) {
 		const old = el.textContent;
+		if (el.classList.contains("date-updated")) {
+			const edited = nsmaxEditedTimeText(el);
+			if (edited) return old !== edited ? edited : null;
+		}
 		// 能按时间算出来的（几乎所有）直接用；算不出来才去翻译原文里的英文
 		let computed = forumTime(el.getAttribute("datetime") || old || "")?.text;
 		// 手机列表的信息行写短日期，和 list-interactions 每分钟刷新时一致（这里是首帧，写长的过一会儿会变短、跳一下）
 		if (computed?.length === 16 && document.documentElement.hasAttribute("data-nsmax-touch") && el.closest(".info-last-comment-time")) computed = compactForumDate(computed);
 		if (computed) return old !== computed ? computed : null;
+		const translated = nsmaxChineseAgo(old || "");
+		return old !== translated ? translated : null;
+	}
+	// 站点写的英文相对时间：「just now」「8min ago」「2h 35min ago」改成「刚刚」「8 分钟前」「2 小时前」（只留最大的单位，和别处一样）
+	function nsmaxChineseAgo(text) {
 		const units = {
 			y: "年",
 			mo: "月",
@@ -3670,8 +3695,8 @@
 			min: "分钟",
 			s: "秒"
 		};
-		const translated = (old || "").replace(/just now/gi, "刚刚").replace(/^edited\s*/i, "编辑于 ").replace(/(\d+)\s*(mo(?:nths?)?|min(?:utes?)?|y(?:ears?)?|d(?:ays?)?|h(?:ours?)?|s(?:econds?)?)\b/gi, (_, n, unit) => `${n}${units[unit.toLowerCase().startsWith("mo") ? "mo" : unit.toLowerCase().startsWith("min") ? "min" : unit[0].toLowerCase()]}`).replace(/\s*ago/gi, "前");
-		return old !== translated ? translated : null;
+		return text.replace(/just now/gi, "刚刚").replace(/^edited\s*/i, "编辑于 ").replace(/(\d+)\s*(mo(?:nths?)?|min(?:utes?)?|y(?:ears?)?|d(?:ays?)?|h(?:ours?)?|s(?:econds?)?)\b/gi, (_, n, unit) => `${n} ${units[unit.toLowerCase().startsWith("mo") ? "mo" : unit.toLowerCase().startsWith("min") ? "min" : unit[0].toLowerCase()]}`)
+			.replace(/(\d+ (?:年|月|天|小时|分钟|秒))(?:\s*\d+ (?:年|月|天|小时|分钟|秒))+/g, "$1").replace(/\s*ago/gi, "前");
 	}
 	// 页面解析阶段就把时间改成中文（2026-11-09 起一直开着）；
 	// parsed 判断元素是否已经完整解析（文字没解析完时先不动）。
@@ -4768,6 +4793,13 @@
 		if (on) nsmaxSetAttr(el, name, value);
 		else nsmaxDropAttr(el, name);
 	}
+	// 个人主页列表里没写标题的帖子（存成私有的草稿常见）：标题是空的，一行只剩一个标签，看着像没加载出来。标出来写「（没有标题）」
+	function nsmaxTagUntitled(root) {
+		for (const link of root.querySelectorAll(".discussion-wrapper .discussion-item > a")) {
+			const title = Array.from(link.querySelectorAll(":scope > span")).filter((span) => !span.hasAttribute("data-nsmax-lock") && !span.hasAttribute("data-nsmax-pinned")).pop();
+			if (title) nsmaxFlag(title, "data-nsmax-untitled", !title.textContent.trim() && !title.children.length);
+		}
+	}
 	// 正文 / 预览里包着图片的链接：文字链接样式（下划线、悬停浅底）不套到图片上
 	function nsmaxTagImageLinks(root) {
 		const tag = (a) => {
@@ -4939,10 +4971,7 @@ function nsmaxDecorateSignatures() {
 		// 像浮在元信息上面）。站点写的是一个锁图标加一个数字「1」，看不出是什么；写成「Lv1」，图标换成主题自己的实心小锁（CSS 画）
 		if (span.hasAttribute("data-nsmax-lock")) {
 			const level = (span.textContent || "").trim();
-			if (level && span.getAttribute("data-nsmax-lock-level") !== level) {
-				span.setAttribute("data-nsmax-lock-level", level);
-				span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
-			}
+			nsmaxMarkLockLevel(span, level);
 			const title = span.parentElement, pinned = title.querySelector(":scope > span[data-nsmax-pinned]");
 			if (pinned ? pinned.nextElementSibling !== span : title.firstElementChild !== span) (pinned ? pinned.after(span) : title.prepend(span));
 		}
@@ -4972,10 +5001,7 @@ function nsmaxTagStructure() {
 				if (!link || link.tagName !== "A" || span.className) continue;
 				nsmaxFlag(span, "data-nsmax-lock", true);
 				const level = (span.textContent || "").trim();
-				if (level && span.getAttribute("data-nsmax-lock-level") !== level) {
-					span.setAttribute("data-nsmax-lock-level", level);
-					span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
-				}
+				nsmaxMarkLockLevel(span, level);
 				if (link.firstElementChild !== span) link.prepend(span);
 			}
 		}
@@ -4988,10 +5014,7 @@ function nsmaxTagStructure() {
 			const level = (span.textContent || "").trim();
 			if (!level) continue;
 			nsmaxFlag(span, "data-nsmax-lock", true);
-			if (span.getAttribute("data-nsmax-lock-level") !== level) {
-				span.setAttribute("data-nsmax-lock-level", level);
-				span.title = /^\d+$/.test(level) ? `等级 Lv${level} 及以上才能看` : level;
-			}
+			nsmaxMarkLockLevel(span, level);
 			if (h1.firstElementChild !== span) h1.prepend(span);
 		}
 		nsmaxTagImageLinks();
@@ -5050,7 +5073,9 @@ function nsmaxTagStructure() {
 		if (/^\/new-discussion(?:\/|$)/.test(location.pathname)) nsmaxNewPostHint();
 		// 发帖页「版块」还没选的时候站点把 selectedIndex 置成 -1，框里是空白一条（2026-11-10 Yiheng 截图）。标出来，CSS 在框里写灰字「选择版块」
 		// （只在支持自定义下拉的浏览器里能画，见 design.css「下拉框」那段）；选了以后站点触发 change，再按新的值改
+		// 前面的标签站点写「板块」，下拉框、提醒卡片和别的页面都写「版块」：统一写「版块」
 		for (const select of document.querySelectorAll(".md-editor .topic-select select#category")) nsmaxMarkUnsetSelect(select, "选择版块");
+		for (const label of document.querySelectorAll('.md-editor .topic-select label[for="category"]')) if (label.textContent.trim() === "板块") nsmaxSetSiteText(label, "版块");
 		// 通知 / 私信：消息中心已接管时原生标签栏隐藏；原生「全部已读」按钮外层
 		for (const box of document.querySelectorAll(".nsk-notification")) {
 			nsmaxFlag(box, "data-nsmax-msgcenter", !!box.querySelector(".nspp-messages"));
@@ -5059,6 +5084,7 @@ function nsmaxTagStructure() {
 		// 个人空间：根容器、回帖列表的摘要行
 		for (const box of document.querySelectorAll("#nsk-frame > .nsk-container")) nsmaxFlag(box, "data-nsmax-space-root", !!box.querySelector(":scope > .head-container"));
 		for (const a of document.querySelectorAll(".discussion-wrapper > a")) nsmaxFlag(a, "data-nsmax-excerpt", !!a.querySelector(":scope > p"));
+		nsmaxTagUntitled(document);
 		for (const item of document.querySelectorAll(".discussion-wrapper .discussion-item")) {
 			const next = item.nextElementSibling;
 			nsmaxFlag(item, "data-nsmax-has-excerpt", !!next && next.matches("a") && !!next.querySelector(":scope > p"));
@@ -6484,17 +6510,63 @@ function nsmaxTagStructure() {
 	// 原站结构：.member-list > .fans-switcher（两个切换链接）+ .user-card-wrapper-container > .user-card-wrapper > .user-card
 	// （.user-head 头像与名字 / 加入天数或签名，.user-stat 等级、鸡腿、星辰、主题帖、评论数、粉丝，.usercard-button-group 转账 / 取关 / 私信）。
 	// 每张卡片里追加一块 sb.sb .member-row 版式（原有子元素用 CSS 收起），三个按钮挪进来，保留原站的点击逻辑；只在值变化时写 DOM。
-	// 账簿（/credit）：鸡腿变动按正负上色（sb.sb .points-ledger .num.plus / .minus）；翻页时原站复用同一批单元格，只在值变化时写
+	// 账簿（/credit）、星辰账簿（/stardust/list）、管理记录（/ruling）：这三页都是站点前端（Vue）画的一条条记录，翻页、加载更多时会接着画
+	function nsmaxLedgerPage() {
+		return /^\/(?:credit|ruling|stardust\/list)(?:\/|$)/.test(location.pathname);
+	}
+	// 站点（Vue）管着的文字：只改它的文字节点，不换节点——换掉以后站点下次更新写到的是已经摘掉的旧节点，页面上就停在老内容
+	function nsmaxSetSiteText(el, text) {
+		const node = el?.firstChild;
+		if (node?.nodeType === 3 && el.childNodes.length === 1 && node.data !== text) node.data = text;
+	}
+	// 「2026/12/26 下午3:54:33」（站点用 toLocaleString 写的）改成和别处一样的「2026-12-26 15:54」，秒数放在悬停提示里
+	function nsmaxLedgerTime(el) {
+		const match = /^\s*(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})[ ,]\s*(凌晨|早上|上午|中午|下午|晚上)?\s*(\d{1,2}):(\d{2}):(\d{2})\s*$/.exec(el?.textContent || "");
+		if (!match) return;
+		const [, year, month, day, half, hour, minute, second] = match;
+		const pad = (n) => String(n).padStart(2, "0");
+		let h = Number(hour);
+		if (/下午|晚上/.test(half || "") && h < 12) h += 12;
+		else if (/凌晨|早上|上午/.test(half || "") && h === 12) h = 0;
+		const text = `${year}-${pad(month)}-${pad(day)} ${pad(h)}:${minute}`;
+		nsmaxSetAttr(el, "title", `${text}:${second}`);
+		nsmaxSetSiteText(el, text);
+	}
+	// 账簿：鸡腿变动按正负上色（sb.sb .points-ledger .num.plus / .minus）；翻页时原站复用同一批单元格，只在值变化时写
 	function nsmaxPrepareCredit() {
-		if (!/^\/credit(?:\/|$)/.test(location.pathname)) return;
+		if (!nsmaxLedgerPage()) return;
 		for (const td of document.querySelectorAll(".credit-table table > tbody > tr > td:first-child")) {
 			const n = Number(td.textContent.trim().replace(/^\+/, ""));
 			nsmaxFlag(td, "data-nsmax-num", Number.isFinite(n) && n !== 0, n > 0 ? "plus" : "minus");
 		}
+		for (const td of document.querySelectorAll(":is(.credit-table, .ruling-log) table > tbody > tr > td:last-child, .stardust-card .created-time")) nsmaxLedgerTime(td);
+		nsmaxPrepareStardust();
+	}
+	// 星辰账簿（2026-12-26）：站点只给了英文标题「Stardust Record」和一堆带逗号的英文编号。照鸡腿账簿排：标题、编号写成中文，
+	// 每条左边是「谁 → 谁」和种类、下面是编号和时间，右边是变动和余额。编号、种类点了是按它筛选（站点自己的功能），节点不动
+	function nsmaxPrepareStardust() {
+		const list = document.querySelector("#nsk-body-left .stardust-list");
+		if (!list) return;
+		nsmaxSetAttr(list.parentElement, "data-nsmax-stardust");
+		const title = list.parentElement.querySelector(":scope > h1");
+		const name = title && Array.from(title.childNodes).find((node) => node.nodeType === 3 && node.data.trim());
+		if (name && name.data.trim() === "Stardust Record") name.data = "星辰账簿";
+		for (const [selector, label, tip] of [[".id", "编号", "这条记录的编号"], [".ref-id", "关联", "关联编号"], [".comment-id", "评论", "评论的编号"]]) {
+			for (const el of list.querySelectorAll(`.stardust-meta > ${selector}`)) {
+				const id = /^\s*(?:Ref |Comment )?ID:\s*(\S+)\s*,?\s*$/.exec(el.textContent)?.[1];
+				if (!id) continue;
+				nsmaxSetSiteText(el, `${label} ${id}`);
+				nsmaxSetAttr(el, "title", tip);
+			}
+		}
+		for (const el of list.querySelectorAll(".stardust-card .change")) {
+			const n = Number(el.textContent.trim());
+			nsmaxFlag(el, "data-nsmax-num", Number.isFinite(n) && n !== 0, n > 0 ? "plus" : "minus");
+		}
 	}
 	var nsmaxCreditWatching = false;
 	function nsmaxWatchCredit(ctx) {
-		if (nsmaxCreditWatching || !/^\/credit(?:\/|$)/.test(location.pathname) || !document.body) return;
+		if (nsmaxCreditWatching || !nsmaxLedgerPage() || !document.body) return;
 		nsmaxCreditWatching = true;
 		let observer;
 		const run = () => {
@@ -6504,7 +6576,7 @@ function nsmaxTagStructure() {
 		observer = new MutationObserver((records) => {
 			if (!records.some((record) => {
 				const el = record.target instanceof Element ? record.target : record.target?.parentElement;
-				return !!el?.closest(".credit-table");
+				return !!el?.closest(".credit-table, .ruling-log, #nsk-body-left");
 			})) return;
 			run();
 		});
@@ -6517,8 +6589,12 @@ function nsmaxTagStructure() {
 	var NSMAX_SETTING_FIELDS = {
 		Bio: ["简介", "一句话介绍自己"],
 		签名: ["签名", "显示在你的帖子和回复正文下方，支持 Markdown"],
-		Readme: ["主页介绍", "显示在你的个人主页，支持 Markdown"]
+		Readme: ["主页介绍", "显示在你的个人主页，支持 Markdown"],
+		"自定义style": ["自定义样式", "填 CSS，用来改论坛的外观"]
 	};
+	// 设置页里的英文占位文字、大小写不对的小标题；和卡片标题说的是同一件事的小标题不再显示（卡片标题就是当前分页名）
+	var NSMAX_SETTING_PLACEHOLDERS = { Email: "邮箱地址", "Validation Code": "邮件里的验证码", "Verification Code": "邮件里的验证码", "自定义css": "CSS 代码" };
+	var NSMAX_SETTING_SAME = { "自定义首页版块": "首页版块", "双因素认证": "双因素验证" };
 	// 登录、邮箱 / 短信验证登录、注册页按 sb.sb 登录页（.auth-split）排：左边黄底品牌区（站名、站标、说明），右边「登录 / 注册」标签 + 表单。
 	// 表单是站点的 Vue 应用渲染的，不动它里面的节点；品牌区和标签插在 Vue 挂载容器外面那一层（登录页 #nsk-body-left-block、注册页 #nsk-frame-block、
 	// 短信登录页 #nsk-body-left），只在缺少时插入。说明文字只写页面上本来就有的信息。
@@ -6730,14 +6806,25 @@ function nsmaxTagStructure() {
 			const stats = document.createElement("div");
 			stats.className = "user-stat";
 			const number = (value) => Number.isFinite(Number(value)) && value !== null && value !== "" ? String(Number(value)) : "—";
+			// 和站点自己的资料卡一样分两列，最后一格是「通知」链接：未读消息模块（notification-categories）认的就是这个结构，
+			// 缺了它这几页的「我的通知」后面一直没有未读数（2026-12-26）
+			const columns = [document.createElement("div"), document.createElement("div")];
+			for (const column of columns) column.className = "stat-block";
 			for (const [label, value] of [["等级", `Lv ${number(user.rank)}`], ["鸡腿", number(user.coin)], ["星辰", number(user.stardust)], ["主题帖", number(user.nPost)], ["评论数", number(user.nComment)]]) {
 				const cell = document.createElement("div");
 				const text = document.createElement("span");
 				text.dataset.nsmaxStat = label;
 				text.textContent = `${label} ${value}`;
 				cell.append(text);
-				stats.append(cell);
+				columns[/^(?:主题帖|评论数)$/.test(label) ? 1 : 0].append(cell);
 			}
+			const notice = document.createElement("div");
+			const noticeLink = document.createElement("a");
+			noticeLink.href = "/notification";
+			noticeLink.textContent = "通知";
+			notice.append(noticeLink);
+			columns[1].append(notice);
+			stats.append(...columns);
 			card.append(head, stats);
 			const box = document.createElement("div");
 			const post = document.createElement("a");
@@ -6828,8 +6915,20 @@ function nsmaxTagStructure() {
 			nsmaxSetText(tip, raw === "Local" ? "仅本机" : raw === "Remote" ? "同步到账号" : raw);
 			nsmaxSetAttr(tip, "title", raw === "Local" ? "只保存在这个浏览器里" : raw === "Remote" ? "保存在账号上，换设备也生效" : raw);
 		}
-		for (const h2 of right.querySelectorAll(":scope > div > h2, :scope > form > h2")) nsmaxFlag(h2, "data-nsmax-dup-title", !!current && h2.textContent.trim() === current);
+		for (const title of right.querySelectorAll(":scope > div > h2, :scope > form > h2, .twofa-title")) {
+			const text = title.textContent.trim();
+			nsmaxFlag(title, "data-nsmax-dup-title", !!current && (NSMAX_SETTING_SAME[text] || text) === current);
+		}
+		for (const title of right.querySelectorAll("h2")) if (title.textContent.trim() === "最近登录的ip地址") nsmaxSetSiteText(title, "最近登录的 IP 地址");
 		for (const row of right.querySelectorAll("form > div")) nsmaxFlag(row, "data-nsmax-setting-actions", row.children.length > 0 && Array.from(row.children).every((child) => child.matches("button, .btn")));
+		// 解除绑定这类收不回来的操作：站点写的是红底按钮，主题把它和「确定」画成了一样的墨色，标出来单独给红字
+		for (const button of right.querySelectorAll("button.btn")) nsmaxFlag(button, "data-nsmax-danger", /^解除绑定/.test(button.textContent.trim()));
+		for (const input of right.querySelectorAll("input[placeholder], textarea[placeholder]")) {
+			const text = NSMAX_SETTING_PLACEHOLDERS[input.placeholder];
+			if (text) input.placeholder = text;
+		}
+		// 最近登录：「8min ago」「2h 35min ago」改成中文
+		for (const time of right.querySelectorAll(".ip-list > .ip-item > p")) nsmaxSetSiteText(time, nsmaxChineseAgo(time.textContent.trim()));
 	}
 	var nsmaxSettingWatching = false;
 	function nsmaxWatchSetting(ctx) {
@@ -6847,7 +6946,7 @@ function nsmaxTagStructure() {
 			})) return;
 			run();
 		});
-		observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+		observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class"] });
 		window.addEventListener("hashchange", run, { signal: ctx.signal });
 		ctx.signal.addEventListener("abort", () => { observer.disconnect(); nsmaxSettingWatching = false; }, { once: true });
 		run();
@@ -8232,7 +8331,7 @@ function nsmaxTagStructure() {
 			if (/^\/board(?:\/|$)/.test(path)) nsmaxTry("nsmaxCheckinPage", nsmaxCheckinPage);
 			if (path === "/progress") nsmaxTry("nsmaxProgressPage", nsmaxProgressPage);
 			if (nsmaxIsMemberList(path)) nsmaxTry("nsmaxPrepareFans", nsmaxPrepareFans);
-			if (/^\/credit(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
+			nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
 			if (/^\/setting(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 			nsmaxTry("nsmaxPrepareSidePage", nsmaxPrepareSidePage);
 			nsmaxTry("nsmaxTidySiteErrors", nsmaxTidySiteErrors);
