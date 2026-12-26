@@ -202,7 +202,7 @@ for (const engine of engines) {
 	test(`${engine} 帖子页中等宽度：编辑过的楼层，时间和右边的操作胶囊不叠在一起；900px 起同一行、同一条中线；701–1000px 楼层和大标题左边对齐`, async () => {
 		const edited = '<span title="Edited 2026-10-03 14:41:17 by x" class="date-updated">edited 98days ago</span>';
 		const html = P.postPage({ realMeta: true }).replaceAll(/(<span class="date-created">(?:(?!<\/span>)[\s\S])*<\/span>)(?! <span title="Edited)/g, "$1 " + edited).replace('class="author-name">buyer</a>', 'class="author-name">buyer</a><span class="is-poster role-tag nsk-badge">楼主</span>');
-		for (const width of [900, 1001, 1024, 1060, 1100, 1161, 1280]) {
+		for (const width of [900, 1001, 1024, 1060, 1100, 1161, 1240, 1241, 1280]) {
 			await visit("/post-1000-1", { ...desk, viewport: { width, height: 900 }, html }, async (page) => {
 				await page.waitForSelector(".nsmax-op-actions");
 				await page.waitForSelector("li.content-item > .nsmax-floor-actions");
@@ -217,9 +217,10 @@ for (const engine of engines) {
 		}
 	});
 
-	test(`${engine} 窄手机：通知页三个标签都有未读数时，标题栏仍是一行；设置面板标题栏有版本号`, async () => {
+	test(`${engine} 窄手机：通知页三个标签都有未读数（360px 起两位数）时，标题栏仍是一行；设置面板标题栏有版本号`, async () => {
 		for (const width of [320, 360, 375, 390]) {
-			await visit("/notification", { ...phone(width), html: P.notificationPage({ mobile: true }) }, async (page) => {
+			const count = width < 360 ? 1 : 12;
+			await visit("/notification", { ...phone(width), html: P.notificationPage({ mobile: true }), api: { "/api/notification/unread-count": [{ status: 200, body: { success: true, unreadCount: { all: count * 3, atMe: count, reply: count, message: count } } }] } }, async (page) => {
 				await page.waitForFunction(() => [...document.querySelectorAll(".nsmax-message-tabs .nspp-messages-count")].filter((e) => e.offsetWidth).length === 3);
 				const s = await page.evaluate(() => { const top = document.querySelector(".nspp-messages-top"), tabs = top.querySelector(".nsmax-message-tabs"); return { height: top.getBoundingClientRect().height, clipped: tabs.scrollWidth - tabs.clientWidth }; });
 				assert.ok(s.height < 60 && s.clipped <= 0, width + JSON.stringify(s));

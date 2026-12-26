@@ -19284,8 +19284,9 @@ html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a,
   content: none;
 }
 /* ---------- 楼层时间和操作（2026-12-26 走查） ----------
-   1. 1001–1160px（半个 2K 屏正好在这一段）：时间在左、操作胶囊在右，同一行。编辑过的楼层左边是「2026-10-03 12:00 编辑于 2026-10-03 14:41」，
-      伸到胶囊底下叠在一起（1010px 时叠 44px）。这一段只写「已编辑」，完整时间在悬停提示里；1060px 以下胶囊再收窄一点
+   1. 1001–1240px（半个 2K 屏正好在这一段）：时间在左、操作胶囊在右，同一行。编辑过的楼层左边是「2026-10-03 12:00 编辑于 2026-10-03 14:41」，
+      伸到胶囊底下叠在一起（1010px 时叠 44px）。这一段只写「已编辑」，完整时间在悬停提示里；1060px 以下胶囊再收窄一点。
+      上限留到 1240px：数字更宽的字体（Linux 上常见）在 1161px 还会叠 8px
    2. 900–1000px：时间和胶囊分成两行，右边却空着半行 → 和更宽时一样放同一行（900px 以下放不下，仍是两行）
    3. 701–1000px：面包屑、大标题、「N 条回复」左边空 18px，楼层里只空 12px，差 6px 对不成一条线 → 楼层也空 18px */
 @media (min-width: 701px) and (max-width: 1000px) {
@@ -19297,7 +19298,7 @@ html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a,
     margin-inline: 18px !important;
   }
 }
-@media (min-width: 900px) and (max-width: 1160px) {
+@media (min-width: 900px) and (max-width: 1240px) {
   html[data-nsmax-theme][data-nsmax-post-layout="classic"]:not([data-nsmax-touch]) #nsk-body-left .content-item > .nsk-content-meta-info .content-info > .date-updated:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     display: inline-flex !important;
     align-items: baseline !important;
@@ -19336,9 +19337,9 @@ html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a,
     contain-intrinsic-size: auto 161px !important;
   }
 }
-/* 通知页标题栏：三个标签都有未读数时，375px 及更窄的手机放不下，「刷新 / 全部已读」掉到第二行，标题栏高出 40px。
-   375px 收一点间距；再窄就收起「刷新」（重新载入页面一样）；340px 以下标签字再小 1px */
-@media (max-width: 389px) {
+/* 通知页标题栏：三个标签都有未读数时，390px 及更窄的手机放不下或只差一两个像素，未读数到两位数、
+   字体宽一点，「刷新 / 全部已读」就掉到第二行，标题栏高出 40px。409px 以下收一点间距；389px 以下再收起「刷新」（重新载入页面一样）；340px 以下标签字再小 1px */
+@media (max-width: 409px) {
   html[data-nsmax-theme] .nspp-messages > .nspp-messages-top:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     column-gap: 6px !important;
   }
@@ -19349,7 +19350,7 @@ html[data-nsmax-theme] #nsk-body-left a[href^="/space"]:not(.avatar-wrapper > a,
     margin-left: 4px !important;
   }
 }
-@media (max-width: 374px) {
+@media (max-width: 389px) {
   html[data-nsmax-theme] .nspp-messages-top .nsmax-notice-tools:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     display: none !important;
   }
