@@ -1,16 +1,9 @@
-	function aboutContent(check) {
+	// 名字、版本号和「检查更新」一直在面板标题栏里，这一页不再写第二遍（2026-12-26：以前版本号同时出现三处，「检查更新」两处）
+	function aboutContent() {
 		const content = document.createElement("div");
 		content.className = "about-content";
-		const title = document.createElement("strong");
-		title.textContent = "NodeSeek Max";
-		const version = document.createElement("span");
-		version.className = "about-version";
-		version.textContent = `v${NSMAX_VERSION}`;
-		const heading = document.createElement("div");
-		heading.className = "about-heading";
-		heading.append(title, version);
 		const summary = document.createElement("p");
-		summary.textContent = `NodeSeek / DeepFlood 论坛增强 · v${NSMAX_VERSION} · 界面按 sb.sb 1:1 重做（浅色 / 深色） · GPL-3.0-only`;
+		summary.textContent = `NodeSeek / DeepFlood 论坛增强 · 界面按 sb.sb 1:1 重做（浅色 / 深色） · GPL-3.0-only`;
 		// 这一页打开时油猴是在页面画出来之前还是之后注入的（见 nsmaxLateInjection）
 		// 2026-11-09：「关于」只留版本、链接和检查更新；注入时机、预加载统计这些诊断只在真有问题时出现
 		const timing = document.createElement("p");
@@ -47,21 +40,6 @@
 			link.rel = "noopener noreferrer";
 			links.append(link);
 		}
-		const button = document.createElement("button");
-		button.type = "button";
-		button.textContent = "检查更新";
-		button.addEventListener("click", async () => {
-			button.disabled = true;
-			button.setAttribute("aria-busy", "true");
-			button.textContent = "检查中…";
-			try {
-				await check();
-			} finally {
-				button.disabled = false;
-				button.removeAttribute("aria-busy");
-				button.textContent = "检查更新";
-			}
-		});
 		// 脚本管理器的提示：Userscripts 一直给（怎么确认安装、更新）；油猴只在这一页注入晚了时给（怎么改设置才不闪）
 		const features = document.createElement("ul");
 		features.className = "about-features";
@@ -71,7 +49,7 @@
 			item.textContent = tip;
 			features.append(item);
 		} else features.hidden = true;
-		content.append(heading, summary, timing, preload, links, features, button);
+		content.append(summary, timing, preload, links, features);
 		return content;
 	}
 	var element$1 = (tag, text) => {
@@ -569,7 +547,7 @@
 				}
 				pages.get(layout.tab).append(renderModule(feature, layout));
 			}
-			if (!query || "关于 nodeseek max nodeseek++ github 项目地址 下载 安装 更新 版本 使用说明 反馈 开源 许可证".includes(query)) pages.get("about").append(aboutContent(() => updates.check()));
+			if (!query || "关于 nodeseek max nodeseek++ github 项目地址 下载 安装 更新 版本 使用说明 反馈 开源 许可证".includes(query)) pages.get("about").append(aboutContent());
 			for (const page of pages.values()) if (!query || page.querySelector(".module, .about-content")) body.append(page);
 			if (query && !body.children.length) {
 				const empty = element$1("p", `没有和「${search.value.trim()}」匹配的设置`);

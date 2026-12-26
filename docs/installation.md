@@ -23,7 +23,7 @@ Tampermonkey 的早期注入可减少主题切换时的闪烁。管理面板 →
 
 ## 更新与版本
 
-- 设置顶部或“关于”页的“检查更新”可检查新版本。
+- 设置面板标题栏里的“检查更新”可检查新版本。
 - 管理器自动更新和“检查更新”都使用 [最新 Release](https://github.com/Ethan2258/Nodeseek-max/releases/latest) 的压缩版脚本。
 - 也可以重新打开安装链接，确认更新并刷新论坛。
 - 当前已发布版本与历史安装文件见 [Releases](https://github.com/Ethan2258/Nodeseek-max/releases)；每个版本的变化见 [更新日志](../CHANGELOG.md)。
