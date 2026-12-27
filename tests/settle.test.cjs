@@ -328,6 +328,9 @@ for (const engine of engines) {
 			assert.match(s.head[0], /共 5 页/, JSON.stringify(s));
 			assert.ok(s.head.length <= 2 && /43/.test(s.head.at(-1)), JSON.stringify(s));
 			assert.equal(s.views.length, 1, "换成准确数时，左边的浏览数不挪：" + JSON.stringify(s));
+			// 不挪也不留空：数字的右边和标题栏内容的右边对齐（下限多出来的「+」伸到右边留白里）
+			const edge = await page.evaluate(() => { const title = document.querySelector(".nsk-post > .post-title"), words = document.createRange(); words.selectNodeContents(document.querySelector(".nsmax-post-stats .nsmax-post-stat-item:last-child > span")); return title.getBoundingClientRect().right - parseFloat(getComputedStyle(title).paddingRight) - words.getBoundingClientRect().right; });
+			assert.ok(near(edge, 0, 1), "回复数和标题栏右边对齐，差 " + edge);
 		});
 	});
 
