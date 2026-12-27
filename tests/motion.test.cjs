@@ -274,6 +274,33 @@ for(const engine of engines){
    }finally{await context.close();}
   }
  });
+ // 屏幕外的楼层淡完才一批批放开。还没轮到的那一层里的「#楼号」这时就点：里面没有版面，浏览器不知道跳到哪
+ test(`${engine} 刚换完深浅色就点「#楼号」：屏幕外楼层里的那一条照样跳得到`,async()=>{
+  const floors=Array.from({length:40},(_,i)=>i===29?P.comment(30,130,"user30",'<a href="/space/129">@user29</a> <a href="/post-1000-1#29">#29</a> 楼中楼里的一条'):P.comment(i+1,101+i,"user"+(i+1),i===1?'看 <a href="/post-1000-1#30" class="far">#30</a> 说的':"第 "+(i+1)+" 层，写得长一点，长到要折行才放得下，不然一屏能装下太多层。".repeat(3)));
+  const html=P.postPage().replace(/<ul class="comments">[\s\S]*?<\/ul>/,()=>'<ul class="comments">'+floors.join("")+"</ul>");
+  // 空闲的时候一直轮不到：等着放开的楼层就一直藏着，点下去的时机才是固定的
+  const init='(()=>{if(window.top!==window)return;const idle=window.requestIdleCallback?.bind(window),timer=window.setTimeout.bind(window);window.__hold=false;if(idle)window.requestIdleCallback=(run,options)=>window.__hold?0:idle(run,options);window.setTimeout=(run,ms,...rest)=>window.__hold&&ms===200?0:timer(run,ms,...rest);})();';
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...desktop(1280,900),html,init});
+  try{
+   await ready(page);
+   await page.waitForSelector(".nsmax-nested-replies > li[id='30']",{state:"attached"});
+   await page.waitForFunction(()=>[...document.querySelectorAll("#nsk-body-left ul.comments > li.content-item")].every(row=>row.hasAttribute("data-nsmax-cv-done")),null,{timeout:20e3});
+   await page.evaluate(()=>document.getElementById("2").scrollIntoView({block:"center",behavior:"instant"}));
+   await page.waitForTimeout(400);
+   const item=await switchTo(page,"深色");
+   await page.evaluate(()=>{window.__hold=true});
+   await item.click();
+   await page.waitForFunction(()=>document.documentElement.hasAttribute("data-nsmax-dark")&&!document.documentElement.hasAttribute("data-nsmax-color-switch"));
+   await page.waitForTimeout(300);
+   assert.equal(await page.evaluate(()=>getComputedStyle(document.getElementById("29")).contentVisibility),"hidden","这一层还没放开");
+   await page.locator("a.far").click();
+   await page.waitForTimeout(900);
+   const s=await page.evaluate(()=>{const r=document.getElementById("30").getBoundingClientRect();return{hash:location.hash,top:Math.round(r.top),height:Math.round(r.height),screen:innerHeight}});
+   assert.equal(s.hash,"#30");
+   assert.ok(s.height>10&&s.top>=0&&s.top<s.screen-20,JSON.stringify(s));
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
  test(`${engine} 帖子里有表情贴图：换深浅色时楼层不变高变矮（以前深色每张贴图高 4px，下面的楼层跟着挪）`,async()=>{
   const face='<img class="sticker" src="/static/image/sticker/ac/01.png" alt="ac01">';
   const html=P.postPage().replace(/<ul class="comments">[\s\S]*?<\/ul>/,()=>`<ul class="comments">${[face,"前面的字 "+face+" 后面的字",face+face+"<br>"+face].map((body,i)=>P.comment(i+1,20+i,"用户"+i,body)).join("")}${P.comment(4,30,"用户4","没有贴图")}</ul>`);

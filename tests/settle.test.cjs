@@ -2,7 +2,7 @@
 // 2026-12-27：点开帖子更快、页面打开后不再自己动。原因和实测数字见各段注释和 CHANGELOG v1.9.117
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
 const { webkit, devices } = require("playwright"), { launch, open } = require("./harness.cjs"), P = require("./fixtures/pages.cjs");
-const { sitePage, serveSiteScript } = require("./fixtures/site-scripts.cjs");
+const { sitePage, serveSiteScript, thread } = require("./fixtures/site-scripts.cjs");
 const S = "https://www.nodeseek.com";
 const settings = (theme = {}) => ({ "nspp:settings:www.nodeseek.com": { "attendance": { enabled: false }, "modern-theme": { font: "system", ...theme } } });
 const desk = { viewport: { width: 1280, height: 900 }, seed: settings() };
@@ -16,15 +16,6 @@ const engines = (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").split(",
 const configLast = (html) => {
 	const script = /<script>window\.__config__ = [\s\S]*?<\/script>/.exec(html)[0];
 	return html.replace(script, "").replace("</body>", () => `${script}</body>`);
-};
-// 有楼中楼、有热评顶在最前面的一页：5（热评）、1、2（回复 1）、3、4（回复 3，自己写的）、6（回复 2，也收进 1 的框里）、7、8
-const thread = (options = {}) => {
-	const base = P.postPage(options), floor = /<li class="content-item" id="3">[\s\S]*?<\/li>/.exec(base)[0], uid = /href="\/space\/(\d+)"/.exec(floor)[1], name = /class="author-name">([^<]+)</.exec(floor)[1], words = /<article class="post-content">([\s\S]*?)<\/article>/.exec(floor)[1];
-	const at = (n) => `<a href="/space/${20 + n}">@user${n}</a> <a href="/post-1000-1#${n}">#${n}</a> `;
-	const make = (n, body, id = 20 + n) => floor.replaceAll('id="3"', `id="${n}"`).replaceAll('href="#3"', `href="#${n}"`).replaceAll(">#3<", `>#${n}<`).replaceAll(`"/space/${uid}"`, `"/space/${id}"`).replaceAll(`data-uid="${uid}"`, `data-uid="${id}"`).replaceAll(`>${name}<`, `>${id === 1 ? "tester" : "user" + n}<`).replace(words, `<p>${body}</p>`);
-	const long = "这一层写得长一点，长到一行放不下要折行：先说价格，再说线路，最后说说售后，一共要写满两行才行，不然看不出右边多出一排按钮以后正文会不会重新折行。";
-	const list = options.floors ? options.floors(make, at, long) : [make(5, "热评"), make(1, "收了，私信你"), make(2, at(1) + long), make(3, "价格不错"), make(4, at(3) + "我也想要", 1), make(6, at(2) + "同求"), make(7, long), make(8, "帮顶")];
-	return base.replace(/<ul class="comments">[\s\S]*?<\/ul>/, () => `<ul class="comments">${list.join("")}</ul>`);
 };
 // 第一帧画出来以后，每一帧记下 selectors 里看得见的元素的位置和文字；和上一帧不一样就记一笔
 const watchFrames = (selectors, ms = 2500) => `(() => {
@@ -208,11 +199,14 @@ for (const engine of engines) {
 				const s = await page.evaluate(() => {
 					const items = [...document.querySelectorAll("#nsk-body-left .content-item")];
 					for (const li of items) [...li.querySelectorAll(".menu-item[title='点赞']")].find((el) => el.closest(".content-item") === li).click();
-					return { ids: items.map((li) => li.id), acts: window.__acts.map(([, id]) => String(id - 9000)), nested: document.querySelectorAll(".nsmax-nested-replies > li").length };
+					// 每一层最后那个按钮：给主题看的标记、提示、给读屏的名字、画出来的字
+					const last = (li) => { const el = [...li.querySelectorAll(".menu-item")].filter((el) => el.closest(".content-item") === li).at(-1), text = el.querySelector("span").textContent.trim(); return li.id + " " + [el.dataset.nsmaxAction, el.title, el.getAttribute("aria-label"), text].join(" "); };
+					return { ids: items.map((li) => li.id), acts: window.__acts.map(([, id]) => String(id - 9000)), nested: document.querySelectorAll(".nsmax-nested-replies > li").length, last: items.map(last) };
 				});
 				assert.equal(s.nested, 3, world + name);
 				assert.equal(nested, 3, world + name + "站点脚本来之前就收好了");
 				assert.deepEqual(s.acts, s.ids, world + name + "点了第几楼的赞，就是第几楼");
+				assert.deepEqual(s.last, s.ids.map((id) => id === "0" ? s.last[s.ids.indexOf(id)] : id + (id === "4" ? " edit 编辑 编辑 编辑" : " reply 回复 回复 回复")), world + name + "只有自己写的第 4 楼是「编辑」（主帖的收在楼主信息那一行）");
 			});
 		}
 	});

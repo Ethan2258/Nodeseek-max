@@ -117,6 +117,34 @@ for (const engine of engines) {
 		}
 	});
 
+	// 「重试」成功以后，图上下的空、后面的换行、整段的样子，都和一次就加载出来的一样
+	test(`${engine} 图片重试成功以后，排版和一次加载成功的一模一样；没点过「重试」的不会写「还是没加载出来」`, async () => {
+		const floors = [[1, "字在前面<br>" + img("late-300x200") + "<br>字在后面"], [2, img("late-301x200")], [3, "只坏一次 " + img("bad-1") + " 完"]];
+		// 有的浏览器轮到整理时图已经失败、报错的事件却还排着队：脚本自己查出来一次、事件又来一次，不能把第二次当成「重试又失败」
+		const init = `(() => { if (window.top !== window) return; const decode = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = function () { if (/bad-1/.test(this.src)) { this.dispatchEvent(new Event("error")); return Promise.reject(new Error("坏图")); } return decode.call(this); }; })();`;
+		const read = (page) => page.evaluate(() => ["1", "2"].map((id) => {
+			const p = document.querySelector(`li[id='${id}'] article p`), el = p.querySelector("img"), top = p.getBoundingClientRect().top, r = el.getBoundingClientRect();
+			return { p: Math.round(p.getBoundingClientRect().height), img: [r.top - top, r.width, r.height].map(Math.round), cls: p.className, box: [...el.attributes].map((a) => a.name).filter((n) => /^data-nsmax/.test(n) && n !== "data-nsmax-sized").sort().join(), brs: [...p.querySelectorAll("br")].map((br) => getComputedStyle(br).display) };
+		}));
+		const good = {}, state = { ok: true };
+		for (const [when, ok] of [["一次成功", true], ["重试成功", false]]) {
+			state.ok = ok;
+			await visit({ ...desk, init, html: thread(floors), beforeNavigate: serve(state) }, async (page) => {
+				await page.waitForSelector("li[id='3'] .nsmax-image-broken", { timeout: 6e3 });
+				if (!ok) {
+					await page.waitForFunction(() => document.querySelectorAll(".nsmax-image-broken").length === 3);
+					state.ok = true;
+					for (const id of ["1", "2"]) await page.locator(`li[id='${id}'] .nsmax-image-broken button`).click();
+				}
+				await page.waitForFunction(() => ["1", "2"].every((id) => document.querySelector(`li[id='${id}'] article img`).naturalWidth));
+				await page.waitForTimeout(700);
+				good[when] = await read(page);
+				assert.match(await page.evaluate(() => document.querySelector("li[id='3'] .nsmax-image-broken").textContent), /^\s*图片没加载出来/, when);
+			});
+		}
+		assert.deepEqual(good["重试成功"], good["一次成功"]);
+	});
+
 	test(`${engine} 图片没加载出来的说明不算楼层写的字：按关键词屏蔽评论时不会因为「重试」「原图」和图床地址把楼层藏掉`, async () => {
 		const filter = { "nspp:settings:www.nodeseek.com": { ...seed["nspp:settings:www.nodeseek.com"], "content-filter": { enabled: true, comments: true, mode: "hide", keywords: "暂时用不到" } } };
 		const floors = [[1, "看图 " + img("bad-1")], [2, "这个原图在哪里能找到"], [3, "普通的一层 " + '<img src="javascript:void 0" alt="">']];
