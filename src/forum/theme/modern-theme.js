@@ -822,8 +822,17 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		const changes = seen ? new MutationObserver(watchItems) : null;
 		changes?.observe(nav, { childList: true });
 		watchItems();
+		// ≡ 自己也占地方：亮着时版块条窄了一截，本来放得下的 NQ 就排不回来（2026-12-27：同一个宽度，把窗口从窄拖宽和从宽拖窄，顶栏不一样）。
+		// 窗口变了宽，先当它不亮量一次，真放不下再亮；都在画出来之前，看不到闪
+		const resized = seen ? new ResizeObserver(() => {
+			if (!head.hasAttribute("data-nsmax-nav-overflow")) return;
+			head.removeAttribute("data-nsmax-nav-overflow");
+			nsmaxSyncNavOverflow(head);
+		}) : null;
+		resized?.observe(head);
 		return () => {
 			seen?.disconnect();
+			resized?.disconnect();
 			changes?.disconnect();
 			head.removeAttribute("data-nsmax-nav-overflow");
 			button.remove();

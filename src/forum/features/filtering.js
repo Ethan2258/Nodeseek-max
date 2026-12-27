@@ -158,7 +158,7 @@
 						const author = item.querySelector(authorSelector)?.textContent?.trim() || "";
 						const lock = item.querySelector("use[href=\"#lock\"]");
 						const required = Number(lock?.closest("span")?.textContent?.match(/\d+/)?.[0] ?? NaN);
-						const keyword = matched(anchor?.textContent || "") || !anchor && comments && matched(item.querySelector(".post-content")?.textContent || "");
+						const keyword = matched(anchor?.textContent || "") || !anchor && comments && matched(nsmaxPostText(item.querySelector(".post-content")));
 						const reason = keyword ? `命中「${keyword.text}」` : blockedUser(author) ? `屏蔽的用户 ${author}` : Number.isFinite(level) && Number.isFinite(required) && required > level ? `需要 Lv${required}` : "";
 						if (reason) filtered.set(item, filter(item, anchor, reason));
 					});

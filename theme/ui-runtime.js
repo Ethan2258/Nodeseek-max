@@ -3932,8 +3932,8 @@
 		(link || image).after(note);
 	}
 	function nsmaxWatchBrokenImage(image) {
-		const src = image.getAttribute("src");
-		if (!src || /^data:/i.test(src)) return;
+		// 只管正常的网址：data: 没有原图可看，javascript: 这类更不能做成「原图」链接
+		if (!image.getAttribute("src") || !/^https?:/i.test(image.src)) return;
 		image.addEventListener("error", () => nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)));
 		// 轮到这里时已经失败了，不会再报错；没写尺寸的 SVG 下好了宽也是 0，所以再让浏览器解码一次确认
 		if (image.complete && !image.naturalWidth) image.decode().catch(() => { if (image.complete && !image.naturalWidth) nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)); });
@@ -6546,7 +6546,7 @@ function nsmaxTagStructure() {
 				if (nativeQuote) {
 					nativeQuote.click();
 				} else {
-					const postBody = opPost.querySelector("article.post-content, .post-content")?.textContent?.trim() || "";
+					const postBody = nsmaxPostText(opPost.querySelector("article.post-content, .post-content")).trim();
 					const quoteText = postBody ? `> ${postBody.slice(0, 300).split("\n").join("\n> ")}\n\n` : "";
 					const { editor, cm, input } = getEditor();
 					if (cm) {
@@ -6616,6 +6616,17 @@ function nsmaxTagStructure() {
 				if (/引用|回复/.test(text)) item.remove();
 			}
 		}
+	}
+	// 一层楼自己写的字。脚本放进正文里的不算（2026-12-27）：图片没加载出来的说明（「重试」「原图」「链接」）、楼中楼的「回复 某某」、引用的标题栏、
+	// 抽奖卡、代码块的「复制」。按关键词屏蔽、引用主帖时用
+	function nsmaxPostText(content) {
+		if (!content) return "";
+		const added = ".nsmax-image-broken, .nsmax-fb-who, .nsmax-quote-head, .nsmax-lottery, [data-nspp-copy]";
+		if (!content.querySelector(added)) return content.textContent;
+		const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.nodeType === 1 ? node.matches(added) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT });
+		let text = "";
+		while (walker.nextNode()) text += walker.currentNode.data;
+		return text;
 	}
 	function nsmaxSetupMarkdownTabs() {
 		// 分开查再去重（article.post-content 两段都命中，以前同一块正文要翻两遍）
@@ -8185,13 +8196,20 @@ function nsmaxTagStructure() {
 			window.scrollTo(Number(previous.x) || 0, y);
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
 		};
-		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒
-		let pinFrame = 0, pinUntil = 0;
+		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒。
+		// 点 iPhone 的状态栏回到顶上、页内查找、读屏滚页面都不给网页发输入事件（2026-12-27）：那一层在页面里没挪、页面却滚开了，就是它们滚的，
+		// 也撒手，以前会一帧一帧拽回来。浏览器自己恢复位置也是这样滚一下，所以钉住后先等 0.3 秒再认
+		let pinFrame = 0, pinUntil = 0, pinSince = 0, pinY = 0, pinTop = 0;
 		const pin = () => {
 			cancelAnimationFrame(pinFrame);
-			if (cancelled || !anchored() || performance.now() > pinUntil) return;
+			const el = cancelled || performance.now() > pinUntil ? null : anchored();
+			if (!el) return;
+			const top = el.getBoundingClientRect().top + scrollY;
+			if (performance.now() - pinSince > 300 && Math.abs(scrollY - pinY) >= 1 && Math.abs(top - pinTop) < 1) return;
 			const y = targetY();
 			if (Math.abs(y - scrollY) >= 1) jump(y);
+			pinY = scrollY;
+			pinTop = top;
 			pinFrame = requestAnimationFrame(pin);
 		};
 		const restore = () => {
@@ -8199,7 +8217,7 @@ function nsmaxTagStructure() {
 			jump(targetY());
 			if (document.readyState === "complete") {
 				restoring = false; observer.disconnect(); save();
-				if (anchored()) { pinUntil = Math.min(performance.now() + 1000, pinStarted + 1e4); pin(); }
+				if (anchored()) { pinSince = performance.now(); pinUntil = Math.min(pinSince + 1000, pinStarted + 1e4); pin(); }
 			}
 		};
 		const pinStarted = performance.now();

@@ -4800,7 +4800,7 @@ var nsmaxRedirecting = false;
 						const author = item.querySelector(authorSelector)?.textContent?.trim() || "";
 						const lock = item.querySelector("use[href=\"#lock\"]");
 						const required = Number(lock?.closest("span")?.textContent?.match(/\d+/)?.[0] ?? NaN);
-						const keyword = matched(anchor?.textContent || "") || !anchor && comments && matched(item.querySelector(".post-content")?.textContent || "");
+						const keyword = matched(anchor?.textContent || "") || !anchor && comments && matched(nsmaxPostText(item.querySelector(".post-content")));
 						const reason = keyword ? `命中「${keyword.text}」` : blockedUser(author) ? `屏蔽的用户 ${author}` : Number.isFinite(level) && Number.isFinite(required) && required > level ? `需要 Lv${required}` : "";
 						if (reason) filtered.set(item, filter(item, anchor, reason));
 					});
@@ -18046,6 +18046,9 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		let pinned = true, anchor = null, anchorTop = 0, frame = 0, held = false;
 		// 这里自己滚到的位置：滚动事件要到下一帧才发，那时可能又有图片撑开了；按那时离底多远判断会把「贴底」误判成「用户往上翻了」
 		let ownTop = -1, heldGap = -1;
+		// 人停在离底不到 48px 的地方也算贴着底，但只有内容真的变了（来了新消息、图片撑开）才跟到底；只是窗口高度变了（手机地址栏收放、
+		// 输入框长高）就保持原来离底多远。以前一律滚到底，慢慢往上拖的那一小段会被弹回去（2026-12-27）
+		let restGap = 0, restHeight = -1, restView = -1;
 		const scrollTo = (top) => {
 			thread.scrollTop = top;
 			ownTop = thread.scrollTop;
@@ -18073,6 +18076,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		}
 		function settle() {
 			if (!visible()) return;
+			restView = thread.clientHeight;
 			// 指定的锚点被删掉了：保持离底部的距离（和以前「加载更早」的算法一样）
 			const fallback = held && anchor?.parentElement !== thread ? heldGap : -1;
 			held = false;
@@ -18083,7 +18087,9 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				return;
 			}
 			if (pinned) {
-				const bottom = thread.scrollHeight - thread.clientHeight;
+				if (thread.scrollHeight !== restHeight) restGap = 0;
+				restHeight = thread.scrollHeight;
+				const bottom = Math.max(0, thread.scrollHeight - thread.clientHeight - restGap);
 				if (Math.abs(thread.scrollTop - bottom) >= 1) scrollTo(bottom);
 				return;
 			}
@@ -18095,10 +18101,14 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		}
 		thread.addEventListener("scroll", () => {
 			if (!visible()) return;
+			// 窗口变高时浏览器自己把滚动位置往回收，也发滚动事件：不是人滚的，留给紧跟着的 settle
+			if (resize && thread.clientHeight !== restView) return;
 			// 是这里自己滚的：贴底与否不变
 			if (ownTop >= 0 && Math.abs(thread.scrollTop - ownTop) < 1) return;
 			ownTop = -1;
 			pinned = gap() < BOTTOM;
+			restGap = pinned ? Math.max(0, gap()) : 0;
+			restHeight = thread.scrollHeight;
 			if (!frame) frame = requestAnimationFrame(() => {
 				frame = 0;
 				pick();
@@ -18120,6 +18130,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 			pin() {
 				pinned = true;
 				anchor = null;
+				restHeight = -1;
 				settle();
 			},
 			// 改 DOM 之前记下锚点（贴底时不用记）；el：指定锚点（「加载更早的记录」用第一条消息）
@@ -22505,8 +22516,17 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		const changes = seen ? new MutationObserver(watchItems) : null;
 		changes?.observe(nav, { childList: true });
 		watchItems();
+		// ≡ 自己也占地方：亮着时版块条窄了一截，本来放得下的 NQ 就排不回来（2026-12-27：同一个宽度，把窗口从窄拖宽和从宽拖窄，顶栏不一样）。
+		// 窗口变了宽，先当它不亮量一次，真放不下再亮；都在画出来之前，看不到闪
+		const resized = seen ? new ResizeObserver(() => {
+			if (!head.hasAttribute("data-nsmax-nav-overflow")) return;
+			head.removeAttribute("data-nsmax-nav-overflow");
+			nsmaxSyncNavOverflow(head);
+		}) : null;
+		resized?.observe(head);
 		return () => {
 			seen?.disconnect();
+			resized?.disconnect();
 			changes?.disconnect();
 			head.removeAttribute("data-nsmax-nav-overflow");
 			button.remove();
@@ -27682,8 +27702,8 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		(link || image).after(note);
 	}
 	function nsmaxWatchBrokenImage(image) {
-		const src = image.getAttribute("src");
-		if (!src || /^data:/i.test(src)) return;
+		// 只管正常的网址：data: 没有原图可看，javascript: 这类更不能做成「原图」链接
+		if (!image.getAttribute("src") || !/^https?:/i.test(image.src)) return;
 		image.addEventListener("error", () => nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)));
 		// 轮到这里时已经失败了，不会再报错；没写尺寸的 SVG 下好了宽也是 0，所以再让浏览器解码一次确认
 		if (image.complete && !image.naturalWidth) image.decode().catch(() => { if (image.complete && !image.naturalWidth) nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)); });
@@ -30296,7 +30316,7 @@ function nsmaxTagStructure() {
 				if (nativeQuote) {
 					nativeQuote.click();
 				} else {
-					const postBody = opPost.querySelector("article.post-content, .post-content")?.textContent?.trim() || "";
+					const postBody = nsmaxPostText(opPost.querySelector("article.post-content, .post-content")).trim();
 					const quoteText = postBody ? `> ${postBody.slice(0, 300).split("\n").join("\n> ")}\n\n` : "";
 					const { editor, cm, input } = getEditor();
 					if (cm) {
@@ -30366,6 +30386,17 @@ function nsmaxTagStructure() {
 				if (/引用|回复/.test(text)) item.remove();
 			}
 		}
+	}
+	// 一层楼自己写的字。脚本放进正文里的不算（2026-12-27）：图片没加载出来的说明（「重试」「原图」「链接」）、楼中楼的「回复 某某」、引用的标题栏、
+	// 抽奖卡、代码块的「复制」。按关键词屏蔽、引用主帖时用
+	function nsmaxPostText(content) {
+		if (!content) return "";
+		const added = ".nsmax-image-broken, .nsmax-fb-who, .nsmax-quote-head, .nsmax-lottery, [data-nspp-copy]";
+		if (!content.querySelector(added)) return content.textContent;
+		const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.nodeType === 1 ? node.matches(added) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT });
+		let text = "";
+		while (walker.nextNode()) text += walker.currentNode.data;
+		return text;
 	}
 	function nsmaxSetupMarkdownTabs() {
 		// 分开查再去重（article.post-content 两段都命中，以前同一块正文要翻两遍）
@@ -31935,13 +31966,20 @@ function nsmaxTagStructure() {
 			window.scrollTo(Number(previous.x) || 0, y);
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
 		};
-		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒
-		let pinFrame = 0, pinUntil = 0;
+		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒。
+		// 点 iPhone 的状态栏回到顶上、页内查找、读屏滚页面都不给网页发输入事件（2026-12-27）：那一层在页面里没挪、页面却滚开了，就是它们滚的，
+		// 也撒手，以前会一帧一帧拽回来。浏览器自己恢复位置也是这样滚一下，所以钉住后先等 0.3 秒再认
+		let pinFrame = 0, pinUntil = 0, pinSince = 0, pinY = 0, pinTop = 0;
 		const pin = () => {
 			cancelAnimationFrame(pinFrame);
-			if (cancelled || !anchored() || performance.now() > pinUntil) return;
+			const el = cancelled || performance.now() > pinUntil ? null : anchored();
+			if (!el) return;
+			const top = el.getBoundingClientRect().top + scrollY;
+			if (performance.now() - pinSince > 300 && Math.abs(scrollY - pinY) >= 1 && Math.abs(top - pinTop) < 1) return;
 			const y = targetY();
 			if (Math.abs(y - scrollY) >= 1) jump(y);
+			pinY = scrollY;
+			pinTop = top;
 			pinFrame = requestAnimationFrame(pin);
 		};
 		const restore = () => {
@@ -31949,7 +31987,7 @@ function nsmaxTagStructure() {
 			jump(targetY());
 			if (document.readyState === "complete") {
 				restoring = false; observer.disconnect(); save();
-				if (anchored()) { pinUntil = Math.min(performance.now() + 1000, pinStarted + 1e4); pin(); }
+				if (anchored()) { pinSince = performance.now(); pinUntil = Math.min(pinSince + 1000, pinStarted + 1e4); pin(); }
 			}
 		};
 		const pinStarted = performance.now();
