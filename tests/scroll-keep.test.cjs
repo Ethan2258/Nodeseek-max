@@ -130,6 +130,47 @@ test("webkit 手机从别的页面返回帖子：回到离开时那一层楼，�
 	} finally { await browser.close(); }
 });
 
+// 点 iPhone 的状态栏回到顶上、页内查找、读屏滚页面都不给网页发输入事件：以前返回后的 1 秒里，这样滚走会一帧一帧被拽回来
+test("webkit 手机返回帖子以后马上点状态栏回到顶上：不拽回来", async () => {
+	if (!engines.includes("webkit")) return;
+	const browser = await webkit.launch();
+	try {
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", { html: postWith(1, 1, 12), pages: { "/page-2": listPage({ mobile: true }) }, css: NO_ANCHOR, ...layouts.webkit });
+		try {
+			await ready(page);
+			await bring(page, "9", 160);
+			await page.waitForTimeout(800);
+			const before = await topOf(page, "9");
+			await page.evaluate(() => { location.href = "/page-2"; });
+			await page.waitForURL(/page-2/);
+			await page.waitForLoadState("load");
+			await page.waitForTimeout(500);
+			// 回到帖子、钉住那一层 0.45 秒以后，分 6 帧滚到顶上（没有触摸、滚轮、按键）
+			await page.addInitScript(() => {
+				let since = 0;
+				const watch = () => {
+					if (performance.getEntriesByName("nsmax:deferred-start").length && !document.documentElement.hasAttribute("data-nsmax-mounting") && document.readyState === "complete") since ||= performance.now();
+					if (!since || performance.now() - since < 450) return requestAnimationFrame(watch);
+					window.__landed = document.getElementById("9") ? Math.round(document.getElementById("9").getBoundingClientRect().top) : null;
+					const from = scrollY;
+					let step = 0;
+					const go = () => { scrollTo({ top: from * (1 - ++step / 6), behavior: "instant" }); if (step < 6) requestAnimationFrame(go); else window.__tapped = performance.now() - since; };
+					go();
+				};
+				requestAnimationFrame(watch);
+			});
+			await page.goBack({ waitUntil: "load" });
+			await page.waitForFunction(() => window.__tapped);
+			await page.waitForTimeout(900);
+			const s = await page.evaluate(() => ({ y: Math.round(scrollY), landed: window.__landed, tapped: Math.round(window.__tapped) }));
+			assert.ok(Math.abs(s.landed - before) <= 3, `先回到离开时的位置：${before} → ${s.landed}`);
+			assert.ok(s.tapped < 900, "还在钉住的那 1 秒里：" + JSON.stringify(s));
+			assert.equal(s.y, 0, "停在顶上：" + JSON.stringify(s));
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
+
 // 手机上长帖子的楼层也在空闲时提前排好（2026-12-14）：以前手机上第 9 层以后一直是 content-visibility:auto，往下划时每露出一层
 // 就在那一帧里现算样式、排版、重画。现在和电脑一样空闲时一批批打上 data-nsmax-cv-done，但只排屏幕下面的楼层：
 // 点楼号、从通知跳到后面某一层时，跳过的那些楼层排出来高度和预留的不一样，iPhone Safari 没有滚动锚定，正在看的那一层会被顶走

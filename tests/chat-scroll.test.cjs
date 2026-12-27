@@ -117,6 +117,34 @@ for (const engine of engines) {
 		} finally { await context.close(); }
 	});
 
+	// 离底不到 48px 仍算贴着底：来了新消息要跟到底。以前窗口高度一变（手机地址栏收放、输入框长高）也滚到底，慢慢往上拖的那一小段被弹回去
+	test(`${engine} 私信从最底下往上拖了一点：自动刷新、窗口变高变矮都不弹回去，来了新消息才跟到底`, async () => {
+		const state = server({ count: 40, image: () => false });
+		const { context, page, errors } = await openTalk(browser, engine, state);
+		try {
+			await page.waitForFunction(() => document.querySelectorAll(".nspp-messages-thread .nspp-messages-message").length >= 40);
+			await wait(page, 800);
+			await page.evaluate(() => { document.querySelector(".nspp-messages-thread").scrollTop -= 30; });
+			await wait(page, 200);
+			assert.equal(await gap(page), 30, "拖开了 30px");
+			await refreshAll(page);
+			await wait(page, 1200);
+			assert.equal(await gap(page), 30, "自动刷新，没有新内容");
+			const size = page.viewportSize(), tall = () => page.evaluate(() => document.querySelector(".nspp-messages-thread").clientHeight), before = await tall();
+			for (const height of [size.height - 60, size.height - 10]) {
+				await page.setViewportSize({ width: size.width, height });
+				await wait(page, 300);
+				assert.notEqual(await tall(), before, "聊天区的高度跟着变了");
+				assert.equal(await gap(page), 30, `窗口高 ${height}`);
+			}
+			state.history.push({ id: 900, sender_id: 10, receiver_id: 1, sender_name: "friend", receiver_name: "tester", content: "对方新发的消息", viewed: 0, is_markdown: true, created_at: new Date().toISOString() });
+			await page.waitForFunction(() => (document.querySelector(".nspp-messages-thread")?.textContent || "").includes("对方新发的消息"), null, { timeout: 8e3 });
+			await wait(page, 300);
+			assert.ok(await gap(page) <= 2, `新消息来了跟到底（离底 ${await gap(page)}px）`);
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	});
+
 	test(`${engine} 私信往上翻着看：上面的图片晚到、来了新消息，看着的那一条都不动`, async () => {
 		const state = server({ count: 40, image: (i) => i === 20, imageDelay: 50 });
 		let release;

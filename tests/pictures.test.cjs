@@ -117,6 +117,24 @@ for (const engine of engines) {
 		}
 	});
 
+	test(`${engine} 图片没加载出来的说明不算楼层写的字：按关键词屏蔽评论时不会因为「重试」「原图」和图床地址把楼层藏掉`, async () => {
+		const filter = { "nspp:settings:www.nodeseek.com": { ...seed["nspp:settings:www.nodeseek.com"], "content-filter": { enabled: true, comments: true, mode: "hide", keywords: "暂时用不到" } } };
+		const floors = [[1, "看图 " + img("bad-1")], [2, "这个原图在哪里能找到"], [3, "普通的一层 " + '<img src="javascript:void 0" alt="">']];
+		await visit({ ...desk, seed: filter, html: thread(floors), beforeNavigate: serve() }, async (page) => {
+			await page.waitForSelector("li[id='1'] .nsmax-image-broken");
+			// 换一批屏蔽词：每一层都重新匹配一遍
+			await page.getByRole("button", { name: "关键词屏蔽", exact: true }).click();
+			const pop = page.locator(".nsmax-pop[data-kind=keywords]");
+			for (const word of ["原图", "重试", "example.net", "没加载出来"]) {
+				await pop.getByRole("textbox", { name: "要屏蔽的关键词" }).fill(word);
+				await pop.getByRole("button", { name: "添加", exact: true }).click();
+			}
+			await page.waitForFunction(() => document.querySelector("li[id='2']").hidden);
+			assert.deepEqual(await page.evaluate(() => [1, 2, 3].map((id) => document.getElementById(id).hidden)), [false, true, false], "只藏自己写了「原图」的第 2 层");
+			assert.equal(await page.evaluate(() => document.querySelectorAll("li[id='3'] .nsmax-image-broken").length), 0, "地址不是网址的图不给「原图」链接");
+		});
+	});
+
 	test(`${engine} 图后面跟着换行：不多空出一行；外面包着链接的坏图，链接还点得到`, async () => {
 		const floors = [[1, img("a-300x200") + "<br>图下面的字<br>" + img("b-300x200") + "<br>" + img("c-300x200")], [2, `<a href="https://example.com/x">${img("bad-1")}</a><br>坏图下面的字`]];
 		for (const [name, options, mobile] of [["电脑", desk, false], ["手机", phone, true]]) await visit({ ...options, html: thread(floors, mobile), beforeNavigate: serve() }, async (page) => {

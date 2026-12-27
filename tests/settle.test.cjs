@@ -377,6 +377,26 @@ for (const engine of engines) {
 		});
 	});
 
+	// ≡ 自己也占地方：亮着时版块条窄了 46px，本来放得下的 NQ 就一直排不回来。同一个宽度，从窄拖过来是 ≡ 加一段空白，从宽拖过来是完整的一排
+	test(`${engine} 电脑窗口拖宽拖窄：同一个宽度顶栏的样子一样，和重新打开也一样`, async () => {
+		const read = (page) => page.evaluate(() => { const nav = document.querySelector("#nsk-head ul.nav-menu"), line = nav.getBoundingClientRect(); return [document.querySelector("#nsk-head > .nsmax-mobile-menu").checkVisibility() ? "≡" : "", ...[...nav.children].filter((li) => { const r = li.getBoundingClientRect(); return r.height && r.top + r.height / 2 < line.bottom; }).map((li) => li.textContent.trim())].join(" "); });
+		const widths = Array.from({ length: 16 }, (_, i) => 880 + i * 20), seen = { 拖宽: {}, 拖窄: {} };
+		await visit("/", { ...desk, viewport: { width: 880, height: 900 }, html: P.listPage({ count: 12 }) }, async (page) => {
+			for (const [way, list] of [["拖宽", widths], ["拖窄", [...widths].reverse()]]) for (const width of list) {
+				await page.setViewportSize({ width, height: 900 });
+				await page.waitForTimeout(150);
+				seen[way][width] = await read(page);
+			}
+			assert.deepEqual(seen.拖宽, seen.拖窄);
+			assert.ok(seen.拖宽[880].startsWith("≡") && seen.拖宽[1180].endsWith("NQ") && !seen.拖宽[1180].startsWith("≡"), JSON.stringify(seen.拖宽));
+		});
+		const edge = widths.find((width) => !seen.拖宽[width].startsWith("≡"));
+		for (const width of [edge - 20, edge]) await visit("/", { ...desk, viewport: { width, height: 900 }, html: P.listPage({ count: 12 }) }, async (page) => {
+			await page.waitForTimeout(300);
+			assert.equal(await read(page), seen.拖宽[width], width + "px 重新打开");
+		});
+	});
+
 	// 楼中楼里的配图以前没有占位：下好时那一条从一行字撑到两百多像素，下面的楼层整个往下掉
 	test(`${engine} 楼中楼里见过的配图：没下好时就占着下好以后的大小`, async () => {
 		const img = "https://example.com/nested.png", wide = "https://example.com/wide.png", small = "https://example.com/tall.png";
