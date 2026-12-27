@@ -1,22 +1,81 @@
 	// 有自己 shadow root 的界面（设置面板）登记在这里：换颜色时和页面同一下换，它里面的过渡也跳到终点
 	var nsmaxColorRoots = new Map();
+	// 各处带过渡的颜色直接跳到终点（mine 挑哪些要收）。文字颜色是继承的：外层跳到终点，里层才跟着开始自己的过渡，要多收几遍（实测两三遍就没有了）
+	function nsmaxFinishTransitions(scopes, mine = () => true) {
+		for (let pass = 0; pass < 6; pass++) {
+			const running = scopes.flatMap((scope) => scope.getAnimations?.() || []).filter((animation) => "transitionProperty" in animation && mine(animation.effect?.target));
+			if (!running.length) return;
+			for (const animation of running) nsmaxTry("finishTransition", () => animation.finish());
+		}
+	}
+	// 换深浅色时屏幕外的行、楼层、页脚先不算（2026-12-28）：颜色变量挂在 <html> 上，一换整页每个元素都要重算样式，95 行的首页 4000 多个，
+	// 画面停 0.1 秒（4 倍降速 1.7 秒）才开始淡，往下多接几页还要翻倍。现在换之前先把它们的内容藏住、按原来的高度占着，页面不变长变短；
+	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的由浏览器当场画出来。
+	// 回复框挂着的那一层、焦点在里面的那一行不藏（焦点会丢）；手机浏览器的工具栏后面透得出内容，边上多留一截
+	var NSMAX_FAR_BLOCKS = "#nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item, #nsk-body-left ul.comments > li.content-item:not([data-nsmax-replying]), body > footer";
+	var nsmaxFarBlocks = new Set();
+	var nsmaxFarTurn = 0;
+	var nsmaxFarBusy = false;
+	var nsmaxFarKick = null;
+	var nsmaxFarWatch = null;
+	function nsmaxHoldFarBlocks() {
+		const turn = ++nsmaxFarTurn, margin = nsmaxTouchLayout() ? 200 : 64, found = new Map();
+		nsmaxFarBusy = true;
+		// 先全部量完再写，免得写一个、排一次
+		if (window.CSS?.supports?.("content-visibility", "auto") && CSS.supports("contain-intrinsic-height", "auto 1px")) for (const block of document.querySelectorAll(NSMAX_FAR_BLOCKS)) {
+			const box = block.getBoundingClientRect();
+			if (!box.height || box.bottom > -margin && box.top < innerHeight + margin || block.contains(document.activeElement)) continue;
+			const style = getComputedStyle(block);
+			const edges = ["padding-top", "padding-bottom", "border-top-width", "border-bottom-width"].reduce((sum, name) => sum + (parseFloat(style.getPropertyValue(name)) || 0), 0);
+			found.set(block, { height: box.height - edges, away: Math.max(box.top - innerHeight, -box.bottom) });
+		}
+		// 上一次换还没放完、这时已经滚到眼前的，先放开
+		for (const block of nsmaxFarBlocks) if (!found.has(block)) nsmaxFreeFarBlock(block);
+		for (const [block, { height }] of [...found].sort((a, b) => a[1].away - b[1].away)) {
+			// 带上 auto：浏览器记着的这一行的高度不会因此丢掉（没画过、只占着位置的楼层，放开以后还按它占）
+			block.style.setProperty("contain-intrinsic-height", `auto ${height}px`, "important");
+			block.style.setProperty("content-visibility", "hidden", "important");
+			nsmaxFarBlocks.add(block);
+		}
+		nsmaxFarWatch?.abort();
+		const watch = nsmaxFarWatch = new AbortController();
+		for (const type of ["scroll", "wheel", "touchstart", "keydown", "resize"]) addEventListener(type, () => {
+			watch.abort();
+			for (const block of nsmaxFarBlocks) block.style.setProperty("content-visibility", "auto", "important");
+		}, { capture: true, passive: true, signal: watch.signal });
+		return () => {
+			if (turn !== nsmaxFarTurn) return;
+			nsmaxFarBusy = false;
+			nsmaxFarKick ||= nsmaxIdleBatches(null, location.pathname.startsWith("/post-") ? 2 : 4, nsmaxFreeFarBlocks);
+			nsmaxFarKick();
+		};
+	}
+	function nsmaxFreeFarBlock(block) {
+		nsmaxFarBlocks.delete(block);
+		for (const name of ["content-visibility", "contain-intrinsic-height"]) block.style.removeProperty(name);
+		if (!block.getAttribute("style")) block.removeAttribute("style");
+	}
+	function nsmaxFreeFarBlocks(count) {
+		// 还没放完又换了一次：等那一次淡完再放
+		if (nsmaxFarBusy) return 0;
+		const batch = [...nsmaxFarBlocks].slice(0, count);
+		batch.forEach(nsmaxFreeFarBlock);
+		// 这几行到这时才换颜色，过渡同样直接到终点；页面上别的过渡（正在收起的面板）不碰
+		if (batch.length) nsmaxFinishTransitions([document], (target) => batch.some((block) => block.contains(target)));
+		else nsmaxFarWatch?.abort();
+		return batch.length;
+	}
 	// 换深浅色（2026-12-24）：以前底色当场就换，标题、链接、按钮的文字颜色却各自带着 0.12 秒的过渡慢慢变，中间那一下深底配深字、浅底配浅字，
 	// 整页闪一下。现在各处的过渡直接跳到终点，新旧两张画面整页一起淡过去（浏览器的视图过渡）；不支持的浏览器、没开动效时整页一下子换好
 	function nsmaxFadeColors(apply) {
-		const root = document.documentElement;
+		const root = document.documentElement, free = nsmaxHoldFarBlocks();
 		const change = () => {
 			apply();
 			for (const sync of nsmaxColorRoots.values()) sync();
-			if (typeof document.getAnimations !== "function") return;
-			// 文字颜色是继承的：外层的过渡跳到终点，里层才跟着开始自己的过渡，要多收几遍（实测两三遍就没有了）
-			for (let pass = 0; pass < 6; pass++) {
-				const running = [document, ...nsmaxColorRoots.keys()].flatMap((scope) => scope.getAnimations()).filter((animation) => "transitionProperty" in animation);
-				if (!running.length) break;
-				for (const animation of running) nsmaxTry("finishTransition", () => animation.finish());
-			}
+			nsmaxFinishTransitions([document, ...nsmaxColorRoots.keys()]);
 		};
 		if (nsmaxCalmMotion() || typeof document.startViewTransition !== "function") {
-			change();
+			try { change(); } finally { free(); }
 			return;
 		}
 		// 顶栏、侧栏在换页时各是单独一层（view-transition-name，见 first-paint.js）；这里要整页一起淡，换色期间合回一层
@@ -24,7 +83,10 @@
 		root.setAttribute("data-nsmax-color-switch", mark);
 		const fade = document.startViewTransition(change);
 		fade.ready.catch(() => {});
-		fade.finished.catch(() => {}).then(() => { if (root.getAttribute("data-nsmax-color-switch") === mark) root.removeAttribute("data-nsmax-color-switch"); });
+		fade.finished.catch(() => {}).then(() => {
+			if (root.getAttribute("data-nsmax-color-switch") === mark) root.removeAttribute("data-nsmax-color-switch");
+			free();
+		});
 	}
 	var modernTheme = {
 		id: "modern-theme",

@@ -10051,12 +10051,14 @@ html[data-nsmax-theme] #nsk-body-left article.post-content img:is(.sticker, [src
   height: auto !important;
   max-width: min(64px, 100%) !important;
   max-height: 64px !important;
-  margin: 0 2px !important;
+  margin: 2px 4px !important;
   box-shadow: none !important;
   vertical-align: middle !important;
 }
+/* 浅色底那一圈 2px 从外边距里让出来：深浅色一样高、一样宽（2026-12-28，以前深色每张高 4px，换颜色时下面的楼层跟着挪） */
 html[data-nsmax-theme][data-nsmax-dark] #nsk-body-left article.post-content img:is(.sticker, [src*="/static/image/sticker/"]):is(#nsmax-lv, *) {
   box-sizing: content-box !important;
+  margin: 0 2px !important;
   padding: 2px !important;
   border-radius: var(--r-sm) !important;
   background: #dcdce2 !important;

@@ -5766,32 +5766,52 @@ function nsmaxTagStructure() {
 	function nsmaxPrerenderTargets() {
 		return NSMAX_PRERENDER_ROWS + ", " + NSMAX_PRERENDER_FLOORS + ", " + NSMAX_PRERENDER_FOOTER;
 	}
-	function nsmaxPrerenderRows(ctx) {
-		const root = document.documentElement;
-		if (!root.hasAttribute("data-nsmax-cv") || nsmaxPrerenderKick) return;
+	// 趁空闲一批批做，返回「开始」（正在做时再叫没有用）；work(几个) 做这一批、返回做了几个，0 就是没有了。
+	// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，空闲回调的 timeRemaining 管不到。
+	// 2026-12-22 重调：每多一帧，整页的预绘制、绘制、分层就要多走一遍，这笔固定开销（4 倍降速约 25ms）和这一批排几行没关系。以前「超过 10ms 就减半」，
+	// 稍慢的机器上固定开销就超了，每批都减到 1 行：手机首页 95 行要 90 多帧，打开 1.5 秒以后主线程接着忙 2 秒多，这时点什么都要等，
+	// 紧跟着往下滑的时候大半的行也还没排好。现在一批至少 12 行（帖子 4 层），一帧不到 20ms 就加倍（最多 24），超过 48ms 再减回来
+	function nsmaxIdleBatches(signal, least, work) {
 		const idle = (fn) => typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 200);
-		let running = false;
-		// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，空闲回调的 timeRemaining 管不到。
-		// 2026-12-22 重调：每多一帧，整页的预绘制、绘制、分层就要多走一遍，这笔固定开销（4 倍降速约 25ms）和这一批排几行没关系。以前「超过 10ms 就减半」，
-		// 稍慢的机器上固定开销就超了，每批都减到 1 行：手机首页 95 行要 90 多帧，打开 1.5 秒以后主线程接着忙 2 秒多，这时点什么都要等，
-		// 紧跟着往下滑的时候大半的行也还没排好。现在一批至少 12 行（帖子 4 层），一帧不到 20ms 就加倍（最多 24），超过 48ms 再减回来；
-		// 总共只要几分之一秒，也不用再等 1.5 秒才开始，0.8 秒起（打开就往下滑的人赶得上）
-		const post = /^\/post-\d+/.test(location.pathname);
-		const touch = () => root.hasAttribute("data-nsmax-touch");
-		const least = post ? 4 : 12;
-		let batch = least;
+		let running = false, batch = least;
 		nsmaxTrackScrollTime();
 		const step = () => {
-			if (ctx.signal.aborted || !root.hasAttribute("data-nsmax-cv")) {
-				running = false;
-				return;
-			}
 			// 正在滚动时先不排（电脑端和手机端列表 / 帖子页统一等滚动停稳 0.25 秒再继续，避免惯性滑动中插入大块排版）
-			const wait = nsmaxLastScrollAt + 250 - performance.now();
+			const wait = signal?.aborted ? 0 : nsmaxLastScrollAt + 250 - performance.now();
 			if (wait > 0) {
 				setTimeout(() => idle(step), wait);
 				return;
 			}
+			const from = performance.now();
+			if (signal?.aborted || !work(batch)) {
+				running = false;
+				return;
+			}
+			const spent = performance.now() - from;
+			// 下一帧的 requestAnimationFrame 回调紧挨着算样式、排版；从那里到这一帧之后的第一个任务，加上 work 自己花的，就是这一批的开销
+			requestAnimationFrame(() => {
+				const start = performance.now();
+				setTimeout(() => {
+					const cost = spent + performance.now() - start;
+					if (cost > 48) batch = Math.max(least, batch >> 1);
+					else if (cost < 20) batch = Math.min(24, batch * 2);
+					idle(step);
+				}, 0);
+			});
+		};
+		return () => {
+			if (running || signal?.aborted) return;
+			running = true;
+			idle(step);
+		};
+	}
+	function nsmaxPrerenderRows(ctx) {
+		const root = document.documentElement;
+		if (!root.hasAttribute("data-nsmax-cv") || nsmaxPrerenderKick) return;
+		const post = /^\/post-\d+/.test(location.pathname);
+		const touch = () => root.hasAttribute("data-nsmax-touch");
+		const kick = nsmaxIdleBatches(ctx.signal, post ? 4 : 12, (batch) => {
+			if (!root.hasAttribute("data-nsmax-cv")) return 0;
 			let done = 0, below = !post && !touch();
 			for (const row of document.querySelectorAll(nsmaxPrerenderTargets())) {
 				// 跳过整个在屏幕上面的楼层（电脑与手机帖子页均不主动预排视口上方未画楼层，避免上方增高影响阅读锚点）。
@@ -5803,28 +5823,12 @@ function nsmaxTagStructure() {
 				row.setAttribute("data-nsmax-cv-done", "");
 				if (++done >= batch) break;
 			}
-			if (!done) {
-				running = false;
-				return;
-			}
-			// 下一帧的 requestAnimationFrame 回调紧挨着算样式、排版；从那里到这一帧之后的第一个任务，就是这一批的开销
-			requestAnimationFrame(() => {
-				const start = performance.now();
-				setTimeout(() => {
-					const cost = performance.now() - start;
-					if (cost > 48) batch = Math.max(least, batch >> 1);
-					else if (cost < 20) batch = Math.min(24, batch * 2);
-					idle(step);
-				}, 0);
-			});
-		};
+			return done;
+		});
+		// 总共只要几分之一秒，不用等 1.5 秒才开始，0.8 秒起（打开就往下滑的人赶得上）
 		const timer = setTimeout(() => {
-			nsmaxPrerenderKick = () => {
-				if (running || ctx.signal.aborted) return;
-				running = true;
-				idle(step);
-			};
-			nsmaxPrerenderKick();
+			nsmaxPrerenderKick = kick;
+			kick();
 		}, 800);
 		ctx.signal.addEventListener("abort", () => {
 			clearTimeout(timer);
