@@ -2043,7 +2043,7 @@ var nsmaxRedirecting = false;
 			if (Object.keys(gm).some(matches)) GM_setValue$1(key, keep(gm));
 		}
 		// 只清可重新下载或重新统计的数据，不碰设置、备注、最近浏览、看过的帖子、我的回复、草稿和限流冷却。
-		const exact = new Set(["nsmax:members", "nsmax:image-sizes", "nsmax:telegram", "nsmax:reply-counts", "nsmax:prefetched", "nsmax:prefetch-stats", "nsmax:lottery-results", "nsmax:header-cats"]);
+		const exact = new Set(["nsmax:members", "nsmax:image-sizes", "nsmax:telegram", "nsmax:reply-counts", "nsmax:prefetched", "nsmax:prefetch-stats", "nsmax:lottery-results", "nsmax:header-cats", "nsmax:menus-wait"]);
 		for (const storage of [localStorage, sessionStorage]) {
 			const keys = Array.from({length: storage.length}, (_, i) => storage.key(i));
 			for (const key of keys) if (exact.has(key) || key?.startsWith("nsmax:person:") || key?.startsWith("nsmax:font:")) storage.removeItem(key);
@@ -3912,7 +3912,7 @@ var nsmaxRedirecting = false;
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
 		const autoLimit = comments ? Infinity : 3;
 		let autoLoads = 0;
-		const replying = () => comments && (document.documentElement.hasAttribute("data-nspp-reply-open") || document.documentElement.hasAttribute("data-nsmax-composing"));
+		const replying = () => comments && (document.documentElement.hasAttribute("data-nsmax-hold-pages") || document.documentElement.hasAttribute("data-nsmax-composing"));
 		let loading;
 		// 预取（2026-10-19）：以前滚到最底下、按钮露出来才开始取下一页，整页下完、解析完才接上，每翻一页都要停下来等。
 		// 现在当前页一接上就在后台把下一页取好（只取一页、不接到页面上），离底部还有一屏多（PREFETCH_MARGIN）时就接上
@@ -3983,7 +3983,8 @@ var nsmaxRedirecting = false;
 		};
 		const button = early && early.previousElementSibling === list ? early : document.createElement("button");
 		if (early && button !== early) early.remove();
-		button.removeAttribute("data-nsmax-early");
+		const wanted = button.hasAttribute("data-nsmax-wanted");
+		for (const name of ["data-nsmax-early", "data-nsmax-wanted"]) button.removeAttribute(name);
 		button.type = "button";
 		button.className = "nspp-action";
 		button.textContent = "加载下一页";
@@ -4216,8 +4217,10 @@ var nsmaxRedirecting = false;
 			} else if (next && !paused) observer.observe(button);
 		}, { signal: ctx.signal });
 		if (!comments && document.readyState !== "loading" && !list.children.length) finishList(location.href);
-		if (next) observer.observe(button);
-		else {
+		if (next) {
+			observer.observe(button);
+			if (wanted) void load(true);
+		} else {
 			button.hidden = true;
 			button.setAttribute("data-nsmax-all-loaded", "");
 		}
@@ -18097,6 +18100,12 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 				const delta = offset(anchor) - anchorTop;
 				if (Math.abs(delta) >= 1) scrollTo(thread.scrollTop + delta);
 			}
+			// 聊天区变高（手机收起键盘），人没滚就已经到了最底下：照贴着底算，不然新消息来了不跟、也没有提示（2026-12-28）
+			if (gap() < 1) {
+				pinned = true;
+				restGap = 0;
+				restHeight = thread.scrollHeight;
+			}
 			pick();
 		}
 		thread.addEventListener("scroll", () => {
@@ -19677,7 +19686,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 			return () => { clearInterval(timerId); stopSidebar?.(); listeners.clear(); };
 		}
 	};
-	var nsmax_tools_css = "#nspp-tools{z-index:999;box-sizing:border-box;border:1px solid var(--border-color,#d1d9e0);background:var(--bg-color,Canvas);width:44px;max-height:55dvh;color:var(--text-color,CanvasText);isolation:isolate;border-radius:12px;flex-direction:column;align-items:center;gap:2px;padding:6px;display:flex;position:fixed;bottom:max(88px,12dvh);right:72px;overflow-y:auto;box-shadow:0 4px 16px #0000000d}#nspp-tools:not([data-nsmax-has-tools]){display:none}#nspp-tools{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light}.dark-layout #nspp-tools{--bg-color:#262626;--text-color:#dedede;--border-color:#454545;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}html[data-nspp-settings-open] #nspp-tools,html[data-nspp-settings-open] [data-nspp-ai-launcher]{display:none!important}#nspp-tools[data-nspp-background] *,.nspp-user-hover[data-nspp-background] *{animation-play-state:paused!important}@media (width<=700px),(hover:none){.nspp-user-hover{display:none!important}#nspp-tools{right:auto;left:max(8px, env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));gap:2px;width:44px;max-width:44px;max-height:36dvh;padding:6px}#nspp-tools .nspp-tool-icon{width:30px;height:30px}html[data-nspp-messages-new] #nspp-tools{display:none!important}}.discussion-wrapper .discussion-item.nspp-discussion-row>a:first-child{overflow-wrap:anywhere;flex:1;min-width:0}.discussion-wrapper .discussion-item.nspp-discussion-row>:not(a:first-child){flex:none;margin-right:0}.discussion-wrapper .nspp-discussion-row>.nspp-discussion-stats{color:#ccc;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;gap:10px;margin:0 0 0 auto;padding-left:12px;font-size:12px;display:inline-flex}.nspp-discussion-stats[hidden],.nspp-discussion-stats>span[hidden]{display:none!important}.nspp-discussion-stats>span{align-items:center;gap:4px;display:inline-flex}.discussion-wrapper .discussion-item .nspp-discussion-stats .iconpark-icon{color:currentColor;flex:none;width:14px;height:14px}.discussion-wrapper .discussion-item .nspp-discussion-stats .iconpark-icon:hover{transform:none}.nspp-discussion-stats [data-count]{display:inline-block;text-align:left}.nspp-discussion-stats [data-count=views]{min-width:4.2ch}.nspp-discussion-stats [data-count=comments]{min-width:3.2ch}.nspp-discussion-stats[data-state=loading] [data-count],.nspp-discussion-stats[data-state=failed] [data-count]{opacity:.5}#nspp-tools button,[data-nspp-resolve],.nspp-action{font:inherit;border:1px solid var(--border-color,#929a9380);color:var(--text-color,inherit);background:var(--bg-color,Canvas);cursor:pointer;border-radius:.4rem;padding:.35rem .6rem;font-size:.8rem}#nspp-tools a,[data-nspp-footprints] a{text-underline-offset:.2em}#nspp-tools a:hover,[data-nspp-footprints] a:hover{text-decoration:underline}#nspp-tools button:disabled,.nspp-compose button:disabled{opacity:1;cursor:wait}#nspp-tools :focus-visible{outline-offset:2px;outline:2px solid}@media (prefers-reduced-motion:reduce){[class*=nspp-]{scroll-behavior:auto!important}}.nspp-monitor{border:1px solid var(--border-color,#929a9380);background:var(--bg-color,Canvas);width:min(42rem,92vw);max-height:85dvh;color:var(--text-color,CanvasText);border-radius:.75rem;padding:1rem;overflow:auto}.nspp-monitor::backdrop{background:#0006}.nspp-monitor ul{padding-left:1.25rem}.nspp-monitor li{overflow-wrap:anywhere;margin:.4rem 0}.nspp-monitor a{text-underline-offset:.2em}.nspp-monitor a:hover{text-decoration:underline}.nspp-user-badges{vertical-align:baseline;white-space:nowrap;font-variant-numeric:tabular-nums;flex-wrap:nowrap;align-items:center;gap:5px;margin-inline-start:4px;font:10px/16px -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:inline-flex}.nspp-user-badges>span{white-space:nowrap;background:0 0;border:0;padding:0}.nspp-level{color:var(--nspp-badge-color,#59636e);font-weight:600}.nspp-user-badges button{font:inherit;color:inherit;min-height:0;box-shadow:none;cursor:pointer;background:0 0;border:0;border-radius:2px;padding:0}.nspp-user-badges button:focus-visible{outline-offset:2px;outline:2px solid #0969da}.nspp-level[data-level=\"0\"]{--nspp-badge-color:#66717e}.nspp-level[data-level=\"2\"]{--nspp-badge-color:#0969da}.nspp-level[data-level=\"3\"]{--nspp-badge-color:#087f8c}.nspp-level[data-level=\"4\"]{--nspp-badge-color:#218044}.nspp-level[data-level=\"5\"]{--nspp-badge-color:#a66b08}.dark-layout .nspp-level{color:var(--nspp-badge-color,#9198a1)}.dark-layout .nspp-level[data-level=\"0\"]{--nspp-badge-color:#a3adb8}.dark-layout .nspp-level[data-level=\"2\"]{--nspp-badge-color:#79b8ff}.dark-layout .nspp-level[data-level=\"3\"]{--nspp-badge-color:#56c8ce}.dark-layout .nspp-level[data-level=\"4\"]{--nspp-badge-color:#70cf91}.dark-layout .nspp-level[data-level=\"5\"]{--nspp-badge-color:#dfb653}.nspp-level[data-level=\"1\"]{--nspp-badge-color:#cf3434}.dark-layout .nspp-level[data-level=\"1\"]{--nspp-badge-color:#ff8585}.nspp-user-badges .nspp-level[data-level=\"6\"]{--nspp-badge-color:#916008;background:#fff3cd;border-radius:3px;padding:0 4px;box-shadow:inset 0 0 0 1px #dfba6266}.dark-layout .nspp-user-badges .nspp-level[data-level=\"6\"]{--nspp-badge-color:#f0ce78;background:#3c321c;box-shadow:inset 0 0 0 1px #dfba6255}.nspp-user-hover-tags,.nspp-user-native-tags,.nspp-user-profile-tags{flex-wrap:wrap;align-items:center;gap:3px;display:inline-flex}.nspp-user-native-tags:empty,.nspp-user-profile-tags:empty,.nspp-user-profile-tags[hidden],.nspp-user-hover-tags[hidden]{display:none}.nspp-user-hover .role-tag,.nspp-chat-profile .role-tag{box-shadow:none;white-space:nowrap;border:0;border-radius:3px;flex:none;align-items:center;gap:3px;margin:0;padding:0 4px;font:500 10px/15px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:inline-flex}.nspp-user-hover .role-tag:not([data-nspp-role]),.nspp-chat-profile .role-tag:not([data-nspp-role]){color:#69717a;background:#818b9818}.nspp-user-hover .role-tag[data-nspp-role]:before,.nspp-chat-profile .role-tag[data-nspp-role]:before{width:8px;height:9px}.role-tag[data-nspp-role]{color:#2463a0;box-shadow:none;letter-spacing:0;vertical-align:middle;white-space:nowrap;background:#eaf3fc;border:0;border-radius:3px;flex:none;align-items:center;gap:3px;padding:0 5px;font:600 10px/16px -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:inline-flex}.role-tag[data-nspp-role]:before{content:\"\";clip-path:polygon(50% 0,95% 17%,88% 65%,50% 100%,12% 65%,5% 17%);background:currentColor;flex:none;width:9px;height:10px}.role-tag[data-nspp-role=founder]{color:#087f78;background:#e5f4ef}.role-tag[data-nspp-role=founder]:before{clip-path:polygon(50% 0,66% 34%,100% 50%,66% 66%,50% 100%,34% 66%,0 50%,34% 34%)}.role-tag[data-nspp-role=owner]{color:#4c596a;background:#eaf0f5}.role-tag[data-nspp-role=owner]:before{clip-path:polygon(0 15%,25% 40%,50% 0,75% 40%,100% 15%,88% 85%,12% 85%)}.dark-layout .role-tag[data-nspp-role=admin]{color:#9ac7f2;background:#23374b}.dark-layout .role-tag[data-nspp-role=founder]{color:#7cd4c1;background:#1e3b35}.dark-layout .role-tag[data-nspp-role=owner]{color:#c1ccd9;background:#303a47}.nspp-history{color:#1f2328;background:#fff;border:1px solid #d1d9e0;border-radius:8px;width:min(640px,100vw - 24px);max-width:none;max-height:80dvh;margin:auto;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;box-shadow:0 8px 28px #1f232833}.nspp-history[open]{flex-direction:column;display:flex}.nspp-history::backdrop{background:#1f232866}.nspp-history *{box-sizing:border-box}.nspp-history header{box-shadow:none;background:0 0;border-bottom:0;flex:none;justify-content:space-between;align-items:center;padding:6px 12px;display:flex}.nspp-history h2{margin:0;font-size:14px;font-weight:600}.nspp-history button{min-height:26px;color:inherit;cursor:pointer;white-space:nowrap;background:#f6f8fa;border:1px solid #d1d9e0;border-radius:5px;padding:2px 8px;font-family:inherit;font-size:12px;line-height:20px}.nspp-history [hidden]{display:none!important}.nspp-history-toolbar{border-bottom:0;flex:none;gap:6px;padding:4px 12px 6px;display:flex}.nspp-history input{width:0;min-width:0;color:inherit;font:inherit;background:0 0;border:1px solid #d1d9e0;border-radius:5px;flex:1;padding:4px 8px}.nspp-history ol{overscroll-behavior:contain;min-height:60px;margin:0;padding:0 12px;list-style:none;overflow-y:auto}.nspp-history li{border:0;align-items:center;gap:8px;margin:0;padding:3px 0;display:flex}.nspp-history li button{background:0 0;border-color:#0000;min-height:24px;padding:1px 6px}.nspp-history li:hover{background:#818b980c}.nspp-history li a{color:#0969da;white-space:nowrap;text-overflow:ellipsis;flex:1;min-width:0;text-decoration:none;overflow:hidden}.nspp-history a:hover{text-underline-offset:2px;text-decoration:underline}.nspp-history time{color:#59636e;flex:none;font-size:11px}.nspp-history :focus-visible{outline-offset:2px;outline:2px solid #0969da}.dark-layout .nspp-history{color:#f0f6fc;background:#0d1117;border-color:#3d444d}.dark-layout .nspp-history header,.dark-layout .nspp-history button{background:#151b23}.dark-layout .nspp-history a{color:#79c0ff}@media (width<=600px){.nspp-history{width:calc(100vw - 16px)}.nspp-history-toolbar{flex-wrap:wrap}.nspp-history time{display:none}}.nspp-user-badges[aria-busy=true]{color:#59636e;border-radius:4px;min-width:88px;min-height:16px}.nspp-post-preview{z-index:2147483644;border:1px solid var(--border-color,#929a9380);background:var(--bg-color,Canvas);width:min(340px,100vw - 24px);height:auto;max-height:min(320px,100dvh - 24px);color:var(--text-color,CanvasText);text-align:left;border-radius:6px;flex-direction:column;margin:0;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:flex;position:fixed;overflow:hidden;box-shadow:0 3px 12px #00000018}.nspp-post-preview[hidden]{display:none}.nspp-post-preview{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light}.dark-layout .nspp-post-preview{--bg-color:#262626;--text-color:#dedede;--border-color:#454545;--link-color:#8ab4f8;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}.nspp-post-preview>header,.nspp-post-preview>footer,.nspp-post-preview>.nspp-preview-content{background:inherit;color:inherit}.nspp-post-preview header{border-bottom:1px solid #929a9350;flex-shrink:0;align-items:center;gap:8px;padding:5px 8px;font-size:12px;line-height:18px;display:flex;position:static;box-shadow:none!important;text-shadow:none!important}.nspp-post-preview header a{white-space:normal;overflow-wrap:anywhere;min-width:0;color:inherit;flex:1;font-weight:500;text-decoration:none;text-shadow:none!important;box-shadow:none!important}.nspp-post-preview button{width:20px;height:20px;min-height:0;color:inherit;cursor:pointer;background:0 0;border:0;border-radius:3px;flex:none;padding:0;font:16px/18px Arial,sans-serif}.nspp-post-preview>p{margin:0;padding:5px 8px;font-size:11px}.nspp-post-preview>p:empty{display:none}.nspp-preview-content{overscroll-behavior:contain;overflow-wrap:anywhere;flex:0 auto;min-height:0;padding:7px 8px;font-size:12px;line-height:1.5;overflow:auto}.nspp-preview-content img{object-fit:contain;width:auto;max-width:100%;height:auto;max-height:120px}.nspp-preview-content pre{background:#818b9814;border-radius:6px;padding:6px;overflow:auto}.nspp-preview-content blockquote{border-left:3px solid #818b9850;margin:6px 0;padding-left:8px}.nspp-preview-content table{max-width:100%;display:block;overflow:auto}.nspp-preview-content h3{margin:6px 0;font-size:12px}.nspp-post-preview footer{background:0 0;border-top:1px solid #818b9830;flex-shrink:0;padding:4px 8px;font-size:11px;line-height:16px}.nspp-post-preview footer a,.nspp-preview-content a{color:var(--link-color,#0969da)}.nspp-preview-content article>:first-child{margin-top:0}.nspp-preview-content article>:last-child{margin-bottom:0}.nspp-post-preview,.nspp-post-preview *{box-sizing:border-box}.nspp-preview-content p{font-size:inherit;line-height:inherit;margin:5px 0}.nspp-preview-content ul,.nspp-preview-content ol{margin:5px 0;padding-left:18px}.nspp-preview-content h1,.nspp-preview-content h2,.nspp-preview-content h4{margin:6px 0;font-size:13px;line-height:1.5}.nspp-post-preview button:hover{background:#818b981a}.nspp-post-preview footer a{color:inherit;opacity:.7;text-decoration:none}.nspp-post-preview footer a:hover{opacity:1;text-decoration:underline}.nspp-user-badges .iconpark-icon{flex:none;width:11px;height:11px}.nspp-interaction{background:var(--bg-color,Canvas);color:var(--text-color,CanvasText);border:1px solid #818b9840;border-radius:6px;margin:4px 0 12px 52px;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;list-style:none}.nspp-interaction[hidden],.nspp-interaction form[hidden]{display:none!important}.nspp-interaction header{border-bottom:1px solid #818b9820;align-items:center;gap:8px;padding:6px 10px;display:flex}.nspp-interaction header a{white-space:nowrap;text-overflow:ellipsis;min-width:0;color:inherit;flex:1;overflow:hidden}.nspp-interaction button{color:inherit;font:inherit;cursor:pointer;background:0 0;border:0}.nspp-interaction header button{font-size:18px}.nspp-interaction p{margin:0;padding:6px 10px;font-size:11px}.nspp-interaction p:empty{display:none}.nspp-interaction form{padding:8px 10px}.nspp-interaction textarea{box-sizing:border-box;resize:vertical;width:100%;min-height:84px;max-height:240px;font:inherit;color:inherit;background:0 0;border:1px solid #818b9850;border-radius:4px;padding:8px;display:block}.nspp-reply-actions{justify-content:space-between;align-items:center;gap:8px;margin-top:6px;display:flex}.nspp-reply-actions span{opacity:.6;font-size:10px}.nspp-reply-actions button{color:#fff;background:#238636;border-radius:4px;padding:3px 10px}.nspp-reply-actions button:disabled{opacity:.4;cursor:default}@media (width<=600px){.nspp-interaction{margin-left:0}}#nspp-tools button[hidden]{display:none!important}.nspp-post-preview::backdrop{background:#0006}@media (width<=600px),(hover:none){.nspp-post-preview{width:100%;max-width:none;max-height:85dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:14px 14px 0 0;inset:auto 0 0}.nspp-post-preview header{padding:10px 16px;font-size:14px}.nspp-post-preview header a{white-space:normal}.nspp-post-preview button{width:40px;height:40px;font-size:22px}.nspp-preview-content{padding:12px 16px;font-size:14px;line-height:1.7}.nspp-post-preview footer{padding:12px 16px;font-size:13px}.nspp-post-preview footer a{padding:8px 0;display:block}}#nspp-tools .nspp-tool-icon{width:30px;height:30px;min-height:30px;box-shadow:none;background:0 0;border:0;border-radius:7px;flex:none;justify-content:center;align-items:center;margin:0;padding:0;display:inline-flex}#nspp-tools .nspp-tool-icon:hover{background:#818b9818}#nspp-tools [data-nspp-settings-launcher]{background:#818b980c;order:10;margin-top:3px}#nspp-tools [data-nspp-settings-launcher] svg{width:18px;height:18px}#nspp-tools [data-nspp-hot-launcher]{background:linear-gradient(145deg,#fff5e8,#ffe8e8);order:-1;box-shadow:inset 0 0 0 1px #f9731614}#nspp-tools [data-nspp-hot-launcher]:hover{background:linear-gradient(145deg,#ffebd4,#ffdbdf)}#nspp-tools [data-nspp-hot-launcher] svg{filter:drop-shadow(0 0 3px #ff6a3280);width:28px;height:28px}#nspp-tools [data-nspp-monitor-launcher]{order:-2}#nspp-tools button[data-nspp-monitor-launcher][data-monitor-state=running]{background:#2180440d}.dark-layout #nspp-tools [data-nspp-hot-launcher]{background:linear-gradient(145deg,#493023,#45252f);box-shadow:inset 0 0 0 1px #ff965c18}.dark-layout #nspp-tools [data-nspp-hot-launcher]:hover{background:linear-gradient(145deg,#5b3826,#592c39)}.dark-layout #nspp-tools button[data-nspp-monitor-launcher][data-monitor-state=running]{background:#70cf9114}@media (width<=700px),(hover:none){#nspp-tools .nspp-tool-icon{width:30px;height:30px}}.nspp-profile-dialog{width:min(320px,100vw - 24px)}.nspp-profile-dialog header{justify-content:space-between;padding:10px 12px}.nspp-profile-dialog dl{border-top:1px solid #818b9830;grid-template-columns:1fr auto;gap:6px 12px;margin:0;padding:10px 12px;display:grid}.nspp-profile-dialog dt{opacity:.65}.nspp-profile-dialog dd{font-variant-numeric:tabular-nums;margin:0}.nspp-profile-dialog>p{opacity:.75;margin:0;padding:0 12px 12px;font-size:11px}.post-title .nspp-readonly{vertical-align:middle;border-radius:3px;flex:none;align-items:center;color:#b52b32!important;box-shadow:none!important;background:#cf343410!important;border:0!important;margin-left:5px!important;padding:0 4px!important;font:500 10px/17px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif!important;display:inline-flex!important}.post-title .nspp-pinned{vertical-align:middle;flex:none;margin-left:4px;color:#768390!important;background:0 0!important;border:0!important;border-radius:0!important;width:13px!important;height:13px!important;padding:0!important}.post-title .nspp-pin-wrap{align-items:center;display:inline-flex;box-shadow:none!important;background:0 0!important;border:0!important;padding:0!important}.dark-layout .post-title .nspp-readonly{color:#ff8585!important;background:#ff858514!important}.dark-layout .post-title .nspp-pinned{color:#9198a1!important}.nspp-monitor{color:#1f2328;background:#fff;border:1px solid #818b9840;border-radius:10px;width:min(560px,100vw - 24px);max-height:80dvh;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif}.nspp-monitor[open]{flex-direction:column;display:flex}.nspp-monitor *{box-sizing:border-box}.nspp-monitor header,.nspp-monitor footer{flex:none;align-items:center;gap:8px;padding:8px 12px;display:flex}.nspp-monitor header{border-bottom:1px solid #818b9828;justify-content:space-between}.nspp-monitor h3{margin:0;font-size:14px}.nspp-monitor button{min-height:28px;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;background:0 0;border:1px solid #818b9838;border-radius:5px;padding:3px 8px}.nspp-monitor button:hover{background:#818b9814}.nspp-monitor button:disabled{opacity:1;cursor:wait}.nspp-monitor>p{opacity:.65;margin:0;padding:6px 12px;font-size:11px}.nspp-monitor-summary{flex-wrap:wrap;align-items:center;gap:2px 10px;display:flex}.nspp-monitor-results:empty{display:none}.nspp-monitor-results{overscroll-behavior:contain;min-height:0;padding:0 12px 8px;overflow:auto}.nspp-monitor-results section+section{border-top:1px solid #818b9828;margin-top:8px;padding-top:4px}.nspp-monitor h4{color:#768390;align-items:center;gap:6px;margin:5px 0;font-size:11px;display:flex}.nspp-monitor h4 small{background:#818b9814;border-radius:8px;padding:0 5px;font-size:10px}.nspp-monitor ul{margin:0;padding:0;list-style:none}.nspp-monitor li{margin:0;padding:4px 0}.nspp-monitor a{color:inherit;text-decoration:none}.nspp-monitor a:hover{color:#0969da;text-decoration:underline}.nspp-monitor section>p{opacity:.55;margin:6px 0;font-size:11px}.nspp-monitor footer{border-top:1px solid #818b9828;flex-wrap:wrap}.nspp-monitor footer span{opacity:.6;flex:1;font-size:10px}.nspp-monitor-tracked{flex-shrink:0;max-height:25dvh;padding:0 12px 8px;overflow:auto}.nspp-monitor-tracked[hidden]{display:none}.nspp-monitor-tracked>div{align-items:center;gap:8px;padding:3px 0;display:flex}.nspp-monitor-tracked a{flex:1;min-width:0}#nspp-tools button[data-unread=true]{color:#cf3434;background:#fff0f0;border-color:#cf3434}.dark-layout #nspp-tools button[data-unread=true]{color:#ff8585;background:#3b2525;border-color:#ff8585}.dark-layout .nspp-monitor{color:#e6edf3;background:#161b22}@media (width<=600px){.nspp-monitor{width:100%;max-height:85dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:12px 12px 0 0;margin:auto 0 0}.nspp-monitor button{min-height:34px}}[data-nspp-monitor-match=\"0\"]{background-color:#fff2c9!important}[data-nspp-monitor-match=\"1\"]{background-color:#dff3e7!important}[data-nspp-monitor-match=\"2\"]{background-color:#e2efff!important}[data-nspp-monitor-match=\"3\"]{background-color:#ffe8dc!important}.dark-layout [data-nspp-monitor-match=\"0\"]{background-color:#3c3420!important}.dark-layout [data-nspp-monitor-match=\"1\"]{background-color:#203a2c!important}.dark-layout [data-nspp-monitor-match=\"2\"]{background-color:#23344c!important}.dark-layout [data-nspp-monitor-match=\"3\"]{background-color:#432f26!important}.nspp-monitor header,.nspp-monitor footer,.nspp-monitor-results section+section{border:0}.nspp-monitor-results section+section{margin-top:12px}.nspp-monitor footer{background:#818b980a}#nspp-tools button[data-monitor-state]{position:relative}.nspp-monitor-badge{box-sizing:border-box;border:1px solid var(--bg-color,Canvas);color:#fff;text-align:center;pointer-events:none;background:#cf3434;border-radius:999px;min-width:16px;padding:0 3px;font:600 9px/14px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;position:absolute;top:-6px;right:-6px}.nspp-monitor-badge[hidden]{display:none}#nspp-tools button[data-monitor-state=running]{color:#218044;background:var(--bg-color,Canvas);border-color:#218044}.dark-layout #nspp-tools button[data-monitor-state=running]{color:#70cf91}.nspp-monitor-editor{flex-wrap:wrap;flex:none;align-items:flex-end;gap:6px;padding:4px 12px 8px;display:flex}.nspp-monitor-editor label{min-width:180px;color:inherit;flex:1;font-size:11px}.nspp-monitor-editor textarea{width:100%;color:inherit;font:inherit;resize:vertical;background:#818b9810;border:0;border-radius:6px;max-height:18dvh;margin-top:4px;padding:6px 8px;display:block}.nspp-monitor-editor>span{opacity:.65;flex-basis:100%;font-size:10px}.nspp-monitor-editor>span:empty{display:none}@media (prefers-reduced-motion:reduce){.nspp-monitor[data-checking=true]>p:before{animation:none}}.nspp-monitor-spinner{vertical-align:-2px;border:2px solid #0969da30;border-top-color:#0969da;border-radius:50%;width:10px;height:10px;margin-right:6px;display:inline-block}.nspp-monitor-spinner[hidden]{display:none}.nspp-monitor-spinner[data-spinning]{animation:nspp-monitor-spin .8s linear infinite}@keyframes nspp-monitor-spin{to{transform:rotate(360deg)}}.nspp-regex-help{opacity:.65;border:1px solid;border-radius:50%;justify-content:center;align-items:center;width:16px;height:16px;margin-left:6px;font-size:10px;display:inline-flex;text-decoration:none!important}.nspp-regex-help:hover{opacity:1}.nspp-monitor button,.nspp-footprints-dialog button{justify-content:center;align-items:center;gap:4px;display:inline-flex}.nspp-monitor button svg,.nspp-footprints-dialog button svg{flex:none;width:13px;height:13px}.nspp-monitor-editor>small{opacity:.65;flex-basis:100%;font-size:10px;line-height:1.6}.nspp-monitor-editor textarea{min-height:56px}.nspp-footprints-dialog{border-radius:10px;width:min(600px,100vw - 24px);padding:8px}.nspp-footprints-dialog header{padding:4px 4px 10px}.nspp-footprints-toolbar{flex-wrap:wrap;align-items:center;gap:6px;padding:4px;display:flex}.nspp-footprints-toolbar [role=status]{opacity:.6;margin-left:auto;font-size:11px}.nspp-footprints-dialog>div:last-child{padding:8px 4px}.nspp-footprints-dialog a{color:inherit;border-radius:4px;padding:4px 6px;text-decoration:none}.nspp-footprints-dialog a:hover{background:#818b9810}.nspp-footprints-list{gap:4px;max-height:min(55dvh,400px);display:grid;overflow:auto}.nspp-footprints-list>a{align-items:baseline;gap:12px;min-width:0;display:flex}.nspp-footprint-title{overflow-wrap:anywhere;flex:1;min-width:0}.nspp-footprints-list small{opacity:.6;white-space:nowrap;flex:none;font-size:11px}.nspp-monitor>header h3{margin-right:auto}.nspp-monitor-config{width:min(420px,100vw - 24px)}.nspp-monitor-config .nspp-monitor-editor{flex-direction:column;align-items:stretch;gap:8px;padding:8px 14px 14px;display:flex;overflow:auto}.nspp-monitor-config .nspp-monitor-editor label{flex:none;min-width:0}.nspp-monitor-config .nspp-monitor-editor textarea{min-height:88px}.nspp-monitor-config input{width:100%;font:inherit;color:inherit;background:#818b9810;border:0;border-radius:6px;margin-top:5px;padding:7px 8px;display:block}.nspp-monitor-config .nspp-monitor-editor>small,.nspp-monitor-config .nspp-monitor-editor>span{flex-basis:auto}.nspp-monitor-config .nspp-monitor-editor>button{align-self:flex-end;min-width:72px}@media (width<=600px){.nspp-monitor-config{border-radius:12px 12px 0 0;width:100%;margin:auto 0 0}}.md-editor .nspp-upload-status{background:0 0;border:0;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto;padding:0 6px;font-size:11px;line-height:24px;display:inline-flex}.nspp-upload-status [hidden]{display:none!important}.nspp-upload-status [role=status]{opacity:.7;overflow-wrap:anywhere;font-size:11px}.nspp-upload-status a{color:inherit;font-size:11px;text-decoration:none}.nspp-upload-status a:hover{text-decoration:underline}.nspp-upload-status button{color:inherit;cursor:pointer;background:0 0;border:0;justify-content:center;align-items:center;padding:4px;display:inline-flex}.nspp-upload-status button svg{width:16px;height:16px}.md-editor .nspp-upload-choose{width:30px;height:30px;min-height:30px;color:var(--text-color,#59636e);opacity:1;box-shadow:none;background:0 0;border:0;border-radius:4px;flex:none;justify-content:center;align-items:center;margin:0;padding:7px;display:inline-flex}.md-editor .nspp-upload-choose:hover{background:#818b9818}.nspp-upload-status [role=status]:empty{display:none}[data-nsmax-submit-row]{display:flex!important;align-items:center;gap:8px;text-align:initial;margin:0!important;padding:8px 10px 8px 6px!important;background:transparent!important;border:0!important;border-top:1px solid var(--nsmax-divider,rgb(0 0 0/.06))!important}[data-nsmax-submit-row]>.nspp-upload-status{flex:1 1 auto;min-width:0;margin:0;padding:0}[data-nsmax-submit-row]>:not(.nspp-upload-status){flex:none}[data-nsmax-submit-row] .nspp-upload-status input[type=password]{max-width:200px}.nspp-upload-status input[type=password]{box-sizing:border-box;width:200px;max-width:100%;min-width:0;height:30px;padding:0 10px;color:inherit;font:inherit;font-size:12px;background:var(--nsmax-panel-alt,transparent);border:1px solid var(--nsmax-stroke,#d1d9e0);border-radius:var(--nsmax-r-control,8px);outline-offset:2px}.nspp-upload-choose svg{fill:none;stroke:currentColor;stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round;flex:none}.md-editor .nspp-upload-status{min-width:0;max-width:100%}@media (width<=700px),(hover:none){.md-editor .mde-toolbar{flex-wrap:wrap;align-items:center;min-height:40px;padding-right:4px;overflow:visible;height:auto!important;display:flex!important}.md-editor .mde-toolbar>*{flex:none}.md-editor .mde-toolbar .toolbar-item.right{margin-left:auto}}.nspp-original-notification{display:none!important}.nspp-ecg-shine{display:none}#nspp-tools button[data-monitor-state=running] .nspp-ecg-shine{stroke:#8ce9aa;stroke-dasharray:18 118;animation:1.8s linear infinite nspp-ecg-scan;display:block}@keyframes nspp-ecg-scan{0%{stroke-dashoffset:18px}to{stroke-dashoffset:-118px}}@media (prefers-reduced-motion:reduce){#nspp-tools button[data-monitor-state=running] .nspp-ecg-shine{animation:none;display:none}}.user-stat .nspp-original-notification-wrap{display:none}.nspp-user-hover{z-index:10010;box-sizing:border-box;border:1px solid var(--border-color,#818b9840);background:var(--bg-color,Canvas);width:260px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);color:var(--text-color,CanvasText);border-radius:8px;padding:12px;font:12px/1.6 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;position:fixed;overflow:auto;box-shadow:0 6px 24px #0002}.nspp-user-hover[hidden]{display:none!important}.nspp-user-hover-name{color:inherit;font-weight:600;text-decoration:none}.nspp-user-hover dl{grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0;display:grid}.nspp-user-hover dt{opacity:.65}.nspp-user-hover dd{font-variant-numeric:tabular-nums;margin:0}.nspp-user-hover{border-radius:12px;width:280px;padding:12px;box-shadow:0 12px 36px #0002,0 2px 6px #0001}.nspp-user-hover .nspp-user-hover-header{align-items:center;gap:8px;margin-bottom:10px;display:flex}.nspp-user-hover .nspp-user-hover-header>div{flex-wrap:wrap;align-items:center;gap:6px;min-width:0;display:flex}.nspp-user-hover-name{overflow-wrap:anywhere;font-size:13px}.nspp-user-hover-monogram{color:#0969da;background:#0969da10;border-radius:10px;flex:0 0 36px;place-items:center;height:36px;font-size:18px;font-weight:600;display:grid}.nspp-user-hover dl{gap:4px 10px;margin:0}.nspp-user-hover dd{text-align:right;font-weight:500}.dark-layout .nspp-user-hover{color:#e6edf3;background:#161b22}.dark-layout .nspp-user-hover-monogram{color:#79b8ff;background:#79b8ff18}.nspp-user-badges[hidden],.nspp-user-hover-tags[hidden]{display:none!important}.nspp-user-hover-tags{flex-wrap:wrap;gap:5px;width:100%;display:flex}.nspp-user-hover-avatar{object-fit:cover;border-radius:10px;flex:0 0 32px;width:32px;height:32px}.nspp-user-hover-avatar[hidden],.nspp-user-hover-monogram[hidden]{display:none!important}.nspp-user-hover[data-trust=danger]{background:#fff3f3;border-color:#e9b9bf}.nspp-user-hover[data-trust=warning]{background:#fff9ed;border-color:#e7d5ae}.nspp-user-hover[data-trust=success]{background:#f0faf4;border-color:#b8ddc5}.nspp-user-hover[data-trust=perfect]{background:#fff8e3;border-color:#ddbc6a}.dark-layout .nspp-user-hover[data-trust=danger]{background:#2b1c22;border-color:#643740}.dark-layout .nspp-user-hover[data-trust=warning]{background:#29251b;border-color:#605234}.dark-layout .nspp-user-hover[data-trust=success]{background:#182820;border-color:#355c45}.dark-layout .nspp-user-hover[data-trust=perfect]{background:#2d2617;border-color:#756031}.nspp-user-hover .nspp-user-hover-header{width:auto;height:auto;min-height:0;box-shadow:none;background:0 0;border:0;padding:0;position:static}.nspp-copy-button{color:inherit;font:inherit;cursor:pointer;background:0 0;border:0;border-radius:4px;padding:2px 5px}.nspp-copy-button:hover{background:#818b9820}.nspp-user-hover .nspp-copy-button{opacity:.65;font-size:10px}.nspp-copy-button{justify-content:center;align-items:center;gap:4px;display:inline-flex}.nspp-copy-button[data-copied=true]{color:#218044;opacity:1}.nspp-user-hover{width:260px;padding:9px;line-height:1.45}.nspp-user-hover .nspp-user-hover-header{gap:7px;margin-bottom:5px}.nspp-user-hover .nspp-user-hover-header>div{flex:1}.nspp-user-hover dl{border-block:1px solid #818b9824;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 10px;padding:6px 0}.nspp-user-hover dl>div{justify-content:space-between;align-items:baseline;gap:6px;min-width:0;display:flex}.nspp-user-hover dt{opacity:.7;flex:none;align-items:center;gap:4px;font-size:11px;display:inline-flex}.nspp-user-hover dt .iconpark-icon{width:13px;height:13px}.nspp-user-hover dd{overflow-wrap:anywhere;min-width:0;font-size:12px}.nspp-user-hover dd a{color:inherit;text-underline-offset:3px;-webkit-text-decoration:underline #818b9850;text-decoration:underline #818b9850}.nspp-user-hover dd a:hover,.nspp-user-hover dd a:focus-visible{text-decoration-color:currentColor}.nspp-user-hover dd.nspp-user-badges{margin:0}.nspp-user-hover dd .nspp-level{background:color-mix(in srgb, currentColor 10%, transparent);border-radius:4px;padding:0 4px;font-size:11px;line-height:17px}.nspp-user-hover-actions{gap:4px;margin-top:6px;display:flex}.nspp-user-hover-actions[hidden]{display:none!important}.nspp-user-hover-actions>a,.nspp-user-hover-actions>button{box-sizing:border-box;min-width:0;color:inherit;white-space:nowrap;cursor:pointer;background:0 0;border:1px solid #0000;border-radius:6px;flex:1;justify-content:center;align-items:center;gap:3px;margin:0;padding:3px;font-family:inherit;font-size:11px;line-height:18px;text-decoration:none;display:inline-flex}.nspp-user-hover-actions .iconpark-icon{width:12px;height:12px}.nspp-user-hover-actions>[data-action=transfer]{color:#fff;background:#218044}.nspp-user-hover-actions>[data-action=follow]{color:#fff;background:#0969da}.nspp-user-hover-actions>[data-action=message]{color:#fff;background:#8250df}.nspp-user-hover-actions>:hover{filter:brightness(.9)}.nspp-user-hover-actions>:disabled{opacity:.5;cursor:wait}.nspp-user-transfer{width:min(340px,100vw - 32px)}.nspp-user-transfer form{gap:12px;display:grid}.nspp-user-transfer label{gap:6px;display:grid}.nspp-user-transfer input{box-sizing:border-box;width:100%;color:inherit;font:inherit;background:0 0;border:1px solid #818b9840;border-radius:6px;padding:8px}.nspp-user-transfer [role=status]{overflow-wrap:anywhere;margin:0;font-size:12px}.nspp-user-transfer [role=status]:empty{display:none}.nspp-transfer-actions{justify-content:flex-end;gap:8px;display:flex}.nspp-user-hover[data-trust=perfect],.dark-layout .nspp-user-hover[data-trust=perfect]{color:#eee9df;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background:radial-gradient(at 100% 0,#c8a5651c,#0000 65%),linear-gradient(145deg,#26272b,#191a1e);border-color:#ac8e555c;border-radius:10px;padding:9px;box-shadow:inset 0 1px #e8ce9133,0 16px 40px #0004,0 3px 10px #0002}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-header{margin-bottom:5px}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-name{color:#f5efe2;font-weight:600}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-avatar,.nspp-user-hover[data-trust=perfect] .nspp-user-hover-monogram{outline-offset:2px;border-radius:9px;outline:1px solid #d3b57566}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-monogram{color:#e8ce96;background:#d3b57514}.nspp-user-hover[data-trust=perfect] dl{border-color:#d3b57526}.nspp-user-hover[data-trust=perfect] .nspp-user-badges .nspp-level[data-level=\"6\"]{background:#d3b57518;box-shadow:inset 0 0 0 1px #d3b57538}.nspp-user-hover[data-trust=perfect] dt{color:#b9b3a7;opacity:1}.nspp-user-hover[data-trust=perfect] dd{color:#eee6d6}.nspp-user-hover[data-trust=perfect] .nspp-copy-button{color:#cabb9c;opacity:1}.nspp-user-hover[data-trust=perfect] .nspp-copy-button[data-copied=true]{color:#9cd3ac}.nspp-user-hover[data-trust=perfect] :focus-visible{outline-offset:2px;outline:2px solid #e8ce96}.nspp-history .nspp-history-day{color:#768390;justify-content:space-between;margin-top:8px;font-size:11px}.nspp-history button[aria-pressed=true]{color:#0969da;border-color:currentColor}.nspp-history-avatar{vertical-align:middle;border-radius:50%;width:20px;height:20px;margin-right:6px}.nspp-confirm-dialog{box-sizing:border-box;background:var(--bg-color,#fff);width:min(360px,100vw - 32px);max-width:none;max-height:calc(100dvh - 32px);color:var(--text-color,#24292f);border:1px solid #818b9840;border-radius:12px;margin:auto;padding:18px;font:13px/1.6 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;overflow:auto;box-shadow:0 18px 48px #0003}.nspp-confirm-dialog::backdrop{background:#0006}.nspp-confirm-dialog h2{overflow-wrap:anywhere;margin:0;font-size:15px}.nspp-confirm-dialog p{opacity:.7;margin:8px 0 18px}.nspp-confirm-dialog form{justify-content:flex-end;gap:8px;display:flex}.nspp-confirm-dialog button,.nspp-confirm-dialog a{box-sizing:border-box;min-height:32px;color:inherit;font:inherit;cursor:pointer;background:0 0;border:1px solid #818b9840;border-radius:6px;justify-content:center;align-items:center;padding:5px 14px;text-decoration:none;display:inline-flex}.nspp-confirm-dialog .nspp-confirm-primary{color:#fff;background:#0969da;border-color:#0969da}.nspp-confirm-dialog .nspp-confirm-danger{color:#fff;background:#cf3434;border-color:#cf3434}.nspp-confirm-dialog :focus-visible{outline-offset:2px;outline:2px solid #0969da}.dark-layout .nspp-confirm-dialog{color:#e6edf3;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background:#161b22}@media (width<=480px){.nspp-confirm-dialog form>button,.nspp-confirm-dialog form>a{flex:1;min-height:38px}}@media (width<=700px),(hover:none){.nspp-monitor-config{width:100%;max-width:none;max-height:88dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:14px 14px 0 0;margin:0;inset:auto 0 0}.nspp-monitor-config .nspp-monitor-editor{max-height:calc(88dvh - 58px);padding:10px 14px 14px}.nspp-monitor-config .nspp-monitor-editor>button{align-self:stretch;width:100%}}[data-nspp-reply-launcher]{display:none!important}@media (width<=700px),(hover:none){[data-nspp-reply-launcher]:not([hidden]){display:inline-flex!important}html[data-nspp-reply-open]{scroll-behavior:auto!important;overflow:hidden!important}html[data-nspp-reply-open] body{overscroll-behavior:none;width:100%;overflow:hidden!important}html[data-nspp-reply-open] #nspp-tools{visibility:hidden}.md-editor.nspp-floating-reply{padding-bottom:env(safe-area-inset-bottom);overscroll-behavior:contain;background:var(--bg-color,Canvas);color:var(--text-color,CanvasText);border-radius:12px 12px 0 0;overflow:auto;box-shadow:0 -6px 30px #0003;inset:auto 0 var(--nspp-reply-bottom,0px)!important;z-index:1001!important;box-sizing:border-box!important;width:100%!important;max-width:none!important;max-height:min(70dvh, var(--nspp-reply-height,70dvh))!important;margin:0!important;position:fixed!important}.nspp-floating-reply .CodeMirror{height:clamp(80px, calc(var(--nspp-reply-height,100dvh) * .32), 240px)!important}.nspp-floating-reply textarea{max-height:30dvh;font-size:16px}.nspp-floating-reply-header{justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;font-size:12px;display:flex}.nspp-floating-reply-header button{font:inherit;color:inherit;cursor:pointer;background:#818b9818;border:0;border-radius:4px;flex:none;padding:5px 10px}}";
+	var nsmax_tools_css = "#nspp-tools{z-index:999;box-sizing:border-box;border:1px solid var(--border-color,#d1d9e0);background:var(--bg-color,Canvas);width:44px;max-height:55dvh;color:var(--text-color,CanvasText);isolation:isolate;border-radius:12px;flex-direction:column;align-items:center;gap:2px;padding:6px;display:flex;position:fixed;bottom:max(88px,12dvh);right:72px;overflow-y:auto;box-shadow:0 4px 16px #0000000d}#nspp-tools:not([data-nsmax-has-tools]){display:none}#nspp-tools{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light}.dark-layout #nspp-tools{--bg-color:#262626;--text-color:#dedede;--border-color:#454545;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}html[data-nspp-settings-open] #nspp-tools,html[data-nspp-settings-open] [data-nspp-ai-launcher]{display:none!important}#nspp-tools[data-nspp-background] *,.nspp-user-hover[data-nspp-background] *{animation-play-state:paused!important}@media (width<=700px),(hover:none){.nspp-user-hover{display:none!important}#nspp-tools{right:auto;left:max(8px, env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));gap:2px;width:44px;max-width:44px;max-height:36dvh;padding:6px}#nspp-tools .nspp-tool-icon{width:30px;height:30px}html[data-nspp-messages-new] #nspp-tools{display:none!important}}.discussion-wrapper .discussion-item.nspp-discussion-row>a:first-child{overflow-wrap:anywhere;flex:1;min-width:0}.discussion-wrapper .discussion-item.nspp-discussion-row>:not(a:first-child){flex:none;margin-right:0}.discussion-wrapper .nspp-discussion-row>.nspp-discussion-stats{color:#ccc;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;gap:10px;margin:0 0 0 auto;padding-left:12px;font-size:12px;display:inline-flex}.nspp-discussion-stats[hidden],.nspp-discussion-stats>span[hidden]{display:none!important}.nspp-discussion-stats>span{align-items:center;gap:4px;display:inline-flex}.discussion-wrapper .discussion-item .nspp-discussion-stats .iconpark-icon{color:currentColor;flex:none;width:14px;height:14px}.discussion-wrapper .discussion-item .nspp-discussion-stats .iconpark-icon:hover{transform:none}.nspp-discussion-stats [data-count]{display:inline-block;text-align:left}.nspp-discussion-stats [data-count=views]{min-width:4.2ch}.nspp-discussion-stats [data-count=comments]{min-width:3.2ch}.nspp-discussion-stats[data-state=loading] [data-count],.nspp-discussion-stats[data-state=failed] [data-count]{opacity:.5}#nspp-tools button,[data-nspp-resolve],.nspp-action{font:inherit;border:1px solid var(--border-color,#929a9380);color:var(--text-color,inherit);background:var(--bg-color,Canvas);cursor:pointer;border-radius:.4rem;padding:.35rem .6rem;font-size:.8rem}#nspp-tools a,[data-nspp-footprints] a{text-underline-offset:.2em}#nspp-tools a:hover,[data-nspp-footprints] a:hover{text-decoration:underline}#nspp-tools button:disabled,.nspp-compose button:disabled{opacity:1;cursor:wait}#nspp-tools :focus-visible{outline-offset:2px;outline:2px solid}@media (prefers-reduced-motion:reduce){[class*=nspp-]{scroll-behavior:auto!important}}.nspp-monitor{border:1px solid var(--border-color,#929a9380);background:var(--bg-color,Canvas);width:min(42rem,92vw);max-height:85dvh;color:var(--text-color,CanvasText);border-radius:.75rem;padding:1rem;overflow:auto}.nspp-monitor::backdrop{background:#0006}.nspp-monitor ul{padding-left:1.25rem}.nspp-monitor li{overflow-wrap:anywhere;margin:.4rem 0}.nspp-monitor a{text-underline-offset:.2em}.nspp-monitor a:hover{text-decoration:underline}.nspp-user-badges{vertical-align:baseline;white-space:nowrap;font-variant-numeric:tabular-nums;flex-wrap:nowrap;align-items:center;gap:5px;margin-inline-start:4px;font:10px/16px -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:inline-flex}.nspp-user-badges>span{white-space:nowrap;background:0 0;border:0;padding:0}.nspp-level{color:var(--nspp-badge-color,#59636e);font-weight:600}.nspp-user-badges button{font:inherit;color:inherit;min-height:0;box-shadow:none;cursor:pointer;background:0 0;border:0;border-radius:2px;padding:0}.nspp-user-badges button:focus-visible{outline-offset:2px;outline:2px solid #0969da}.nspp-level[data-level=\"0\"]{--nspp-badge-color:#66717e}.nspp-level[data-level=\"2\"]{--nspp-badge-color:#0969da}.nspp-level[data-level=\"3\"]{--nspp-badge-color:#087f8c}.nspp-level[data-level=\"4\"]{--nspp-badge-color:#218044}.nspp-level[data-level=\"5\"]{--nspp-badge-color:#a66b08}.dark-layout .nspp-level{color:var(--nspp-badge-color,#9198a1)}.dark-layout .nspp-level[data-level=\"0\"]{--nspp-badge-color:#a3adb8}.dark-layout .nspp-level[data-level=\"2\"]{--nspp-badge-color:#79b8ff}.dark-layout .nspp-level[data-level=\"3\"]{--nspp-badge-color:#56c8ce}.dark-layout .nspp-level[data-level=\"4\"]{--nspp-badge-color:#70cf91}.dark-layout .nspp-level[data-level=\"5\"]{--nspp-badge-color:#dfb653}.nspp-level[data-level=\"1\"]{--nspp-badge-color:#cf3434}.dark-layout .nspp-level[data-level=\"1\"]{--nspp-badge-color:#ff8585}.nspp-user-badges .nspp-level[data-level=\"6\"]{--nspp-badge-color:#916008;background:#fff3cd;border-radius:3px;padding:0 4px;box-shadow:inset 0 0 0 1px #dfba6266}.dark-layout .nspp-user-badges .nspp-level[data-level=\"6\"]{--nspp-badge-color:#f0ce78;background:#3c321c;box-shadow:inset 0 0 0 1px #dfba6255}.nspp-user-hover-tags,.nspp-user-native-tags,.nspp-user-profile-tags{flex-wrap:wrap;align-items:center;gap:3px;display:inline-flex}.nspp-user-native-tags:empty,.nspp-user-profile-tags:empty,.nspp-user-profile-tags[hidden],.nspp-user-hover-tags[hidden]{display:none}.nspp-user-hover .role-tag,.nspp-chat-profile .role-tag{box-shadow:none;white-space:nowrap;border:0;border-radius:3px;flex:none;align-items:center;gap:3px;margin:0;padding:0 4px;font:500 10px/15px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:inline-flex}.nspp-user-hover .role-tag:not([data-nspp-role]),.nspp-chat-profile .role-tag:not([data-nspp-role]){color:#69717a;background:#818b9818}.nspp-user-hover .role-tag[data-nspp-role]:before,.nspp-chat-profile .role-tag[data-nspp-role]:before{width:8px;height:9px}.role-tag[data-nspp-role]{color:#2463a0;box-shadow:none;letter-spacing:0;vertical-align:middle;white-space:nowrap;background:#eaf3fc;border:0;border-radius:3px;flex:none;align-items:center;gap:3px;padding:0 5px;font:600 10px/16px -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:inline-flex}.role-tag[data-nspp-role]:before{content:\"\";clip-path:polygon(50% 0,95% 17%,88% 65%,50% 100%,12% 65%,5% 17%);background:currentColor;flex:none;width:9px;height:10px}.role-tag[data-nspp-role=founder]{color:#087f78;background:#e5f4ef}.role-tag[data-nspp-role=founder]:before{clip-path:polygon(50% 0,66% 34%,100% 50%,66% 66%,50% 100%,34% 66%,0 50%,34% 34%)}.role-tag[data-nspp-role=owner]{color:#4c596a;background:#eaf0f5}.role-tag[data-nspp-role=owner]:before{clip-path:polygon(0 15%,25% 40%,50% 0,75% 40%,100% 15%,88% 85%,12% 85%)}.dark-layout .role-tag[data-nspp-role=admin]{color:#9ac7f2;background:#23374b}.dark-layout .role-tag[data-nspp-role=founder]{color:#7cd4c1;background:#1e3b35}.dark-layout .role-tag[data-nspp-role=owner]{color:#c1ccd9;background:#303a47}.nspp-history{color:#1f2328;background:#fff;border:1px solid #d1d9e0;border-radius:8px;width:min(640px,100vw - 24px);max-width:none;max-height:80dvh;margin:auto;padding:0;font:13px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;box-shadow:0 8px 28px #1f232833}.nspp-history[open]{flex-direction:column;display:flex}.nspp-history::backdrop{background:#1f232866}.nspp-history *{box-sizing:border-box}.nspp-history header{box-shadow:none;background:0 0;border-bottom:0;flex:none;justify-content:space-between;align-items:center;padding:6px 12px;display:flex}.nspp-history h2{margin:0;font-size:14px;font-weight:600}.nspp-history button{min-height:26px;color:inherit;cursor:pointer;white-space:nowrap;background:#f6f8fa;border:1px solid #d1d9e0;border-radius:5px;padding:2px 8px;font-family:inherit;font-size:12px;line-height:20px}.nspp-history [hidden]{display:none!important}.nspp-history-toolbar{border-bottom:0;flex:none;gap:6px;padding:4px 12px 6px;display:flex}.nspp-history input{width:0;min-width:0;color:inherit;font:inherit;background:0 0;border:1px solid #d1d9e0;border-radius:5px;flex:1;padding:4px 8px}.nspp-history ol{overscroll-behavior:contain;min-height:60px;margin:0;padding:0 12px;list-style:none;overflow-y:auto}.nspp-history li{border:0;align-items:center;gap:8px;margin:0;padding:3px 0;display:flex}.nspp-history li button{background:0 0;border-color:#0000;min-height:24px;padding:1px 6px}.nspp-history li:hover{background:#818b980c}.nspp-history li a{color:#0969da;white-space:nowrap;text-overflow:ellipsis;flex:1;min-width:0;text-decoration:none;overflow:hidden}.nspp-history a:hover{text-underline-offset:2px;text-decoration:underline}.nspp-history time{color:#59636e;flex:none;font-size:11px}.nspp-history :focus-visible{outline-offset:2px;outline:2px solid #0969da}.dark-layout .nspp-history{color:#f0f6fc;background:#0d1117;border-color:#3d444d}.dark-layout .nspp-history header,.dark-layout .nspp-history button{background:#151b23}.dark-layout .nspp-history a{color:#79c0ff}@media (width<=600px){.nspp-history{width:calc(100vw - 16px)}.nspp-history-toolbar{flex-wrap:wrap}.nspp-history time{display:none}}.nspp-user-badges[aria-busy=true]{color:#59636e;border-radius:4px;min-width:88px;min-height:16px}.nspp-post-preview{z-index:2147483644;border:1px solid var(--border-color,#929a9380);background:var(--bg-color,Canvas);width:min(340px,100vw - 24px);height:auto;max-height:min(320px,100dvh - 24px);color:var(--text-color,CanvasText);text-align:left;border-radius:6px;flex-direction:column;margin:0;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif;display:flex;position:fixed;overflow:hidden;box-shadow:0 3px 12px #00000018}.nspp-post-preview[hidden]{display:none}.nspp-post-preview{--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light}.dark-layout .nspp-post-preview{--bg-color:#262626;--text-color:#dedede;--border-color:#454545;--link-color:#8ab4f8;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark}.nspp-post-preview>header,.nspp-post-preview>footer,.nspp-post-preview>.nspp-preview-content{background:inherit;color:inherit}.nspp-post-preview header{border-bottom:1px solid #929a9350;flex-shrink:0;align-items:center;gap:8px;padding:5px 8px;font-size:12px;line-height:18px;display:flex;position:static;box-shadow:none!important;text-shadow:none!important}.nspp-post-preview header a{white-space:normal;overflow-wrap:anywhere;min-width:0;color:inherit;flex:1;font-weight:500;text-decoration:none;text-shadow:none!important;box-shadow:none!important}.nspp-post-preview button{width:20px;height:20px;min-height:0;color:inherit;cursor:pointer;background:0 0;border:0;border-radius:3px;flex:none;padding:0;font:16px/18px Arial,sans-serif}.nspp-post-preview>p{margin:0;padding:5px 8px;font-size:11px}.nspp-post-preview>p:empty{display:none}.nspp-preview-content{overscroll-behavior:contain;overflow-wrap:anywhere;flex:0 auto;min-height:0;padding:7px 8px;font-size:12px;line-height:1.5;overflow:auto}.nspp-preview-content img{object-fit:contain;width:auto;max-width:100%;height:auto;max-height:120px}.nspp-preview-content pre{background:#818b9814;border-radius:6px;padding:6px;overflow:auto}.nspp-preview-content blockquote{border-left:3px solid #818b9850;margin:6px 0;padding-left:8px}.nspp-preview-content table{max-width:100%;display:block;overflow:auto}.nspp-preview-content h3{margin:6px 0;font-size:12px}.nspp-post-preview footer{background:0 0;border-top:1px solid #818b9830;flex-shrink:0;padding:4px 8px;font-size:11px;line-height:16px}.nspp-post-preview footer a,.nspp-preview-content a{color:var(--link-color,#0969da)}.nspp-preview-content article>:first-child{margin-top:0}.nspp-preview-content article>:last-child{margin-bottom:0}.nspp-post-preview,.nspp-post-preview *{box-sizing:border-box}.nspp-preview-content p{font-size:inherit;line-height:inherit;margin:5px 0}.nspp-preview-content ul,.nspp-preview-content ol{margin:5px 0;padding-left:18px}.nspp-preview-content h1,.nspp-preview-content h2,.nspp-preview-content h4{margin:6px 0;font-size:13px;line-height:1.5}.nspp-post-preview button:hover{background:#818b981a}.nspp-post-preview footer a{color:inherit;opacity:.7;text-decoration:none}.nspp-post-preview footer a:hover{opacity:1;text-decoration:underline}.nspp-user-badges .iconpark-icon{flex:none;width:11px;height:11px}.nspp-interaction{background:var(--bg-color,Canvas);color:var(--text-color,CanvasText);border:1px solid #818b9840;border-radius:6px;margin:4px 0 12px 52px;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;list-style:none}.nspp-interaction[hidden],.nspp-interaction form[hidden]{display:none!important}.nspp-interaction header{border-bottom:1px solid #818b9820;align-items:center;gap:8px;padding:6px 10px;display:flex}.nspp-interaction header a{white-space:nowrap;text-overflow:ellipsis;min-width:0;color:inherit;flex:1;overflow:hidden}.nspp-interaction button{color:inherit;font:inherit;cursor:pointer;background:0 0;border:0}.nspp-interaction header button{font-size:18px}.nspp-interaction p{margin:0;padding:6px 10px;font-size:11px}.nspp-interaction p:empty{display:none}.nspp-interaction form{padding:8px 10px}.nspp-interaction textarea{box-sizing:border-box;resize:vertical;width:100%;min-height:84px;max-height:240px;font:inherit;color:inherit;background:0 0;border:1px solid #818b9850;border-radius:4px;padding:8px;display:block}.nspp-reply-actions{justify-content:space-between;align-items:center;gap:8px;margin-top:6px;display:flex}.nspp-reply-actions span{opacity:.6;font-size:10px}.nspp-reply-actions button{color:#fff;background:#238636;border-radius:4px;padding:3px 10px}.nspp-reply-actions button:disabled{opacity:.4;cursor:default}@media (width<=600px){.nspp-interaction{margin-left:0}}#nspp-tools button[hidden]{display:none!important}.nspp-post-preview::backdrop{background:#0006}@media (width<=600px),(hover:none){.nspp-post-preview{width:100%;max-width:none;max-height:85dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:14px 14px 0 0;inset:auto 0 0}.nspp-post-preview header{padding:10px 16px;font-size:14px}.nspp-post-preview header a{white-space:normal}.nspp-post-preview button{width:40px;height:40px;font-size:22px}.nspp-preview-content{padding:12px 16px;font-size:14px;line-height:1.7}.nspp-post-preview footer{padding:12px 16px;font-size:13px}.nspp-post-preview footer a{padding:8px 0;display:block}}#nspp-tools .nspp-tool-icon{width:30px;height:30px;min-height:30px;box-shadow:none;background:0 0;border:0;border-radius:7px;flex:none;justify-content:center;align-items:center;margin:0;padding:0;display:inline-flex}#nspp-tools .nspp-tool-icon:hover{background:#818b9818}#nspp-tools [data-nspp-settings-launcher]{background:#818b980c;order:10;margin-top:3px}#nspp-tools [data-nspp-settings-launcher] svg{width:18px;height:18px}#nspp-tools [data-nspp-hot-launcher]{background:linear-gradient(145deg,#fff5e8,#ffe8e8);order:-1;box-shadow:inset 0 0 0 1px #f9731614}#nspp-tools [data-nspp-hot-launcher]:hover{background:linear-gradient(145deg,#ffebd4,#ffdbdf)}#nspp-tools [data-nspp-hot-launcher] svg{filter:drop-shadow(0 0 3px #ff6a3280);width:28px;height:28px}#nspp-tools [data-nspp-monitor-launcher]{order:-2}#nspp-tools button[data-nspp-monitor-launcher][data-monitor-state=running]{background:#2180440d}.dark-layout #nspp-tools [data-nspp-hot-launcher]{background:linear-gradient(145deg,#493023,#45252f);box-shadow:inset 0 0 0 1px #ff965c18}.dark-layout #nspp-tools [data-nspp-hot-launcher]:hover{background:linear-gradient(145deg,#5b3826,#592c39)}.dark-layout #nspp-tools button[data-nspp-monitor-launcher][data-monitor-state=running]{background:#70cf9114}@media (width<=700px),(hover:none){#nspp-tools .nspp-tool-icon{width:30px;height:30px}}.nspp-profile-dialog{width:min(320px,100vw - 24px)}.nspp-profile-dialog header{justify-content:space-between;padding:10px 12px}.nspp-profile-dialog dl{border-top:1px solid #818b9830;grid-template-columns:1fr auto;gap:6px 12px;margin:0;padding:10px 12px;display:grid}.nspp-profile-dialog dt{opacity:.65}.nspp-profile-dialog dd{font-variant-numeric:tabular-nums;margin:0}.nspp-profile-dialog>p{opacity:.75;margin:0;padding:0 12px 12px;font-size:11px}.post-title .nspp-readonly{vertical-align:middle;border-radius:3px;flex:none;align-items:center;color:#b52b32!important;box-shadow:none!important;background:#cf343410!important;border:0!important;margin-left:5px!important;padding:0 4px!important;font:500 10px/17px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif!important;display:inline-flex!important}.post-title .nspp-pinned{vertical-align:middle;flex:none;margin-left:4px;color:#768390!important;background:0 0!important;border:0!important;border-radius:0!important;width:13px!important;height:13px!important;padding:0!important}.post-title .nspp-pin-wrap{align-items:center;display:inline-flex;box-shadow:none!important;background:0 0!important;border:0!important;padding:0!important}.dark-layout .post-title .nspp-readonly{color:#ff8585!important;background:#ff858514!important}.dark-layout .post-title .nspp-pinned{color:#9198a1!important}.nspp-monitor{color:#1f2328;background:#fff;border:1px solid #818b9840;border-radius:10px;width:min(560px,100vw - 24px);max-height:80dvh;padding:0;font:12px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,PingFang SC,sans-serif}.nspp-monitor[open]{flex-direction:column;display:flex}.nspp-monitor *{box-sizing:border-box}.nspp-monitor header,.nspp-monitor footer{flex:none;align-items:center;gap:8px;padding:8px 12px;display:flex}.nspp-monitor header{border-bottom:1px solid #818b9828;justify-content:space-between}.nspp-monitor h3{margin:0;font-size:14px}.nspp-monitor button{min-height:28px;color:inherit;font:inherit;cursor:pointer;white-space:nowrap;background:0 0;border:1px solid #818b9838;border-radius:5px;padding:3px 8px}.nspp-monitor button:hover{background:#818b9814}.nspp-monitor button:disabled{opacity:1;cursor:wait}.nspp-monitor>p{opacity:.65;margin:0;padding:6px 12px;font-size:11px}.nspp-monitor-summary{flex-wrap:wrap;align-items:center;gap:2px 10px;display:flex}.nspp-monitor-results:empty{display:none}.nspp-monitor-results{overscroll-behavior:contain;min-height:0;padding:0 12px 8px;overflow:auto}.nspp-monitor-results section+section{border-top:1px solid #818b9828;margin-top:8px;padding-top:4px}.nspp-monitor h4{color:#768390;align-items:center;gap:6px;margin:5px 0;font-size:11px;display:flex}.nspp-monitor h4 small{background:#818b9814;border-radius:8px;padding:0 5px;font-size:10px}.nspp-monitor ul{margin:0;padding:0;list-style:none}.nspp-monitor li{margin:0;padding:4px 0}.nspp-monitor a{color:inherit;text-decoration:none}.nspp-monitor a:hover{color:#0969da;text-decoration:underline}.nspp-monitor section>p{opacity:.55;margin:6px 0;font-size:11px}.nspp-monitor footer{border-top:1px solid #818b9828;flex-wrap:wrap}.nspp-monitor footer span{opacity:.6;flex:1;font-size:10px}.nspp-monitor-tracked{flex-shrink:0;max-height:25dvh;padding:0 12px 8px;overflow:auto}.nspp-monitor-tracked[hidden]{display:none}.nspp-monitor-tracked>div{align-items:center;gap:8px;padding:3px 0;display:flex}.nspp-monitor-tracked a{flex:1;min-width:0}#nspp-tools button[data-unread=true]{color:#cf3434;background:#fff0f0;border-color:#cf3434}.dark-layout #nspp-tools button[data-unread=true]{color:#ff8585;background:#3b2525;border-color:#ff8585}.dark-layout .nspp-monitor{color:#e6edf3;background:#161b22}@media (width<=600px){.nspp-monitor{width:100%;max-height:85dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:12px 12px 0 0;margin:auto 0 0}.nspp-monitor button{min-height:34px}}[data-nspp-monitor-match=\"0\"]{background-color:#fff2c9!important}[data-nspp-monitor-match=\"1\"]{background-color:#dff3e7!important}[data-nspp-monitor-match=\"2\"]{background-color:#e2efff!important}[data-nspp-monitor-match=\"3\"]{background-color:#ffe8dc!important}.dark-layout [data-nspp-monitor-match=\"0\"]{background-color:#3c3420!important}.dark-layout [data-nspp-monitor-match=\"1\"]{background-color:#203a2c!important}.dark-layout [data-nspp-monitor-match=\"2\"]{background-color:#23344c!important}.dark-layout [data-nspp-monitor-match=\"3\"]{background-color:#432f26!important}.nspp-monitor header,.nspp-monitor footer,.nspp-monitor-results section+section{border:0}.nspp-monitor-results section+section{margin-top:12px}.nspp-monitor footer{background:#818b980a}#nspp-tools button[data-monitor-state]{position:relative}.nspp-monitor-badge{box-sizing:border-box;border:1px solid var(--bg-color,Canvas);color:#fff;text-align:center;pointer-events:none;background:#cf3434;border-radius:999px;min-width:16px;padding:0 3px;font:600 9px/14px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;position:absolute;top:-6px;right:-6px}.nspp-monitor-badge[hidden]{display:none}#nspp-tools button[data-monitor-state=running]{color:#218044;background:var(--bg-color,Canvas);border-color:#218044}.dark-layout #nspp-tools button[data-monitor-state=running]{color:#70cf91}.nspp-monitor-editor{flex-wrap:wrap;flex:none;align-items:flex-end;gap:6px;padding:4px 12px 8px;display:flex}.nspp-monitor-editor label{min-width:180px;color:inherit;flex:1;font-size:11px}.nspp-monitor-editor textarea{width:100%;color:inherit;font:inherit;resize:vertical;background:#818b9810;border:0;border-radius:6px;max-height:18dvh;margin-top:4px;padding:6px 8px;display:block}.nspp-monitor-editor>span{opacity:.65;flex-basis:100%;font-size:10px}.nspp-monitor-editor>span:empty{display:none}@media (prefers-reduced-motion:reduce){.nspp-monitor[data-checking=true]>p:before{animation:none}}.nspp-monitor-spinner{vertical-align:-2px;border:2px solid #0969da30;border-top-color:#0969da;border-radius:50%;width:10px;height:10px;margin-right:6px;display:inline-block}.nspp-monitor-spinner[hidden]{display:none}.nspp-monitor-spinner[data-spinning]{animation:nspp-monitor-spin .8s linear infinite}@keyframes nspp-monitor-spin{to{transform:rotate(360deg)}}.nspp-regex-help{opacity:.65;border:1px solid;border-radius:50%;justify-content:center;align-items:center;width:16px;height:16px;margin-left:6px;font-size:10px;display:inline-flex;text-decoration:none!important}.nspp-regex-help:hover{opacity:1}.nspp-monitor button,.nspp-footprints-dialog button{justify-content:center;align-items:center;gap:4px;display:inline-flex}.nspp-monitor button svg,.nspp-footprints-dialog button svg{flex:none;width:13px;height:13px}.nspp-monitor-editor>small{opacity:.65;flex-basis:100%;font-size:10px;line-height:1.6}.nspp-monitor-editor textarea{min-height:56px}.nspp-footprints-dialog{border-radius:10px;width:min(600px,100vw - 24px);padding:8px}.nspp-footprints-dialog header{padding:4px 4px 10px}.nspp-footprints-toolbar{flex-wrap:wrap;align-items:center;gap:6px;padding:4px;display:flex}.nspp-footprints-toolbar [role=status]{opacity:.6;margin-left:auto;font-size:11px}.nspp-footprints-dialog>div:last-child{padding:8px 4px}.nspp-footprints-dialog a{color:inherit;border-radius:4px;padding:4px 6px;text-decoration:none}.nspp-footprints-dialog a:hover{background:#818b9810}.nspp-footprints-list{gap:4px;max-height:min(55dvh,400px);display:grid;overflow:auto}.nspp-footprints-list>a{align-items:baseline;gap:12px;min-width:0;display:flex}.nspp-footprint-title{overflow-wrap:anywhere;flex:1;min-width:0}.nspp-footprints-list small{opacity:.6;white-space:nowrap;flex:none;font-size:11px}.nspp-monitor>header h3{margin-right:auto}.nspp-monitor-config{width:min(420px,100vw - 24px)}.nspp-monitor-config .nspp-monitor-editor{flex-direction:column;align-items:stretch;gap:8px;padding:8px 14px 14px;display:flex;overflow:auto}.nspp-monitor-config .nspp-monitor-editor label{flex:none;min-width:0}.nspp-monitor-config .nspp-monitor-editor textarea{min-height:88px}.nspp-monitor-config input{width:100%;font:inherit;color:inherit;background:#818b9810;border:0;border-radius:6px;margin-top:5px;padding:7px 8px;display:block}.nspp-monitor-config .nspp-monitor-editor>small,.nspp-monitor-config .nspp-monitor-editor>span{flex-basis:auto}.nspp-monitor-config .nspp-monitor-editor>button{align-self:flex-end;min-width:72px}@media (width<=600px){.nspp-monitor-config{border-radius:12px 12px 0 0;width:100%;margin:auto 0 0}}.md-editor .nspp-upload-status{background:0 0;border:0;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto;padding:0 6px;font-size:11px;line-height:24px;display:inline-flex}.nspp-upload-status [hidden]{display:none!important}.nspp-upload-status [role=status]{opacity:.7;overflow-wrap:anywhere;font-size:11px}.nspp-upload-status a{color:inherit;font-size:11px;text-decoration:none}.nspp-upload-status a:hover{text-decoration:underline}.nspp-upload-status button{color:inherit;cursor:pointer;background:0 0;border:0;justify-content:center;align-items:center;padding:4px;display:inline-flex}.nspp-upload-status button svg{width:16px;height:16px}.md-editor .nspp-upload-choose{width:30px;height:30px;min-height:30px;color:var(--text-color,#59636e);opacity:1;box-shadow:none;background:0 0;border:0;border-radius:4px;flex:none;justify-content:center;align-items:center;margin:0;padding:7px;display:inline-flex}.md-editor .nspp-upload-choose:hover{background:#818b9818}.nspp-upload-status [role=status]:empty{display:none}[data-nsmax-submit-row]{display:flex!important;align-items:center;gap:8px;text-align:initial;margin:0!important;padding:8px 10px 8px 6px!important;background:transparent!important;border:0!important;border-top:1px solid var(--nsmax-divider,rgb(0 0 0/.06))!important}[data-nsmax-submit-row]>.nspp-upload-status{flex:1 1 auto;min-width:0;margin:0;padding:0}[data-nsmax-submit-row]>:not(.nspp-upload-status){flex:none}[data-nsmax-submit-row] .nspp-upload-status input[type=password]{max-width:200px}.nspp-upload-status input[type=password]{box-sizing:border-box;width:200px;max-width:100%;min-width:0;height:30px;padding:0 10px;color:inherit;font:inherit;font-size:12px;background:var(--nsmax-panel-alt,transparent);border:1px solid var(--nsmax-stroke,#d1d9e0);border-radius:var(--nsmax-r-control,8px);outline-offset:2px}.nspp-upload-choose svg{fill:none;stroke:currentColor;stroke-width:1.5px;stroke-linecap:round;stroke-linejoin:round;flex:none}.md-editor .nspp-upload-status{min-width:0;max-width:100%}@media (width<=700px),(hover:none){.md-editor .mde-toolbar{flex-wrap:wrap;align-items:center;min-height:40px;padding-right:4px;overflow:visible;height:auto!important;display:flex!important}.md-editor .mde-toolbar>*{flex:none}.md-editor .mde-toolbar .toolbar-item.right{margin-left:auto}}.nspp-original-notification{display:none!important}.nspp-ecg-shine{display:none}#nspp-tools button[data-monitor-state=running] .nspp-ecg-shine{stroke:#8ce9aa;stroke-dasharray:18 118;animation:1.8s linear infinite nspp-ecg-scan;display:block}@keyframes nspp-ecg-scan{0%{stroke-dashoffset:18px}to{stroke-dashoffset:-118px}}@media (prefers-reduced-motion:reduce){#nspp-tools button[data-monitor-state=running] .nspp-ecg-shine{animation:none;display:none}}.user-stat .nspp-original-notification-wrap{display:none}.nspp-user-hover{z-index:10010;box-sizing:border-box;border:1px solid var(--border-color,#818b9840);background:var(--bg-color,Canvas);width:260px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);color:var(--text-color,CanvasText);border-radius:8px;padding:12px;font:12px/1.6 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;position:fixed;overflow:auto;box-shadow:0 6px 24px #0002}.nspp-user-hover[hidden]{display:none!important}.nspp-user-hover-name{color:inherit;font-weight:600;text-decoration:none}.nspp-user-hover dl{grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0;display:grid}.nspp-user-hover dt{opacity:.65}.nspp-user-hover dd{font-variant-numeric:tabular-nums;margin:0}.nspp-user-hover{border-radius:12px;width:280px;padding:12px;box-shadow:0 12px 36px #0002,0 2px 6px #0001}.nspp-user-hover .nspp-user-hover-header{align-items:center;gap:8px;margin-bottom:10px;display:flex}.nspp-user-hover .nspp-user-hover-header>div{flex-wrap:wrap;align-items:center;gap:6px;min-width:0;display:flex}.nspp-user-hover-name{overflow-wrap:anywhere;font-size:13px}.nspp-user-hover-monogram{color:#0969da;background:#0969da10;border-radius:10px;flex:0 0 36px;place-items:center;height:36px;font-size:18px;font-weight:600;display:grid}.nspp-user-hover dl{gap:4px 10px;margin:0}.nspp-user-hover dd{text-align:right;font-weight:500}.dark-layout .nspp-user-hover{color:#e6edf3;background:#161b22}.dark-layout .nspp-user-hover-monogram{color:#79b8ff;background:#79b8ff18}.nspp-user-badges[hidden],.nspp-user-hover-tags[hidden]{display:none!important}.nspp-user-hover-tags{flex-wrap:wrap;gap:5px;width:100%;display:flex}.nspp-user-hover-avatar{object-fit:cover;border-radius:10px;flex:0 0 32px;width:32px;height:32px}.nspp-user-hover-avatar[hidden],.nspp-user-hover-monogram[hidden]{display:none!important}.nspp-user-hover[data-trust=danger]{background:#fff3f3;border-color:#e9b9bf}.nspp-user-hover[data-trust=warning]{background:#fff9ed;border-color:#e7d5ae}.nspp-user-hover[data-trust=success]{background:#f0faf4;border-color:#b8ddc5}.nspp-user-hover[data-trust=perfect]{background:#fff8e3;border-color:#ddbc6a}.dark-layout .nspp-user-hover[data-trust=danger]{background:#2b1c22;border-color:#643740}.dark-layout .nspp-user-hover[data-trust=warning]{background:#29251b;border-color:#605234}.dark-layout .nspp-user-hover[data-trust=success]{background:#182820;border-color:#355c45}.dark-layout .nspp-user-hover[data-trust=perfect]{background:#2d2617;border-color:#756031}.nspp-user-hover .nspp-user-hover-header{width:auto;height:auto;min-height:0;box-shadow:none;background:0 0;border:0;padding:0;position:static}.nspp-copy-button{color:inherit;font:inherit;cursor:pointer;background:0 0;border:0;border-radius:4px;padding:2px 5px}.nspp-copy-button:hover{background:#818b9820}.nspp-user-hover .nspp-copy-button{opacity:.65;font-size:10px}.nspp-copy-button{justify-content:center;align-items:center;gap:4px;display:inline-flex}.nspp-copy-button[data-copied=true]{color:#218044;opacity:1}.nspp-user-hover{width:260px;padding:9px;line-height:1.45}.nspp-user-hover .nspp-user-hover-header{gap:7px;margin-bottom:5px}.nspp-user-hover .nspp-user-hover-header>div{flex:1}.nspp-user-hover dl{border-block:1px solid #818b9824;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 10px;padding:6px 0}.nspp-user-hover dl>div{justify-content:space-between;align-items:baseline;gap:6px;min-width:0;display:flex}.nspp-user-hover dt{opacity:.7;flex:none;align-items:center;gap:4px;font-size:11px;display:inline-flex}.nspp-user-hover dt .iconpark-icon{width:13px;height:13px}.nspp-user-hover dd{overflow-wrap:anywhere;min-width:0;font-size:12px}.nspp-user-hover dd a{color:inherit;text-underline-offset:3px;-webkit-text-decoration:underline #818b9850;text-decoration:underline #818b9850}.nspp-user-hover dd a:hover,.nspp-user-hover dd a:focus-visible{text-decoration-color:currentColor}.nspp-user-hover dd.nspp-user-badges{margin:0}.nspp-user-hover dd .nspp-level{background:color-mix(in srgb, currentColor 10%, transparent);border-radius:4px;padding:0 4px;font-size:11px;line-height:17px}.nspp-user-hover-actions{gap:4px;margin-top:6px;display:flex}.nspp-user-hover-actions[hidden]{display:none!important}.nspp-user-hover-actions>a,.nspp-user-hover-actions>button{box-sizing:border-box;min-width:0;color:inherit;white-space:nowrap;cursor:pointer;background:0 0;border:1px solid #0000;border-radius:6px;flex:1;justify-content:center;align-items:center;gap:3px;margin:0;padding:3px;font-family:inherit;font-size:11px;line-height:18px;text-decoration:none;display:inline-flex}.nspp-user-hover-actions .iconpark-icon{width:12px;height:12px}.nspp-user-hover-actions>[data-action=transfer]{color:#fff;background:#218044}.nspp-user-hover-actions>[data-action=follow]{color:#fff;background:#0969da}.nspp-user-hover-actions>[data-action=message]{color:#fff;background:#8250df}.nspp-user-hover-actions>:hover{filter:brightness(.9)}.nspp-user-hover-actions>:disabled{opacity:.5;cursor:wait}.nspp-user-transfer{width:min(340px,100vw - 32px)}.nspp-user-transfer form{gap:12px;display:grid}.nspp-user-transfer label{gap:6px;display:grid}.nspp-user-transfer input{box-sizing:border-box;width:100%;color:inherit;font:inherit;background:0 0;border:1px solid #818b9840;border-radius:6px;padding:8px}.nspp-user-transfer [role=status]{overflow-wrap:anywhere;margin:0;font-size:12px}.nspp-user-transfer [role=status]:empty{display:none}.nspp-transfer-actions{justify-content:flex-end;gap:8px;display:flex}.nspp-user-hover[data-trust=perfect],.dark-layout .nspp-user-hover[data-trust=perfect]{color:#eee9df;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background:radial-gradient(at 100% 0,#c8a5651c,#0000 65%),linear-gradient(145deg,#26272b,#191a1e);border-color:#ac8e555c;border-radius:10px;padding:9px;box-shadow:inset 0 1px #e8ce9133,0 16px 40px #0004,0 3px 10px #0002}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-header{margin-bottom:5px}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-name{color:#f5efe2;font-weight:600}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-avatar,.nspp-user-hover[data-trust=perfect] .nspp-user-hover-monogram{outline-offset:2px;border-radius:9px;outline:1px solid #d3b57566}.nspp-user-hover[data-trust=perfect] .nspp-user-hover-monogram{color:#e8ce96;background:#d3b57514}.nspp-user-hover[data-trust=perfect] dl{border-color:#d3b57526}.nspp-user-hover[data-trust=perfect] .nspp-user-badges .nspp-level[data-level=\"6\"]{background:#d3b57518;box-shadow:inset 0 0 0 1px #d3b57538}.nspp-user-hover[data-trust=perfect] dt{color:#b9b3a7;opacity:1}.nspp-user-hover[data-trust=perfect] dd{color:#eee6d6}.nspp-user-hover[data-trust=perfect] .nspp-copy-button{color:#cabb9c;opacity:1}.nspp-user-hover[data-trust=perfect] .nspp-copy-button[data-copied=true]{color:#9cd3ac}.nspp-user-hover[data-trust=perfect] :focus-visible{outline-offset:2px;outline:2px solid #e8ce96}.nspp-history .nspp-history-day{color:#768390;justify-content:space-between;margin-top:8px;font-size:11px}.nspp-history button[aria-pressed=true]{color:#0969da;border-color:currentColor}.nspp-history-avatar{vertical-align:middle;border-radius:50%;width:20px;height:20px;margin-right:6px}.nspp-confirm-dialog{box-sizing:border-box;background:var(--bg-color,#fff);width:min(360px,100vw - 32px);max-width:none;max-height:calc(100dvh - 32px);color:var(--text-color,#24292f);border:1px solid #818b9840;border-radius:12px;margin:auto;padding:18px;font:13px/1.6 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;overflow:auto;box-shadow:0 18px 48px #0003}.nspp-confirm-dialog::backdrop{background:#0006}.nspp-confirm-dialog h2{overflow-wrap:anywhere;margin:0;font-size:15px}.nspp-confirm-dialog p{opacity:.7;margin:8px 0 18px}.nspp-confirm-dialog form{justify-content:flex-end;gap:8px;display:flex}.nspp-confirm-dialog button,.nspp-confirm-dialog a{box-sizing:border-box;min-height:32px;color:inherit;font:inherit;cursor:pointer;background:0 0;border:1px solid #818b9840;border-radius:6px;justify-content:center;align-items:center;padding:5px 14px;text-decoration:none;display:inline-flex}.nspp-confirm-dialog .nspp-confirm-primary{color:#fff;background:#0969da;border-color:#0969da}.nspp-confirm-dialog .nspp-confirm-danger{color:#fff;background:#cf3434;border-color:#cf3434}.nspp-confirm-dialog :focus-visible{outline-offset:2px;outline:2px solid #0969da}.dark-layout .nspp-confirm-dialog{color:#e6edf3;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background:#161b22}@media (width<=480px){.nspp-confirm-dialog form>button,.nspp-confirm-dialog form>a{flex:1;min-height:38px}}@media (width<=700px),(hover:none){.nspp-monitor-config{width:100%;max-width:none;max-height:88dvh;padding-bottom:env(safe-area-inset-bottom);border-radius:14px 14px 0 0;margin:0;inset:auto 0 0}.nspp-monitor-config .nspp-monitor-editor{max-height:calc(88dvh - 58px);padding:10px 14px 14px}.nspp-monitor-config .nspp-monitor-editor>button{align-self:stretch;width:100%}}";
 	_css(nsmax_tools_css, true);
 	/* ---------------------------------------------------------------------
 	 * 侧栏版块导航（NodeSeek Max 新增）：隐藏不常用版块、去掉顶栏与侧栏重复的版块分类、
@@ -21704,7 +21713,8 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 	}
 	// 换深浅色时屏幕外的行、楼层、页脚先不算（2026-12-28）：颜色变量挂在 <html> 上，一换整页每个元素都要重算样式，95 行的首页 4000 多个，
 	// 画面停 0.1 秒（4 倍降速 1.7 秒）才开始淡，往下多接几页还要翻倍。现在换之前先把它们的内容藏住、按原来的高度占着，页面不变长变短；
-	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的由浏览器当场画出来。
+	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、点了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的、「#楼号」跳到的
+	// 由浏览器当场画出来。
 	// 回复框挂着的那一层、焦点在里面的那一行不藏（焦点会丢）；手机浏览器的工具栏后面透得出内容，边上多留一截
 	var NSMAX_FAR_BLOCKS = "#nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item, #nsk-body-left ul.comments > li.content-item:not([data-nsmax-replying]), body > footer";
 	var nsmaxFarBlocks = new Set();
@@ -21733,7 +21743,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 		}
 		nsmaxFarWatch?.abort();
 		const watch = nsmaxFarWatch = new AbortController();
-		for (const type of ["scroll", "wheel", "touchstart", "keydown", "resize"]) addEventListener(type, () => {
+		for (const type of ["scroll", "wheel", "touchstart", "click", "keydown", "resize"]) addEventListener(type, () => {
 			watch.abort();
 			for (const block of nsmaxFarBlocks) block.style.setProperty("content-visibility", "auto", "important");
 		}, { capture: true, passive: true, signal: watch.signal });
@@ -22119,7 +22129,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 					structured.add(element);
 				};
 				const markEditors = () => {
-					for (const editor of document.querySelectorAll(".md-editor:not(.nspp-floating-reply)")) {
+					for (const editor of document.querySelectorAll(".md-editor")) {
 						if (editor.closest(".nspp-compose, .nspp-message-editor")) continue;
 						const top = (node) => {
 							while (node && node.parentElement !== editor) node = node.parentElement;
@@ -23570,8 +23580,12 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 				}
 			}
 			// 站点刚挂上来的菜单先按楼号对一遍（见 nsmaxPageFloorMenus），再整理
-			if (menus.size) nsmaxTry("menus:rebind", () => nsmaxFloorMenus().rebind());
-			for (const menu of menus) tag(menu);
+			let moved = false;
+			if (menus.size) nsmaxTry("menus:rebind", () => { moved = nsmaxRebindFloorMenus(); });
+			const tagAll = () => { for (const menu of menus) tag(menu); };
+			tagAll();
+			// 重新对上的菜单，站点（Vue）下一个微任务才重画，「编辑」和「回复」那时才换过来：画完再整理一遍，仍然赶在画面出来之前（2026-12-28）
+			if (moved) Promise.resolve().then(tagAll);
 		});
 		whenBody((body) => observer.observe(body, { childList: true, subtree: true }));
 	}
@@ -24486,6 +24500,9 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 	// 整理过、内容（按钮和上面的数字）没变的菜单不再动（2026-10-25）：以前解析阶段每一步、之后每轮整理都把每一层的每个按钮
 	// 重写一遍属性和行内样式，写的值一样也算一次改动，浏览器每次都要重算这些按钮的样式。点赞数变了文字跟着变，照样会重新整理
 	var nsmaxCleanedMenus = new WeakMap();
+	// 每个按钮上次认出来的名字。「引用」「回复」「编辑」站点不写 title，是脚本补的；菜单换了数据，站点接着用同一个按钮、只换图标和字，
+	// 补上的 title 还是旧的，不能当真：以前自己的楼层因此写着「回复」、别人的写着「编辑」，刷新也不恢复（2026-12-28）
+	var nsmaxActionLabels = new WeakMap();
 	var nsmaxPinMenus = new WeakMap();
 	var nsmaxPinKeys = new WeakSet();
 	function nsmaxCleanPostActions(onlyMenu) {
@@ -24500,7 +24517,8 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 				const texts = Array.from(action.querySelectorAll("span"), span => span.textContent.trim());
 				// 原站把置顶标题放在 SVG 上，外层没有 title；状态更新优先读原生 SVG 标题，避免补出的旧文字卡住取消状态。
 				const pinText = [...Array.from(action.querySelectorAll("svg[title]"), svg => svg.getAttribute("title").trim()), ...texts].find(text => /^(?:取消)?置顶(?:评论)?$/.test(text));
-				const rawLabel = pinText || action.title || texts.find(text => /^(点赞|加鸡腿|反对|收藏|引用|回复|编辑)$/.test(text)) || names[href]?.[0];
+				const known = nsmaxActionLabels.get(action), title = action.title === known ? "" : action.title;
+				const rawLabel = pinText || title || texts.find(text => /^(点赞|加鸡腿|反对|收藏|引用|回复|编辑)$/.test(text)) || names[href]?.[0] || known;
 				const label = /^(?:取消)?置顶评论$/.test(rawLabel || "") ? rawLabel.replace(/评论$/, "") : rawLabel;
 				const icon = ({ "点赞":"thumbup","加鸡腿":"drumstick","反对":"thumbdown","收藏":"star","引用":"quote","回复":"reply","编辑":"edit","置顶":"pin","取消置顶":"unpin" })[label];
 				if (!icon) continue;
@@ -24524,8 +24542,9 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 						nsmaxPinMenus.set(menu, observer);
 					}
 				} else {
-					if (!action.title) action.title = label;
-					if (!action.hasAttribute("aria-label")) action.setAttribute("aria-label", label);
+					if (!title) nsmaxSetAttr(action, "title", label);
+					if (!action.hasAttribute("aria-label") || action.getAttribute("aria-label") === known) nsmaxSetAttr(action, "aria-label", label);
+					nsmaxActionLabels.set(action, label);
 				}
 				for (const svg of action.querySelectorAll(":scope > svg")) { nsmaxSetAttr(svg, "data-nsmax-action-original"); nsmaxHideEl(svg); }
 				for (const span of action.querySelectorAll(":scope > span")) {
@@ -27749,11 +27768,13 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			note.remove();
 			image.removeAttribute("data-nsmax-broken");
 			image.classList.remove("img-error", "img-loading", "skeleton");
+			// 说明拿掉以后再排一遍：刚加载好那一下排的时候，说明还夹在图和后面的字中间，图下会多空出一行（2026-12-28）
+			if (image.naturalWidth && image.naturalHeight && image.parentElement?.matches("p, a, li")) nsmaxSetPostImage(image, !nsmaxInlineImage(image.naturalWidth, image.naturalHeight));
 		};
 		image.addEventListener("load", loaded, { once: true });
 		nsmaxBrokenImages.set(image, {
-			// 重试又没成：至少转 0.4 秒再说，不然点了像没反应
-			failed: () => setTimeout(() => {
+			// 重试又没成：至少转 0.4 秒再说，不然点了像没反应。没在重试时不算：头一次失败有时报两遍（脚本自己查出来一遍、排着队的错误事件又一遍）
+			failed: () => note.hasAttribute("data-nsmax-busy") && setTimeout(() => {
 				if (!note.isConnected) return;
 				busy(false);
 				text.textContent = "还是没加载出来";
@@ -28276,13 +28297,19 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 	// 每一层第一次出现时在页面上的先后（站点把热评排在最前面）：简洁模式下把楼中楼摊平回去时按这个顺序排（见 nsmaxFlattenNestedReplies）
 	var nsmaxFloorOrder = new WeakMap();
 	var nsmaxFloorSeq = 0;
+	var nsmaxMenusSeen = false;
 	function nsmaxGroupNestedReplies(parsed) {
 		if (!/^\/post-\d+/.test(location.pathname)) return;
 		const list = document.querySelector("#nsk-body-left ul.comments");
 		if (!list) return;
 		for (const item of list.children) if (!nsmaxFloorOrder.has(item) && item.matches("li.content-item[id]")) nsmaxFloorOrder.set(item, nsmaxFloorSeq++);
-		// 站点还没给楼层配操作菜单就挪动楼层，配完要按楼号重新对上（见 nsmaxPageFloorMenus）；够不到页面里的菜单时，等站点配完再收
-		if (!nsmaxFloorMenus().available && list.querySelector(".comment-menu-mount")) return;
+		// 站点还没给楼层配操作菜单就挪动楼层，配完要按楼号重新对上（见 nsmaxPageFloorMenus）；够不到页面里的菜单、上次有菜单对不上时，等站点配完再收
+		if (list.querySelector(".comment-menu-mount") ? nsmaxMenusWait() || !nsmaxFloorMenus().available : nsmaxMenusWait() && !list.querySelector(".comment-menu") && document.readyState !== "complete") return;
+		// 挪动之前先记下现成的菜单配的是哪一层：脚本到得晚时，站点早就配好了
+		if (!nsmaxMenusSeen && list.querySelector(".comment-menu")) {
+			nsmaxMenusSeen = true;
+			nsmaxTry("menus:rebind", nsmaxRebindFloorMenus);
+		}
 		// 简洁模式照 sb.sb：没有楼中楼，一层一层按顺序排（2026-10-24；以前简洁模式里楼中楼照样收在框里）
 		if (document.documentElement.dataset.nsmaxPostLayout === "simple") {
 			nsmaxFlattenNestedReplies(list);
@@ -28549,62 +28576,84 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		// 站点的 reply() / quote() 填好「@某某 #楼号」后调用不带参数的 rootEl.scrollIntoView()：默认把编辑器顶端对齐到窗口顶端，
 		// 编辑器明明就在眼前，整页也会突然往下滑一截（2026-10-18 图四）。不带参数的这一下改成：整个看得见就不滚，
 		// 看不全再平滑滚到刚好看全。带参数的调用（脚本自己的「直达底部」等）照常
+		// 回复框还在页面底部时（编辑自己的楼层）不只滚一次：正在接的下一页会把它再往下顶（见 reveal）。
+		// 刚挪进楼层、正往那里滚的时候不用再滚：同一段平滑滚动从头再来，看着顿一下
 		md.scrollIntoView = function (...args) {
 			if (args.length) return Element.prototype.scrollIntoView.apply(this, args);
-			const rect = this.getBoundingClientRect();
+			if (!host.hasAttribute("data-nsmax-inline")) reveal();
+			else if (!stopReveal) show();
+		};
+		// 离得超过一屏时（编辑自己的楼层、点主帖的「回复」，编辑框在页面最底下）和点 #楼号 一样一步到位，返回 true，后面一会儿跟着它：
+		// 一路滑过去要一秒多，路上的楼层排好以后变高、正在接的下一页也往上加，滑到的是出发时算的旧位置，人停在半路（2026-12-28）。
+		// center：放到正中，页面底下不够长时到底为止；不然看得全就不动
+		const show = (follow, center) => {
+			const rect = md.getBoundingClientRect();
 			const viewport = nsmaxTouchLayout() ? window.visualViewport : null;
 			const offset = viewport?.offsetTop || 0, bottom = offset + (viewport?.height || innerHeight);
 			const top = offset + (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
-			if (rect.top >= top && rect.bottom <= bottom) return;
-			if (!host.hasAttribute("data-nsmax-inline")) holdPages();
-			Element.prototype.scrollIntoView.call(this, { block: rect.height > bottom - top ? "start" : "nearest", behavior: nsmaxTouchLayout() || nsmaxReducedMotion() ? "auto" : "smooth" });
+			const gap = center && rect.height <= bottom - top ? Math.min((rect.top + rect.bottom - top - bottom) / 2, document.documentElement.scrollHeight - innerHeight - scrollY)
+				: rect.top < top || rect.height > bottom - top ? rect.top - top : Math.max(0, rect.bottom - bottom);
+			if (Math.abs(gap) < 1) return follow;
+			const inline = host.hasAttribute("data-nsmax-inline"), far = follow || !inline && Math.abs(gap) > innerHeight;
+			if (!inline) holdPages();
+			window.scrollBy({ top: gap, behavior: far || nsmaxReducedMotion() ? "instant" : "smooth" });
+			return far;
 		};
 		// 隔离世界（油猴 @sandbox DOM、Userscripts）里上面这一句只管得到脚本自己的调用：站点的 reply() 在页面里调，看到的还是原来的方法，
 		// 回复框明明在眼前也整页往下滑一截。经页面桥在页面那边也换上（2026-11-22）
 		if (nsmaxUserscriptsBridge) nsmaxUserscriptsBridge.calmScroll(md, () => md.scrollIntoView());
 		// 站点要把页面底部的回复框亮出来（编辑自己的楼层）：一路滚下去，离「加载下一页」够近时下一页就自动接上来，把回复框又顶出屏幕，
-		// 人停在半路（2026-12-27）。滚过去之前先停住自动翻页；到了以后回复框再离开屏幕、或者 1.5 秒还没到（人自己滑走了），就接着翻
-		let held = null;
+		// 人停在半路（2026-12-27）。滚过去之前先停住自动翻页；到了以后人把回复框滑出屏幕、或者 1.5 秒还没到，就接着翻
+		let held = null, inView = false;
 		const releasePages = () => {
 			if (!held) return;
 			held.disconnect();
 			held = null;
-			document.documentElement.removeAttribute("data-nspp-reply-open");
+			document.documentElement.removeAttribute("data-nsmax-hold-pages");
 			document.dispatchEvent(new Event("nspp:reply-state"));
 		};
 		const holdPages = () => {
 			if (held) return;
-			let seen = false;
-			held = new IntersectionObserver((entries) => {
-				if (entries[entries.length - 1].isIntersecting) seen = true;
-				else if (seen) releasePages();
+			let seen = inView = false;
+			const own = held = new IntersectionObserver((entries) => {
+				inView = entries[entries.length - 1].isIntersecting;
+				if (inView) seen = true;
+				// 还在往那里滚的时候不算：是正在接的那几层把它顶出去的，马上会再滚过去
+				else if (seen && !stopReveal) releasePages();
 			});
 			held.observe(md);
-			document.documentElement.setAttribute("data-nspp-reply-open", "");
+			// 只停自动翻页。以前借用了悬浮回复框（早就去掉了）的标记，它还带着「锁住整页」的样式，手机上点完「编辑」整页滑不动（2026-12-28）
+			document.documentElement.setAttribute("data-nsmax-hold-pages", "");
 			document.dispatchEvent(new Event("nspp:reply-state"));
-			setTimeout(() => { if (!seen) releasePages(); }, 1500);
+			setTimeout(() => { if (held === own && !seen) releasePages(); }, 1500);
 		};
 		// 回复框挪进楼层以后滚到看得全。这一会儿楼层里的图片、刚接上来的楼层还在排版，滚动的终点会过时：停下来还看不全就再滚一次，
-		// 最多盯 1.5 秒；人一滑、一点就不管了
+		// 最多盯 1.5 秒；人一滑、一点就不管了。0.12 秒里（至少 4 帧）总共挪了不到 1px 才算停下来：以前数「连着 5 帧几乎没动」，刷新率高的
+		// 屏幕上平滑滚动刚起步的 5 帧还不到 1px，被当成停住、从头再滚（2026-12-28）
 		let stopReveal = null;
-		const reveal = () => {
+		const reveal = (center, jump) => {
 			stopReveal?.();
-			md.scrollIntoView();
 			const inputs = ["touchstart", "wheel", "pointerdown", "keydown"], until = performance.now() + 1500;
-			let frame = 0, last = scrollY, still = 0;
+			let frame = 0, follow = show(jump, center), rest = scrollY, since = performance.now(), still = 0;
 			stopReveal = () => {
 				cancelAnimationFrame(frame);
 				for (const type of inputs) window.removeEventListener(type, stopReveal, true);
 				stopReveal = null;
+				if (!inView) releasePages();
 			};
 			for (const type of inputs) window.addEventListener(type, stopReveal, { capture: true, passive: true });
 			const tick = () => {
-				if (!host.isConnected || performance.now() > until) return stopReveal?.();
-				still = Math.abs(scrollY - last) < 1 ? still + 1 : 0;
-				last = scrollY;
-				if (still === 5) {
+				const now = performance.now();
+				if (!host.isConnected || now > until) return stopReveal?.();
+				if (follow) show(true, center);
+				else if (Math.abs(scrollY - rest) >= 1) {
+					rest = scrollY;
+					since = now;
 					still = 0;
-					md.scrollIntoView();
+				} else if (++still > 3 && now - since > 120) {
+					since = now;
+					still = 0;
+					follow = show(false, center);
 				}
 				frame = requestAnimationFrame(tick);
 			};
@@ -28632,6 +28681,7 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			nsmaxSyncEditorMode();
 		};
 		const restore = (clear) => {
+			releasePages();
 			if (clear) clearMentions();
 			for (const floor of document.querySelectorAll("li.content-item[data-nsmax-replying]")) floor.removeAttribute("data-nsmax-replying");
 			if (!host.hasAttribute("data-nsmax-inline")) return;
@@ -28661,9 +28711,60 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			input.focus({ preventScroll: true });
 			try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
 		};
+		// 正在编辑自己写过的楼层（或主帖）时去回复别人（2026-12-28）：站点的「回复」「引用」只往输入框里添字，发出去仍然是「保存编辑」，
+		// 自己原来写的那一条就被盖掉了。去回复之前先换回「发布评论」，输入框里换回编辑之前写到一半的回复；改过还没保存的，先问一句
+		let drafted = "", opened = null, switched = false;
+		const editing = () => {
+			// 刚换回来：站点下一个微任务才改按钮上的字
+			if (switched) return false;
+			nsmaxSyncEditorMode();
+			return (md.getAttribute("data-nsmax-editor-mode") || "").startsWith("edit");
+		};
+		const written = () => [nsmaxEditorValue(md), ...Array.from(md.querySelectorAll("#mde-title, #rank"), (el) => el.value)].join("\n");
+		// 有没保存的修改时返回 false，问过、答应放弃了再做 then
+		const mayDrop = (then) => {
+			if (!editing() || opened !== null && written() === opened) return true;
+			const drop = () => {
+				opened = written();
+				then();
+			};
+			const options = { title: "修改还没保存，要放弃吗？", subtitle: "正在编辑的内容会换掉，原来写的那一条不变。", okText: "放弃修改", cancelText: "继续编辑", onOk: drop, dismissOverlay: true, closeOnEscape: true };
+			const confirm = unsafeWindow$1.mscConfirm;
+			if (typeof confirm === "function") confirm(options);
+			else if (window.confirm(options.title + options.subtitle)) drop();
+			return false;
+		};
+		// 点了「编辑」：记下编辑之前写到一半的回复（只有自动填的「@某某 #楼号」不算）。站点把原来写的填进来以后再记一份，看后来改没改过
+		const startEdit = () => {
+			if (!editing()) {
+				clearMentions();
+				drafted = nsmaxEditorValue(md);
+			}
+			opened = null;
+			setTimeout(() => { opened = written(); }, 0);
+		};
+		// 能接着写回复了返回 true；要先问一句的返回 false，答应了再做 then
+		const asReply = (then) => {
+			if (!editing()) return true;
+			if (!mayDrop(then)) return false;
+			if (!nsmaxSetEditorState("new-comment")) {
+				nsmaxToast("正在编辑，先保存修改或刷新页面，再去回复", { error: true });
+				return false;
+			}
+			nsmaxSetEditorValue(md, drafted);
+			drafted = "";
+			opened = null;
+			switched = true;
+			setTimeout(() => {
+				switched = false;
+				nsmaxSyncEditorMode();
+			}, 0);
+			return true;
+		};
 		let focusTimer = 0;
 		const moveTo = (floor) => {
 			if (!floor) return;
+			releasePages();
 			clearMentions();
 			if (floor.lastElementChild !== host) floor.append(host);
 			host.setAttribute("data-nsmax-inline", "");
@@ -28691,12 +28792,21 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			const target = event.target instanceof Element ? event.target : null;
 			if (!target) return;
 			const action = target.closest(".comment-menu .menu-item[title='回复'], .comment-menu .menu-item[title='引用']");
+			const stop = () => {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+			};
 			if (action) {
+				if (!action.matches("a[href]") && !asReply(() => action.click())) return stop();
 				const floor = action.closest("#nsk-body-left ul.comments > li.content-item");
 				if (floor) moveTo(floor);
 				return;
 			}
-			if (target.closest(".menu-item[data-nsmax-action='edit'], .nsmax-floor-edit, .nsmax-op-edit")) restore(false);
+			const edit = target.closest(".menu-item[data-nsmax-action='edit'], .nsmax-floor-edit, .nsmax-op-edit");
+			if (!edit) return;
+			if (!mayDrop(() => edit.click())) return stop();
+			startEdit();
+			restore(false);
 		}, { capture: true, signal: ctx.signal });
 		// 回复框挂在某一层下面时按 Esc：和「取消回复」一样放回页面底部（只有「@某某 #楼号」时一起清掉，写了别的内容照样留着）
 		// 表情面板开着时 Esc 先收起表情面板，再按一次才取消回复
@@ -28709,7 +28819,7 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			}
 			leave();
 		}, { signal: ctx.signal });
-		const composer = nsmaxComposer = { host, md, moveTo, restore, dispose: () => lifetime.abort() };
+		const composer = nsmaxComposer = { host, md, moveTo, restore, reveal, asReply, dispose: () => lifetime.abort() };
 		ctx.signal.addEventListener("abort", () => {
 			if (host.isConnected) restore(false);
 			home.remove();
@@ -28718,6 +28828,34 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			if (nsmaxComposer === composer) nsmaxComposer = null;
 		}, { once: true });
 		return nsmaxComposer;
+	}
+	// 站点编辑器的状态：new-comment / edit-comment / edit-discussion。改状态的 window.editor 只有页面自己的世界里有，隔离世界里经页面桥去改
+	// （那边的 window.editor 是 id="editor" 的那个元素）
+	function nsmaxSetEditorState(mode) {
+		if (nsmaxUserscriptsBridge) return nsmaxUserscriptsBridge.editorState(mode);
+		const editor = unsafeWindow$1.editor;
+		if (typeof editor?.setMode !== "function") return false;
+		editor.setMode(mode);
+		return true;
+	}
+	// 主帖的「回复」「引用」「举报」：正在编辑的先换回「回复」（见 asReply）
+	function nsmaxAsReply(run) {
+		const go = () => { if (!nsmaxComposer || nsmaxComposer.asReply(go)) run(); };
+		return go;
+	}
+	// 地址里的 #楼号 不在这一页（2026-12-28）：编辑自动接上来的楼层，站点提交后把地址改成「#楼号」再刷新，刷新的是没有这一层的第 1 页，
+	// 人就回不到那一层了。每页 10 楼（和站点自己拼链接时一样），去它那一页。热评排在第 1 页最前面，页面上已经有的不动；返回来的也不动
+	function nsmaxFollowFloorHash() {
+		const id = /^#(\d+)$/.exec(location.hash)?.[1], post = /^\/post-(\d+)-(\d+)$/.exec(location.pathname);
+		if (!id || !post || document.getElementById(id) || !document.querySelector("#nsk-body-left ul.comments")) return;
+		if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
+		const page = Math.max(1, Math.ceil(Number(id) / 10));
+		if (page !== Number(post[2]) && page <= nsmaxPostPages().pages) location.replace(`/post-${post[1]}-${page}${location.search}#${id}`);
+	}
+	if (/^#\d+$/.test(location.hash)) {
+		const follow = () => nsmaxTry("nsmaxFollowFloorHash", nsmaxFollowFloorHash);
+		if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", follow, { once: true });
+		else follow();
 	}
 	// 「直达底部」和主帖的「回复」「引用」：回复框在最后一页最下面（sb.sb 的 #reply）。评论自动翻页时，在前面的页上直接滚到底，
 	// 下一页接上来又把回复框往下顶，怎么也到不了底。还没到最后一页时直接打开最后一页、定位到回复框（编辑器里已写的内容带过去）；
@@ -28740,7 +28878,8 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			return;
 		}
 		// 不要动画时写 instant：auto 是「照 CSS」，主题给 html 设了 smooth，结果还是慢慢滑
-		md.scrollIntoView({ behavior: useSmooth ? "smooth" : "instant", block: "center" });
+		if (nsmaxComposer?.md === md) nsmaxComposer.reveal(true, !useSmooth);
+		else md.scrollIntoView({ behavior: useSmooth ? "smooth" : "instant", block: "center" });
 		const cm = md.querySelector(".CodeMirror")?.CodeMirror;
 		const input = md.querySelector("textarea:not(.CodeMirror textarea)");
 		setTimeout(() => {
@@ -28788,7 +28927,14 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
 		const go = () => requestAnimationFrame(() => nsmaxFocusReplyBox(false));
 		go();
-		if (document.readyState !== "complete") window.addEventListener("load", go, { once: true });
+		if (document.readyState === "complete") return;
+		// 整页下完再对一次；人先滑过、点过就不拽回来了（2026-12-28）
+		const waiting = new AbortController();
+		for (const type of ["touchstart", "wheel", "pointerdown", "keydown"]) window.addEventListener(type, () => waiting.abort(), { capture: true, passive: true, signal: waiting.signal });
+		window.addEventListener("load", () => {
+			waiting.abort();
+			go();
+		}, { signal: waiting.signal });
 	}
 	// 结构标记：代替主题 CSS 里的 :has()。:has() 会让页面任何一处增删节点都去重新匹配祖先元素——帖子里有 NodeSeek
 	// 渲染的 xterm 终端（测评帖的 ANSI 输出）时，终端每画一批字符就触发一次整页样式重算，页面直接卡死。
@@ -29919,6 +30065,8 @@ function nsmaxTagStructure() {
 		button.className = "nspp-action";
 		button.setAttribute("data-nsmax-early", "");
 		button.textContent = "加载下一页";
+		// 翻页模块还没启动就点了：先记下，启动以后接着加载（2026-12-28，以前这一下没反应）
+		button.addEventListener("click", () => button.setAttribute("data-nsmax-wanted", ""), { once: true });
 		list.after(button);
 	}
 	// 正文、编辑器预览与个人主页介绍里的代码块包进 .nsmax-code（对应 sb.sb 的 .code-block）：「内容增强」的复制按钮放在外层右上角，
@@ -30377,7 +30525,7 @@ function nsmaxTagStructure() {
 				return { editor, cm, input, submit };
 			};
 
-			actions.querySelector(".nsmax-op-quote").addEventListener("click", () => {
+			actions.querySelector(".nsmax-op-quote").addEventListener("click", nsmaxAsReply(() => {
 				const nativeQuote = opPost.querySelector(".comment-menu [title='引用'], .comment-menu [data-nsmax-compact-action][title='引用']");
 				if (nativeQuote) {
 					nativeQuote.click();
@@ -30397,20 +30545,24 @@ function nsmaxTagStructure() {
 				}
 				// 引用的内容已经在编辑器里：去最后一页最下面的回复框（还不在最后一页时打开最后一页，内容带过去）
 				nsmaxGoReplyEnd();
-			});
+			}));
 
-			actions.querySelector(".nsmax-op-reply").addEventListener("click", () => nsmaxGoReplyEnd());
+			actions.querySelector(".nsmax-op-reply").addEventListener("click", nsmaxAsReply(() => {
+				// 前面点过别的楼层的「回复」、还没写字：留下的「@某某 #楼号」去掉，这次回复的是楼主
+				nsmaxComposer?.restore(true);
+				nsmaxGoReplyEnd();
+			}));
 
 			// 「举报」：在这一页的回复框里写上「@admin 」、光标放在后面，别的都不做（不自动发出去、不跳到别的页，2026-10-18）。
 			// 已经写了别的内容时加在最前面
-			actions.querySelector(".nsmax-op-report").addEventListener("click", () => {
+			actions.querySelector(".nsmax-op-report").addEventListener("click", nsmaxAsReply(() => {
 				const md = getEditor().editor;
 				if (!md) return;
 				nsmaxComposer?.restore(false);
 				const value = nsmaxEditorValue(md);
 				if (!/(^|\s)@admin\b/.test(value)) nsmaxSetEditorValue(md, value.trim() ? `@admin ${value}` : "@admin ");
 				nsmaxFocusReplyBox();
-			});
+			}));
 
 			metaInfo.append(actions);
 		}
@@ -31813,24 +31965,31 @@ function nsmaxTagStructure() {
 	function nsmaxPageFloorMenus(getConfig) {
 		const all = () => document.querySelectorAll("#nsk-body-left .content-item .comment-menu");
 		const native = (menu) => typeof menu.__vue__?.setIndex === "function" ? menu.__vue__ : null;
+		const seen = new WeakSet();
 		let sample = null;
 		return {
 			available: true,
 			// 站点按楼层在页面上的先后配数据：排第几就取 comments 的第几条。脚本在那之前已经把楼中楼收进框里、先后变了的话，
-			// 菜单就配到别的楼层上，点赞、投鸡腿、回复都落错地方（2026-12-27）。站点一挂完就按楼号重新对上
+			// 菜单就配到别的楼层上，点赞、投鸡腿、回复都落错地方（2026-12-27）。站点一挂完就按楼号重新对上。
+			// 站点改了菜单里的名字、读不到配的是哪一层时，刚挂上那一刻排第几就是第几条；对不上、又改不过来的打上记号，点了不算（2026-12-28）
 			rebind() {
-				const rows = getConfig()?.postData?.comments;
-				if (!Array.isArray(rows)) return 0;
-				let moved = 0;
+				const rows = getConfig()?.postData?.comments, result = { moved: 0, lost: 0 };
+				if (!Array.isArray(rows)) return result;
+				const order = new Map(Array.from(document.querySelectorAll("#nsk-body-left .content-item"), (floor, at) => [floor, at]));
 				for (const menu of all()) {
-					const vm = native(menu), floor = menu.closest(".content-item").id || "0";
-					if (!vm || String(vm.floorIndex) === floor) continue;
-					const index = rows.findIndex((row) => String(row.floorIndex) === floor);
+					const floor = menu.closest(".content-item"), id = floor.id || "0", vm = native(menu), readable = vm?.floorIndex != null, fresh = !seen.has(menu);
+					seen.add(menu);
+					if (readable ? String(vm.floorIndex) === id : !fresh || String(rows[order.get(floor)]?.floorIndex) === id) continue;
+					const index = rows.findIndex((row) => String(row.floorIndex) === id);
 					if (index < 0) continue;
-					vm.setIndex(index);
-					moved++;
+					try { vm.setIndex(index); } catch {}
+					if (readable && String(vm.floorIndex) === id) result.moved++;
+					else {
+						menu.setAttribute("data-nsmax-menu-lost", "");
+						result.lost++;
+					}
 				}
-				return moved;
+				return result;
 			},
 			// 自动接上来的楼层照站点的菜单建一份，在原地就能点。真站帖子页每层菜单是 new Vue({ 菜单选项 }) 直接建的（2026-12-21 查到），
 			// 构造器就是空的 Vue，要把菜单选项一起传；构造器自己带菜单方法时（组件写法）不用
@@ -31842,14 +32001,17 @@ function nsmaxTagStructure() {
 				}
 				if (!sample || !Array.isArray(rows)) return false;
 				let index = rows.findIndex((row) => row.commentId === record.commentId);
-				if (index < 0) index = rows.push(record) - 1;
+				const added = index < 0;
+				if (added) index = rows.push(record) - 1;
 				const slot = item.querySelector(".comment-menu-mount, .comment-menu") || item.appendChild(document.createElement("div"));
 				const Menu = sample.constructor;
 				const vm = new Menu(Menu.options?.methods?.setIndex ? { parent: sample.$parent } : { ...sample.$options, el: undefined, parent: sample.$parent });
 				try {
 					vm.setIndex(index);
 					vm.$mount(slot);
+					seen.add(vm.$el);
 				} catch (error) {
+					if (added) rows.splice(index, 1);
 					vm.$destroy();
 					throw error;
 				}
@@ -31861,7 +32023,28 @@ function nsmaxTagStructure() {
 	function nsmaxFloorMenus() {
 		return nsmaxFloorMenuApi ||= nsmaxUserscriptsBridge ? nsmaxUserscriptsBridge.menus : nsmaxPageFloorMenus(() => unsafeWindow$1.__config__);
 	}
-	// Userscripts 的 content world 不能直接读页面 expando。桥只访问论坛配置、编辑器和楼层的操作菜单；不暴露任何 GM API 或存储。
+	// 有认不出楼层的菜单：点了拦下、说一声；记一个星期，这段时间打开帖子先等站点按原来的先后配完菜单，再收楼中楼，每一层就都是对的
+	var nsmaxMenusWaiting;
+	function nsmaxMenusWait() {
+		if (nsmaxMenusWaiting === undefined) try { nsmaxMenusWaiting = Date.now() - Number(localStorage.getItem("nsmax:menus-wait") || 0) < 7 * 864e5; } catch { nsmaxMenusWaiting = false; }
+		return nsmaxMenusWaiting;
+	}
+	function nsmaxRebindFloorMenus() {
+		const { moved = 0, lost = 0 } = nsmaxFloorMenus().rebind() || {};
+		if (lost && !nsmaxMenusWait()) {
+			nsmaxMenusWaiting = true;
+			try { localStorage.setItem("nsmax:menus-wait", String(Date.now())); } catch {}
+		}
+		if (lost) window.addEventListener("click", nsmaxStopLostMenu, true);
+		return moved > 0;
+	}
+	function nsmaxStopLostMenu(event) {
+		if (!(event.target instanceof Element) || !event.target.closest("[data-nsmax-menu-lost] .menu-item")) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		nsmaxToast("站点改版了，这一层的按钮和楼层对不上，刷新页面以后再点", { error: true });
+	}
+	// Userscripts 的 content world 不能直接读页面 expando。桥只访问论坛配置、编辑器（包括它的状态）和楼层的操作菜单；不暴露任何 GM API 或存储。
 	function nsmaxCreateUserscriptsBridge() {
 		const token = "nsmax-us-" + Math.random().toString(36).slice(2), requestEvent = token + "-request", changeEvent = token + "-change", confirmEvent = token + "-confirm", scrollEvent = token + "-scroll";
 		let node = null, config = null, configAt = 0, parsedText = "", parsedConfig = null, sequence = 0;
@@ -31930,6 +32113,7 @@ function nsmaxTagStructure() {
 						const target=document.querySelector("[data-nsmax-calm-scroll=\""+p.id+"\"]");value=!!target;
 						if(target&&!Object.prototype.hasOwnProperty.call(target,"scrollIntoView")){const base=Element.prototype.scrollIntoView;target.scrollIntoView=function(...args){if(args.length||this.dispatchEvent(new CustomEvent(scrollEvent,{cancelable:true})))return base.apply(this,args);};}
 					}
+					else if(p.op==="editor-state"){value=typeof window.editor?.setMode==="function";if(value)window.editor.setMode(p.mode);}
 					else if(p.op==="menus-rebind")value=menus.rebind();
 					else if(p.op==="menus-mount"){const item=document.querySelector("[data-nsmax-menu-slot=\""+p.id+"\"]");value=!!item&&menus.mount(item,p.record);}
 					else if(p.op==="probe"){
@@ -31949,12 +32133,14 @@ function nsmaxTagStructure() {
 		// 楼层的操作菜单（见 nsmaxPageFloorMenus）：同样两个方法，活在页面那边干。要接菜单的楼层用一个属性认，干完就去掉
 		menus:{
 			get available(){return node?.getAttribute("data-ready")==="1";},
-			rebind(){return call({op:"menus-rebind"})||0;},
+			rebind(){return call({op:"menus-rebind"});},
 			mount(item,record){
 				const id=token+"-m"+(++sequence);item.setAttribute("data-nsmax-menu-slot",id);
 				try{return call({op:"menus-mount",id,record})===true;}finally{item.removeAttribute("data-nsmax-menu-slot");}
 			}
 		},
+		// 站点编辑器换状态（见 nsmaxSetEditorState）
+		editorState(mode){try{return call({op:"editor-state",mode})===true;}catch{return false;}},
 		// 站点（页面世界）对 element 调不带参数的 scrollIntoView() 时改由 handler 处理；页面桥不可用时返回 false，站点照原样滚
 		calmScroll(element,handler){
 			let id=element.getAttribute("data-nsmax-calm-scroll");

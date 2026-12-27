@@ -475,6 +475,20 @@ if (engines.includes("chromium")) test("短页面、长页面：顶栏那一行�
 	} finally { await browser.close(); }
 });
 
+// 「加载下一页」第一帧就在，翻页模块要晚一点才启动：这一会儿里点它以前没反应
+for (const engine of engines) test(`${engine} 翻页模块还没启动就点了「加载下一页」：启动以后接着加载`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		const init = `(() => { if (window.top !== window) return; new MutationObserver((records, observer) => { const button = document.querySelector("button.nspp-action[data-nsmax-early]"); if (!button) return; observer.disconnect(); window.__early = true; button.click(); }).observe(document, { childList: true, subtree: true }); })();`;
+		const html = sitePage(thread().replaceAll("/page-2", "/post-1000-2")), next = sitePage(thread({ floors: (make) => [make(11, "接上来的"), make(12, "再来一层")] }));
+		const { context, page, errors } = await open(browser, S + "/post-1000-1", { ...desk, init, html, pages: { "/post-1000-2": next }, beforeNavigate: (page) => serveSiteScript(page) });
+		try {
+			await page.waitForSelector("li[id='12']", { state: "attached", timeout: 6e3 });
+			assert.deepEqual([await page.evaluate(() => window.__early), errors], [true, []]);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
+
 // 用户的油猴里脚本跑在隔离世界，读不到元素上的 __vue__：接上来的楼层以前全退回「打开该评论原页」的链接，点一下就跳走
 if (engines.includes("chromium")) test("隔离世界里自动接上来的楼层：点赞、引用、回复都在原地，对的是这一层；楼中楼也一样", async () => {
 	const browser = await launch();

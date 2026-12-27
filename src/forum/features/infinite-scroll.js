@@ -56,7 +56,7 @@
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
 		const autoLimit = comments ? Infinity : 3;
 		let autoLoads = 0;
-		const replying = () => comments && (document.documentElement.hasAttribute("data-nspp-reply-open") || document.documentElement.hasAttribute("data-nsmax-composing"));
+		const replying = () => comments && (document.documentElement.hasAttribute("data-nsmax-hold-pages") || document.documentElement.hasAttribute("data-nsmax-composing"));
 		let loading;
 		// 预取（2026-10-19）：以前滚到最底下、按钮露出来才开始取下一页，整页下完、解析完才接上，每翻一页都要停下来等。
 		// 现在当前页一接上就在后台把下一页取好（只取一页、不接到页面上），离底部还有一屏多（PREFETCH_MARGIN）时就接上
@@ -127,7 +127,8 @@
 		};
 		const button = early && early.previousElementSibling === list ? early : document.createElement("button");
 		if (early && button !== early) early.remove();
-		button.removeAttribute("data-nsmax-early");
+		const wanted = button.hasAttribute("data-nsmax-wanted");
+		for (const name of ["data-nsmax-early", "data-nsmax-wanted"]) button.removeAttribute(name);
 		button.type = "button";
 		button.className = "nspp-action";
 		button.textContent = "加载下一页";
@@ -360,8 +361,10 @@
 			} else if (next && !paused) observer.observe(button);
 		}, { signal: ctx.signal });
 		if (!comments && document.readyState !== "loading" && !list.children.length) finishList(location.href);
-		if (next) observer.observe(button);
-		else {
+		if (next) {
+			observer.observe(button);
+			if (wanted) void load(true);
+		} else {
 			button.hidden = true;
 			button.setAttribute("data-nsmax-all-loaded", "");
 		}

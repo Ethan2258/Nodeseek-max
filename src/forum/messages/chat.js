@@ -61,6 +61,12 @@
 				const delta = offset(anchor) - anchorTop;
 				if (Math.abs(delta) >= 1) scrollTo(thread.scrollTop + delta);
 			}
+			// 聊天区变高（手机收起键盘），人没滚就已经到了最底下：照贴着底算，不然新消息来了不跟、也没有提示（2026-12-28）
+			if (gap() < 1) {
+				pinned = true;
+				restGap = 0;
+				restHeight = thread.scrollHeight;
+			}
 			pick();
 		}
 		thread.addEventListener("scroll", () => {

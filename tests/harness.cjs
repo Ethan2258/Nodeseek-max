@@ -191,6 +191,8 @@ async function open(browser, url, { html, seed, fontFiles, manager, colorScheme 
 		}
 	});
 	page.on("pageerror", (error) => {
+		// 浏览器按规范发的提示，不是脚本出错：这一帧又有尺寸变了、下一帧接着送。WebKit 打开带 #楼号 的帖子时偶尔有（v1.9.116 也有）
+		if (/^ResizeObserver loop/.test(error.message)) return;
 		const text = `pageerror: ${error.message}`;
 		if (/due to access control checks\.?$/.test(error.message)) {
 			if (Date.now() - leaving < 2000) return;

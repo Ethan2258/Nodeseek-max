@@ -121,7 +121,7 @@ for (const engine of engines) {
 	test(`${engine} 图片重试成功以后，排版和一次加载成功的一模一样；没点过「重试」的不会写「还是没加载出来」`, async () => {
 		const floors = [[1, "字在前面<br>" + img("late-300x200") + "<br>字在后面"], [2, img("late-301x200")], [3, "只坏一次 " + img("bad-1") + " 完"]];
 		// 有的浏览器轮到整理时图已经失败、报错的事件却还排着队：脚本自己查出来一次、事件又来一次，不能把第二次当成「重试又失败」
-		const init = `(() => { if (window.top !== window) return; const decode = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = function () { if (/bad-1/.test(this.src)) { this.dispatchEvent(new Event("error")); return Promise.reject(new Error("坏图")); } return decode.call(this); }; })();`;
+		const init = `(() => { if (window.top !== window) return; const decode = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = function () { if (/bad-1/.test(this.src)) { this.dispatchEvent(new Event("error")); setTimeout(() => this.dispatchEvent(new Event("error")), 30); return Promise.reject(new Error("坏图")); } return decode.call(this); }; })();`;
 		const read = (page) => page.evaluate(() => ["1", "2"].map((id) => {
 			const p = document.querySelector(`li[id='${id}'] article p`), el = p.querySelector("img"), top = p.getBoundingClientRect().top, r = el.getBoundingClientRect();
 			return { p: Math.round(p.getBoundingClientRect().height), img: [r.top - top, r.width, r.height].map(Math.round), cls: p.className, box: [...el.attributes].map((a) => a.name).filter((n) => /^data-nsmax/.test(n) && n !== "data-nsmax-sized").sort().join(), brs: [...p.querySelectorAll("br")].map((br) => getComputedStyle(br).display) };

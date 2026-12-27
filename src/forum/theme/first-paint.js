@@ -972,8 +972,12 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 				}
 			}
 			// 站点刚挂上来的菜单先按楼号对一遍（见 nsmaxPageFloorMenus），再整理
-			if (menus.size) nsmaxTry("menus:rebind", () => nsmaxFloorMenus().rebind());
-			for (const menu of menus) tag(menu);
+			let moved = false;
+			if (menus.size) nsmaxTry("menus:rebind", () => { moved = nsmaxRebindFloorMenus(); });
+			const tagAll = () => { for (const menu of menus) tag(menu); };
+			tagAll();
+			// 重新对上的菜单，站点（Vue）下一个微任务才重画，「编辑」和「回复」那时才换过来：画完再整理一遍，仍然赶在画面出来之前（2026-12-28）
+			if (moved) Promise.resolve().then(tagAll);
 		});
 		whenBody((body) => observer.observe(body, { childList: true, subtree: true }));
 	}

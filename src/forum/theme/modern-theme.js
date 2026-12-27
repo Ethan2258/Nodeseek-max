@@ -10,7 +10,8 @@
 	}
 	// 换深浅色时屏幕外的行、楼层、页脚先不算（2026-12-28）：颜色变量挂在 <html> 上，一换整页每个元素都要重算样式，95 行的首页 4000 多个，
 	// 画面停 0.1 秒（4 倍降速 1.7 秒）才开始淡，往下多接几页还要翻倍。现在换之前先把它们的内容藏住、按原来的高度占着，页面不变长变短；
-	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的由浏览器当场画出来。
+	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、点了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的、「#楼号」跳到的
+	// 由浏览器当场画出来。
 	// 回复框挂着的那一层、焦点在里面的那一行不藏（焦点会丢）；手机浏览器的工具栏后面透得出内容，边上多留一截
 	var NSMAX_FAR_BLOCKS = "#nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item, #nsk-body-left ul.comments > li.content-item:not([data-nsmax-replying]), body > footer";
 	var nsmaxFarBlocks = new Set();
@@ -39,7 +40,7 @@
 		}
 		nsmaxFarWatch?.abort();
 		const watch = nsmaxFarWatch = new AbortController();
-		for (const type of ["scroll", "wheel", "touchstart", "keydown", "resize"]) addEventListener(type, () => {
+		for (const type of ["scroll", "wheel", "touchstart", "click", "keydown", "resize"]) addEventListener(type, () => {
 			watch.abort();
 			for (const block of nsmaxFarBlocks) block.style.setProperty("content-visibility", "auto", "important");
 		}, { capture: true, passive: true, signal: watch.signal });
@@ -425,7 +426,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 					structured.add(element);
 				};
 				const markEditors = () => {
-					for (const editor of document.querySelectorAll(".md-editor:not(.nspp-floating-reply)")) {
+					for (const editor of document.querySelectorAll(".md-editor")) {
 						if (editor.closest(".nspp-compose, .nspp-message-editor")) continue;
 						const top = (node) => {
 							while (node && node.parentElement !== editor) node = node.parentElement;
