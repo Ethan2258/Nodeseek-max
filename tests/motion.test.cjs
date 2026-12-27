@@ -197,6 +197,11 @@ test("换深浅色：画面开始淡之前只算屏幕上看得到的，屏幕�
   try{
    await ready(page);
    await page.waitForFunction(rows=>[...document.querySelectorAll("#nsk-body-left "+rows)].every(row=>row.hasAttribute("data-nsmax-cv-done")),rows,{timeout:20e3});
+   const [all,far]=await page.evaluate(rows=>{
+    const drawn=[...document.querySelectorAll("body, body *")].filter(e=>e.checkVisibility()),off=new Set([...document.querySelectorAll("#nsk-body-left "+rows)].filter(row=>{const r=row.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight}));
+    return[drawn.length,drawn.filter(e=>off.has(e.closest(rows))).length];
+   },rows);
+   assert.ok(far>all*.6,`大半在屏幕外：${far} / ${all}`);
    const cdp=await context.newCDPSession(page),events=[];cdp.on("Tracing.dataCollected",({value})=>events.push(...value));
    const item=await switchTo(page,"深色");
    await cdp.send("Tracing.start",{transferMode:"ReportEvents",traceConfig:{includedCategories:["devtools.timeline","blink.user_timing"]}});
@@ -205,11 +210,6 @@ test("换深浅色：画面开始淡之前只算屏幕上看得到的，屏幕�
    const done=new Promise(resolve=>cdp.once("Tracing.tracingComplete",resolve));await cdp.send("Tracing.end");await done;
    const when=name=>events.find(e=>e.name===name).ts,from=when("t:go"),to=when("t:fade");
    const most=Math.max(...events.filter(e=>e.name==="UpdateLayoutTree"&&e.ts>=from&&e.ts<=to).map(e=>e.args.elementCount||0));
-   const [all,far]=await page.evaluate(rows=>{
-    const drawn=[...document.querySelectorAll("body, body *")].filter(e=>e.checkVisibility()),off=new Set([...document.querySelectorAll("#nsk-body-left "+rows)].filter(row=>{const r=row.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight}));
-    return[drawn.length,drawn.filter(e=>off.has(e.closest(rows))).length];
-   },rows);
-   assert.ok(far>all*.6,`大半在屏幕外：${far} / ${all}`);
    assert.ok(most>0&&most<all*.5,`${url} 一次算了 ${most} 个，整页 ${all} 个，屏幕外的行里有 ${far} 个`);
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
@@ -253,9 +253,20 @@ for(const engine of engines){
     // 列表里有一行是看过的，字色淡一档：深色、浅色各有几种字色一样多，没有哪一行还留着换之前的
     assert.equal(light.looks.length,dark.looks.length);
     assert.deepEqual(light.looks.filter(look=>dark.looks.includes(look)),[],JSON.stringify([dark.looks,light.looks]));
-    // 连着换两次：停在最后选的那个颜色，也不留东西
-    await (await switchTo(page,"深色")).click();await page.waitForTimeout(60);
-    await (await switchTo(page,"浅色")).click();
+    // 换完马上滚到别处、紧接着又换：刚才在屏幕外、现在看得见的行，哪一帧都不能空着；停在最后选的那个颜色，也不留东西
+    await switchTo(page,"深色");
+    const blank=await page.evaluate(async list=>{
+     const root=document.documentElement,pick=name=>[...document.querySelectorAll('[role="menuitemradio"]')].find(e=>e.textContent.trim().startsWith(name)).click(),frame=()=>new Promise(requestAnimationFrame);
+     const empty=()=>[...document.querySelectorAll(list)].filter(row=>{const r=row.getBoundingClientRect();return r.bottom>60&&r.top<innerHeight&&!row.querySelector(".post-title a, article.post-content p").checkVisibility({contentVisibilityAuto:true})}).length;
+     pick("深色");while(!root.hasAttribute("data-nsmax-dark"))await frame();
+     scrollTo({top:0,behavior:"instant"});await frame();await frame();
+     document.querySelector('.nsmax-header-action[aria-label*="深浅色"], button[aria-label*="深浅色"]').click();
+     while(![...document.querySelectorAll('[role="menuitemradio"]')].length)await frame();
+     pick("浅色");let most=0;
+     for(const from=performance.now();performance.now()-from<900;){await frame();most=Math.max(most,empty());}
+     return most;
+    },list);
+    assert.equal(blank,0,`${url} 滚过去又换一次`);
     await page.waitForFunction(()=>!document.documentElement.hasAttribute("data-nsmax-color-switch")&&!document.documentElement.hasAttribute("data-nsmax-dark"));
     await page.waitForFunction(list=>![...document.querySelectorAll(list)].some(row=>row.hasAttribute("style")),list);
     assert.deepEqual((await state()).looks,light.looks);
