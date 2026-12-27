@@ -1659,6 +1659,10 @@ html[data-nsmax-theme] #nsk-body-left .nsk-post > .post-title > .nsmax-post-stat
   align-items: center !important;
   gap: 4px !important;
 }
+/* 「41+」的「+」不占地方：换成准确数时什么都不挪（ui-runtime nsmaxSetReplyStat） */
+html[data-nsmax-theme] #nsk-body-left .nsk-post > .post-title > .nsmax-post-stats .nsmax-stat-more {
+  position: absolute !important;
+}
 html[data-nsmax-theme] #nsk-body-left .nsk-post > .post-title > .nsmax-post-stats svg {
   width: 13px !important;
   height: 13px !important;
@@ -10081,6 +10085,92 @@ html[data-nsmax-theme] #nsk-body-left article.post-content a.post-image-link:is(
   outline: 2px solid var(--line-strong) !important;
   outline-offset: 1px !important;
 }
+/* 配图和同一段里的字、和同一段里的下一张图之间留 6px（ui-runtime nsmaxSetPostImage；2026-12-27，以前同一段的两张图之间一点缝也没有）。
+   紧跟在图后面的换行收起，不然图下面多空出一行 */
+html[data-nsmax-theme] #nsk-body-left article.post-content [data-nsmax-gap-above]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  margin-top: 6px !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content [data-nsmax-gap-below]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  margin-bottom: 6px !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content br[data-nsmax-image-br]:is(#nsmax-lv, *) {
+  display: none !important;
+}
+/* 没加载出来的图（ui-runtime nsmaxShowBrokenImage）：原来的位置写一行小字，能重试、能看原图 */
+html[data-nsmax-theme] #nsk-body-left article.post-content img[data-nsmax-broken]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  display: none !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  border: 1px dashed var(--line-strong) !important;
+  border-radius: var(--r-input) !important;
+  color: var(--text-subtle) !important;
+  font-size: 13px !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  vertical-align: middle !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken > svg:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  flex: none !important;
+  width: 15px !important;
+  height: 15px !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken > .nsmax-image-broken-text:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  flex: none !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken > .nsmax-image-broken-host:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  color: var(--text-disabled) !important;
+  font-size: 12px !important;
+  line-height: 20px !important;
+  text-overflow: ellipsis !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken > :is(button, a):is(#nsmax-lv, *):is(#nsmax-b, *) {
+  position: relative !important;
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  color: var(--text) !important;
+  font: inherit !important;
+  font-weight: 500 !important;
+  text-decoration: none !important;
+  cursor: pointer !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken > :is(button, a):is(#nsmax-lv, *):is(#nsmax-b, *):hover {
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+}
+/* 楼中楼里小一号，和名字、时间那两行不贴在一起 */
+html[data-nsmax-theme] #nsk-body-left .nsmax-nested-replies article.post-content .nsmax-image-broken:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  height: 28px !important;
+  margin: 2px 0 !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+/* 手机上字小，点的范围放到 44px 高 */
+html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left article.post-content .nsmax-image-broken > :is(button, a):is(#nsmax-lv, *):is(#nsmax-b, *)::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: -16px -4px !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken[data-nsmax-busy]:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  opacity: .55 !important;
+}
+html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken[data-nsmax-busy] > button:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  cursor: progress !important;
+}
 /* NodeSeek 自带的头像资料卡（.hover-user-card，旧样式）一律不显示：悬停有 sb.sb 样式的资料卡，点头像直接进主页。
    以前只在我们的资料卡打开时藏它——点一下头像，我们的卡片先关上，旧卡片就露了出来 */
 html[data-nsmax-theme] .user-card.hover-user-card:is(#nsmax-lv, *) {
@@ -11911,8 +12001,11 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
   font-size: 13.5px !important;
 }
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > article.post-content img:not(.nsmax-post-image):is(#nsmax-lv, *):is(#nsmax-b, *) {
+  box-sizing: border-box !important;
   height: 1.55em !important;
   width: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   max-width: 100% !important;
   margin: 0 1px !important;
   vertical-align: -0.35em !important;
@@ -11921,6 +12014,10 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > article.post-content img.nsmax-post-image:is(#nsmax-lv, *):is(#nsmax-b, *),
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > article.post-content a.post-image-link:is(#nsmax-lv, *):is(#nsmax-b, *) {
   max-width: min(320px, 100%) !important;
+}
+/* 楼中楼的段落接成一行，图上面总有名字或字：上面留 6px，下面到时间、到分隔线留 3px */
+html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > article.post-content :is(img.nsmax-post-image:not(a img), a.post-image-link):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  margin: 6px 0 3px !important;
 }
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box [data-nsmax-fb-lead]:is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: none !important;
@@ -19077,6 +19174,13 @@ html[data-nsmax-theme] #nsk-body-left .nsk-post-wrapper > .award-corner ~ .nsk-p
    下好以后和不占位时一模一样 */
 html[data-nsmax-theme] #nsk-body-left :is(.nsk-post > .content-item, ul.comments > li.content-item) > article.post-content img.nsmax-post-image[data-nsmax-sized]:is(#nsmax-lv, *) {
   width: var(--nsmax-img-w) !important;
+  aspect-ratio: auto var(--nsmax-img-ar) !important;
+}
+/* 记得是小图标、徽章的（留在字里）：下好以前也按原大小占着，不先撑成站点给加载中的图留的 80 × 60 */
+html[data-nsmax-theme] #nsk-body-left article.post-content img[data-nsmax-sized]:not(.nsmax-post-image):is(#nsmax-lv, *) {
+  width: var(--nsmax-img-w) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   aspect-ratio: auto var(--nsmax-img-ar) !important;
 }
 /* 楼中楼里的小图也占（2026-12-27，以前不占，图一下好这条回复就变高、下面的楼层往下推）：手机和窄窗口只限宽；电脑上还限高 240px，

@@ -3845,9 +3845,99 @@
 		}
 	}
 	// 正文图片：一出现就排成最终样子（sb.sb .post-image-link：左对齐、单独一块、小圆角），不等图片下载完。以前要下载完、量过尺寸才换，
-	// 图片先按站点自带的「上下 1rem、左右缩进 2.5%」放着，下好后突然往左上跳一截。表情、和文字在同一行的图片不动；
-	// 下载完发现其实很小（宽高都不超过 96px，多半是小图标）再退回行内。页面解析阶段就会跑一遍（nsmaxEarlyVisuals）
+	// 图片先按站点自带的「上下 1rem、左右缩进 2.5%」放着，下好后突然往左上跳一截。表情不动；下载完发现其实很小（见 nsmaxInlineImage）
+	// 再退回行内。页面解析阶段就会跑一遍（nsmaxEarlyVisuals）
+	// 2026-12-27：同一段里有字的图也单独成块。以前不管：楼中楼里跟在「@某某 #楼号」后面的图只有 25px 高，一级楼层里那几个字落在图的左下角
 	var nsmaxClassifiedImages = new WeakSet();
+	// 留在字里的小图：图标（宽高都不超过 96px）、徽章（不超过 40px 高的横条）
+	function nsmaxInlineImage(width, height) {
+		return height <= 40 || width <= 96 && height <= 96;
+	}
+	function nsmaxSetPostImage(image, on) {
+		const parent = image.parentElement, paragraph = image.closest("p"), link = parent?.tagName === "A" && !parent.textContent.trim() ? parent : null;
+		image.classList.toggle("nsmax-post-image", on);
+		if (link) {
+			const block = !!link.querySelector(".nsmax-post-image");
+			link.classList.toggle("post-image-link", block);
+			link.classList.toggle("post-image-break", block);
+		}
+		paragraph?.classList.toggle("nsmax-image-paragraph", !!paragraph.querySelector(".nsmax-post-image") && !paragraph.textContent.trim());
+		// 同一段里图的前面、后面还有东西（字、另一张图）：那一边留 6px，段落头尾不多留
+		const box = link || image, beside = (node, side) => {
+			do node = node[side]; while (node && node.nodeType !== 1 && !node.data.trim());
+			return node;
+		};
+		let next = beside(box, "nextSibling");
+		// 紧跟在图后面的换行收起：图自己就占一行，留着会多空出一行
+		if (next?.nodeName === "BR") {
+			next.toggleAttribute("data-nsmax-image-br", on);
+			next = beside(next, "nextSibling");
+		}
+		box.toggleAttribute("data-nsmax-gap-above", on && !!beside(box, "previousSibling"));
+		box.toggleAttribute("data-nsmax-gap-below", on && !!next);
+	}
+	// 图片没加载出来（2026-12-27）：以前什么也不留，只贴了一张图的楼层看着是空的。原来的位置换成一行小字：写明没加载出来、是哪个图床，
+	// 可以重试，也可以单独打开原图。图外面包着链接时放在链接后面（链接里不能再放按钮和链接），链接也给一个入口
+	var nsmaxBrokenImages = new WeakMap();
+	function nsmaxShowBrokenImage(image) {
+		const shown = nsmaxBrokenImages.get(image);
+		if (shown) return shown.failed();
+		let host = "";
+		try { host = new URL(image.src, location.href).hostname; } catch {}
+		const link = image.closest("a[href]"), note = document.createElement("span");
+		note.className = "nsmax-image-broken";
+		note.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.05-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9"/></svg><span class="nsmax-image-broken-text">图片没加载出来</span><span class="nsmax-image-broken-host"></span><button type="button">重试</button><a target="_blank" rel="noopener noreferrer">原图</a>';
+		const [text, from] = note.querySelectorAll("span"), retry = note.querySelector("button"), open = note.querySelector("a");
+		from.textContent = host;
+		open.href = open.title = image.src;
+		if (link && link.href !== image.src) {
+			const go = open.cloneNode();
+			go.href = go.title = link.href;
+			go.textContent = "链接";
+			note.append(go);
+		}
+		let since = 0;
+		const busy = (on) => {
+			note.toggleAttribute("data-nsmax-busy", on);
+			if (on) since = performance.now();
+		};
+		retry.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			if (note.hasAttribute("data-nsmax-busy")) return;
+			busy(true);
+			// 藏着的图不算进了屏幕：还写着 lazy 就一直不会去取。Safari 里把同一个地址再写一遍不会重新去取，先拿掉再写
+			const src = image.getAttribute("src");
+			image.loading = "eager";
+			image.removeAttribute("src");
+			image.src = src;
+		});
+		const loaded = () => {
+			nsmaxBrokenImages.delete(image);
+			note.remove();
+			image.removeAttribute("data-nsmax-broken");
+			image.classList.remove("img-error", "img-loading", "skeleton");
+		};
+		image.addEventListener("load", loaded, { once: true });
+		nsmaxBrokenImages.set(image, {
+			// 重试又没成：至少转 0.4 秒再说，不然点了像没反应
+			failed: () => setTimeout(() => {
+				if (!note.isConnected) return;
+				busy(false);
+				text.textContent = "还是没加载出来";
+			}, Math.max(0, 400 - (performance.now() - since)))
+		});
+		nsmaxSetPostImage(image, false);
+		image.setAttribute("data-nsmax-broken", "");
+		(link || image).after(note);
+	}
+	function nsmaxWatchBrokenImage(image) {
+		const src = image.getAttribute("src");
+		if (!src || /^data:/i.test(src)) return;
+		image.addEventListener("error", () => nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)));
+		// 轮到这里时已经失败了，不会再报错；没写尺寸的 SVG 下好了宽也是 0，所以再让浏览器解码一次确认
+		if (image.complete && !image.naturalWidth) image.decode().catch(() => { if (image.complete && !image.naturalWidth) nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)); });
+	}
 	// 正文配图的尺寸记在本机（2026-11-23）：图片没下好之前浏览器不知道多高，先按 0 排，下好后整段正文往下一推（测试页一张 1200×800
 	// 的首图推下去 480px，进帖子后第 0.7 秒整屏一跳）。下好过一次就记下宽高（图片地址 → 宽×高，最多 500 张），再看到同一张图
 	// （回到这一帖、翻回这一页、列表悬停预览预热过的首图）时，没下完也先按记下的尺寸占好位置（design.css 末尾「进页面不跳」，data-nsmax-sized）。
@@ -3878,7 +3968,7 @@
 	}
 	function nsmaxClassifyPostImages(parsed) {
 		for (const image of document.querySelectorAll(".nsk-post article.post-content img, ul.comments article.post-content img")) {
-			if (nsmaxClassifiedImages.has(image) || parsed && !parsed(image)) continue;
+			if (nsmaxClassifiedImages.has(image) || parsed && !parsed(image.closest("p, li") || image)) continue;
 			nsmaxClassifiedImages.add(image);
 			// 图片在后台线程解码（2026-10-20）：几 MB 的截图滚进屏幕时不再占着主线程解码、把滚动卡一下
 			if (!image.hasAttribute("decoding")) image.decoding = "async";
@@ -3886,30 +3976,19 @@
 			const emoji = /emoji|smoji|sticker|expression|emoticon|yct\d|xhj\d|表情/i.test(image.className + " " + image.alt + " " + image.src);
 			// 投票里的投票人头像、指向个人主页的小头像不是正文配图（以前被当成大图，每个头像单独占一行，一个投票拉得两三千像素高）
 			if (emoji || image.closest(".vote-panel") || parent?.matches('a[href*="/space/"]')) continue;
-			if (!parent?.matches("p, a") || parent.textContent.trim()) continue;
-			const paragraph = image.closest("p");
-			const mark = (on) => {
-				image.classList.toggle("nsmax-post-image", on);
-				if (parent.tagName === "A") {
-					parent.classList.toggle("post-image-link", on);
-					parent.classList.toggle("post-image-break", on);
-				}
-				paragraph?.classList.toggle("nsmax-image-paragraph", on);
-			};
-			mark(true);
-			const src = image.src;
-			if (!image.complete && !image.hasAttribute("width") && !image.hasAttribute("height")) {
-				const size = nsmaxImageSizes().get(src)?.split("x");
-				if (size) {
-					image.style.setProperty("--nsmax-img-w", size[0] + "px");
-					image.style.setProperty("--nsmax-img-ar", size[0] + " / " + size[1]);
-					image.setAttribute("data-nsmax-sized", "");
-				}
+			nsmaxWatchBrokenImage(image);
+			if (!parent?.matches("p, a, li")) continue;
+			const src = image.src, size = image.complete ? null : nsmaxImageSizes().get(src)?.split("x").map(Number);
+			nsmaxSetPostImage(image, !(size && nsmaxInlineImage(...size)));
+			if (size && !image.hasAttribute("width") && !image.hasAttribute("height")) {
+				image.style.setProperty("--nsmax-img-w", size[0] + "px");
+				image.style.setProperty("--nsmax-img-ar", size[0] + " / " + size[1]);
+				image.setAttribute("data-nsmax-sized", "");
 			}
 			const check = () => {
 				const width = image.naturalWidth, height = image.naturalHeight;
-				if (width && width <= 96 && height <= 96) mark(false);
 				if (!width || !height) return;
+				nsmaxSetPostImage(image, !nsmaxInlineImage(width, height));
 				if (image.hasAttribute("data-nsmax-sized") && image.style.getPropertyValue("--nsmax-img-ar") !== width + " / " + height) {
 					image.removeAttribute("data-nsmax-sized");
 					image.style.removeProperty("--nsmax-img-w");
@@ -3917,7 +3996,7 @@
 				}
 				if (image.src === src) nsmaxRememberImageSize(src, width, height);
 			};
-			if (image.complete) check();
+			if (image.complete && image.naturalWidth) check();
 			else image.addEventListener("load", check, { once: true });
 		}
 	}
@@ -5778,7 +5857,7 @@ function nsmaxTagStructure() {
 			const body = item?.querySelector(":scope > article.post-content");
 			if (!body) return null;
 			const copy = body.cloneNode(true);
-			for (const extra of copy.querySelectorAll(".nsmax-fb-who, [data-nsmax-fb-lead], .nsmax-quote-head, .nsmax-lottery, script, style")) extra.remove();
+			for (const extra of copy.querySelectorAll(".nsmax-fb-who, [data-nsmax-fb-lead], .nsmax-quote-head, .nsmax-lottery, .nsmax-image-broken, script, style")) extra.remove();
 			for (const br of copy.querySelectorAll("br")) br.replaceWith("\n");
 			for (const block of copy.querySelectorAll("p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr")) block.append("\n");
 			for (const image of copy.querySelectorAll("img:not(.sticker, [class*=emoji])")) image.replaceWith("[图片]");
@@ -6337,12 +6416,17 @@ function nsmaxTagStructure() {
 		const lower = Math.max(floors.length ? Math.max(...floors) : 0, pages > 1 ? (pages - 1) * nsmaxCommentsPerPage() + 1 : 0);
 		return lower > 0 ? lower : null;
 	}
-	// 标题栏的回复数从下限（「41+」）换成准确数（「50」）时少一个字，左边的浏览数会往右挪一个字宽：换之前量一下，换了数也占着原来的宽度（2026-12-27）
+	// 写标题栏的回复数。还不准时写下限（「41+」），多出来的「+」不占地方、伸到右边的留白里（design.css .nsmax-stat-more）：
+	// 换成准确数（「43」）时左边的浏览数不挪，数字也一直和标题栏右边对齐（2026-12-27）
 	function nsmaxSetReplyStat(stat, text) {
-		const old = stat?.textContent.trim();
-		if (!stat || old === text) return;
-		if (old.endsWith("+") && !text.endsWith("+")) stat.style.minWidth = `${stat.getBoundingClientRect().width}px`;
-		stat.textContent = text;
+		if (!stat || stat.textContent.trim() === text) return;
+		const more = text.endsWith("+");
+		stat.textContent = more ? text.slice(0, -1) : text;
+		if (!more) return;
+		const plus = document.createElement("span");
+		plus.className = "nsmax-stat-more";
+		plus.textContent = "+";
+		stat.append(plus);
 	}
 	// 把回复总数写到标题栏、评论区标题上（拿到最后一页的数以后也调一次）
 	function nsmaxShowPostReplyCount() {

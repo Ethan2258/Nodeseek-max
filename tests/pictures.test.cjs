@@ -43,17 +43,19 @@ for (const engine of engines) {
 			assert.deepEqual(errors, []);
 		} finally { await context.close(); }
 	};
-	// 一张图和它同一段里的字：图的大小、在不在字的下面一行、左边对不对齐
+	// 一张图和它同一段里的字：图的大小、在不在字的下面一行（under：离上面最后一行字多远）、是不是和字排在同一行（inline）、左边对不对齐
 	const look = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("ul.comments article.post-content img")].map((el) => {
-		const r = el.getBoundingClientRect(), p = el.closest("p"), words = document.createRange(), before = [];
+		const r = el.getBoundingClientRect(), p = el.closest("p"), words = document.createRange(), before = [], all = [];
 		for (const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); walker.nextNode();) {
 			const node = walker.currentNode;
-			if (!node.data.trim() || !(node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+			if (!node.data.trim()) continue;
 			words.selectNodeContents(node);
-			before.push(...[...words.getClientRects()].filter((x) => x.width > 0));
+			const lines = [...words.getClientRects()].filter((x) => x.width > 0);
+			all.push(...lines);
+			if (node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) before.push(...lines);
 		}
 		const last = before.at(-1), name = (el.getAttribute("src").split("/").pop() || "").replace(/\.png$/, "");
-		return [name, { w: Math.round(r.width), h: Math.round(r.height), under: last ? Math.round(r.top - last.bottom) : null, left: Math.round(r.left - el.closest("article").getBoundingClientRect().left), top: r.top, bottom: r.bottom }];
+		return [name, { w: Math.round(r.width), h: Math.round(r.height), under: last ? Math.round(r.top - last.bottom) : null, inline: all.some((x) => Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top) > 8), left: Math.round(r.left - el.closest("article").getBoundingClientRect().left), top: r.top, bottom: r.bottom }];
 	})));
 
 	test(`${engine} 楼层和楼中楼里的图：贴在「@某某 #楼号」或字后面的大图单独成块、看得清；小图标、徽章、表情留在字里；同一段的两张图之间有缝`, async () => {
@@ -72,9 +74,9 @@ for (const engine of engines) {
 				assert.ok(Math.abs(s[key].h - s[key].w * h / w) <= 1.5, key + " 没变形：" + say);
 				assert.ok(s[key].left <= 1, key + " 靠左：" + say);
 			}
-			for (const key of ["a-900x500", "b-640x800", "f-300x200", "g-300x200"]) assert.ok(s[key].under >= 0 && s[key].under <= 14, key + " 在字的下面一行，离得不远：" + say);
-			for (const key of ["c-48x48", "d-120x20", "01"]) assert.ok(s[key].h <= 26 && s[key].h >= 18 && s[key].under < 0, key + " 留在字里：" + say);
-			for (const key of ["j-120x20", "k-32x32"]) assert.ok(s[key].h === Number(key.split("x")[1]) && s[key].under < 0, key + " 留在字里，原大小：" + say);
+			for (const key of ["a-900x500", "b-640x800", "f-300x200", "g-300x200"]) assert.ok(!s[key].inline && s[key].under >= 0 && s[key].under <= 14, key + " 在字的下面一行，离得不远：" + say);
+			for (const key of ["c-48x48", "d-120x20", "01"]) assert.ok(s[key].h <= 26 && s[key].h >= 18 && s[key].inline, key + " 留在字里：" + say);
+			for (const key of ["j-120x20", "k-32x32"]) assert.ok(s[key].h === Number(key.split("x")[1]) && s[key].inline, key + " 留在字里，原大小：" + say);
 			assert.equal(s["f-300x200"].w, 300, say);
 			assert.ok(s["i-300x200"].top - s["h-300x200"].bottom >= 6, "两张图之间有缝：" + say);
 			assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "没有撑出横向滚动");
@@ -113,5 +115,63 @@ for (const engine of engines) {
 				assert.deepEqual(after, { note: 0, w: 300, h: 200, alt: "报价" });
 			});
 		}
+	});
+
+	test(`${engine} 图后面跟着换行：不多空出一行；外面包着链接的坏图，链接还点得到`, async () => {
+		const floors = [[1, img("a-300x200") + "<br>图下面的字<br>" + img("b-300x200") + "<br>" + img("c-300x200")], [2, `<a href="https://example.com/x">${img("bad-1")}</a><br>坏图下面的字`]];
+		for (const [name, options, mobile] of [["电脑", desk, false], ["手机", phone, true]]) await visit({ ...options, html: thread(floors, mobile), beforeNavigate: serve() }, async (page) => {
+			await page.evaluate(() => { for (const el of document.querySelectorAll("ul.comments img")) el.loading = "eager"; });
+			await page.waitForFunction(() => document.querySelectorAll(".nsmax-image-broken").length === 1 && [...document.querySelectorAll("li[id='1'] article img")].every((el) => el.naturalWidth), null, { timeout: 5e3 });
+			await page.waitForTimeout(300);
+			const s = await page.evaluate(() => {
+				const line = (id, text) => { const words = document.createRange(), walker = document.createTreeWalker(document.querySelector(`li[id='${id}'] article`), NodeFilter.SHOW_TEXT); while (walker.nextNode()) if (walker.currentNode.data.includes(text)) { words.selectNodeContents(walker.currentNode); return words.getBoundingClientRect(); } };
+				const [a, b, c] = [...document.querySelectorAll("li[id='1'] article img")].map((el) => el.getBoundingClientRect()), text = line(1, "图下面的字"), note = document.querySelector(".nsmax-image-broken"), below = line(2, "坏图下面的字");
+				return { gaps: [text.top - a.bottom, b.top - text.bottom, c.top - b.bottom].map(Math.round), note: Math.round(below.top - note.getBoundingClientRect().bottom), links: [...note.querySelectorAll("a")].map((x) => x.href) };
+			});
+			assert.ok(s.gaps[0] >= 4 && s.gaps[0] <= 14 && s.gaps[1] >= 4 && s.gaps[1] <= 14 && s.gaps[2] === 6, name + JSON.stringify(s));
+			assert.ok(s.note >= 0 && s.note <= 14, name + JSON.stringify(s));
+			assert.deepEqual(s.links, [HOST + "bad-1.png", "https://example.com/x"], name);
+		});
+	});
+
+	test(`${engine} 记得大小的小图标、徽章：没下好时就按原大小留在字里，下好以后什么都不挪`, async () => {
+		const sizes = { "ico-48x48": "48x48", "tag-120x20": "120x20" };
+		const floors = [[1, "图标 " + img("ico-48x48") + " 徽章 " + img("tag-120x20") + " 后面的字"], [2, at(1) + "图标 " + img("ico-48x48") + " 后面的字"]];
+		const init = `if (window.top === window) localStorage.setItem("nsmax:image-sizes", ${JSON.stringify(JSON.stringify(Object.fromEntries(Object.entries(sizes).map(([key, size]) => [`${HOST}${key}.png`, size]))))});`;
+		for (const [name, options, mobile] of [["电脑", desk, false], ["手机", phone, true]]) {
+			let release;
+			const gate = new Promise((resolve) => { release = resolve; });
+			const beforeNavigate = (page) => page.route(HOST + "**", async (route) => { const [, w, h] = /(\d+)x(\d+)/.exec(route.request().url()); await gate; await route.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'/>` }); });
+			await visit({ ...options, html: thread(floors, mobile), init, beforeNavigate }, async (page) => {
+				await page.waitForSelector("li[id='1'] > .nsmax-floor-box > .nsmax-nested-replies > li[id='2']");
+				const read = () => page.evaluate(() => ({ loaded: [...document.querySelectorAll("ul.comments article img")].every((el) => el.complete && el.naturalWidth > 0), imgs: [...document.querySelectorAll("ul.comments article img")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }), floors: [...document.querySelectorAll("ul.comments li.content-item")].map((el) => Math.round(el.getBoundingClientRect().height)) }));
+				// 站点脚本跑起来会给没下好的图加上这两个类
+				await page.evaluate(() => { for (const el of document.querySelectorAll("ul.comments article img")) el.classList.add("skeleton", "img-loading"); });
+				const before = await read();
+				release();
+				await page.waitForFunction(() => [...document.querySelectorAll("ul.comments article img")].every((el) => el.complete && el.naturalWidth));
+				await page.evaluate(() => { for (const el of document.querySelectorAll("ul.comments article img")) el.classList.remove("skeleton", "img-loading"); });
+				await page.waitForTimeout(200);
+				const after = await read();
+				assert.deepEqual([before.loaded, after.loaded], [false, true], name);
+				assert.deepEqual({ ...before, loaded: true }, after, name);
+			});
+		}
+	});
+
+	test(`${engine} 楼中楼里带表情的回复：深色和浅色一样高，名字和后面的字在同一条线上`, async () => {
+		const floors = [[1, "一级楼层"], [2, at(1) + "先来一条"], [3, at(2) + "表情 " + sticker + " 后面的字"]];
+		const read = {};
+		for (const colorMode of ["light", "dark"]) await visit({ ...desk, colorScheme: colorMode, seed: { "nspp:settings:www.nodeseek.com": { ...seed["nspp:settings:www.nodeseek.com"], "modern-theme": { font: "system", colorMode } } }, html: thread(floors), beforeNavigate: serve() }, async (page) => {
+			await page.waitForFunction(() => document.querySelector("li[id='3'] article img")?.naturalWidth);
+			await page.waitForTimeout(200);
+			read[colorMode] = await page.evaluate(() => {
+				const li = document.querySelector("li[id='3']"), box = (el) => { const words = document.createRange(); words.selectNodeContents(el); return words.getBoundingClientRect(); };
+				return { dark: document.documentElement.hasAttribute("data-nsmax-dark"), height: li.getBoundingClientRect().height, name: box(li.querySelector(".nsmax-fb-name")).bottom - box(li.querySelector(".nsmax-fb-to")).bottom };
+			});
+		});
+		assert.deepEqual([read.light.dark, read.dark.dark], [false, true]);
+		assert.equal(read.dark.height, read.light.height, JSON.stringify(read));
+		assert.ok(Math.abs(read.dark.name) <= 1 && Math.abs(read.light.name) <= 1, JSON.stringify(read));
 	});
 }
