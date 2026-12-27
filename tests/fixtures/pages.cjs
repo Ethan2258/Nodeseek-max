@@ -349,6 +349,7 @@ const searchOverlayPage = (options = {}) => listPage(options)
 	.replace("</section>", `${searchOverlayHtml(options)}</section>`);
 
 module.exports = {
+	comment,
 	userCardHtml,
 	searchOverlayPage,
 	searchOverlayHtml,

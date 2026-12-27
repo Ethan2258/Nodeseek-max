@@ -179,8 +179,107 @@ test("换深浅色：底色、标题、版块文字同一帧一起变，不会�
  }
 });
 
+// 换颜色时停在原地的那一下（2026-12-28）：颜色变量挂在 <html> 上，一换整页每个元素都要重算样式，95 行的首页 4000 多个，画面停 0.1 秒（4 倍降速 0.4 秒）才开始淡。
+// 屏幕外的行、楼层先不算，淡完再趁空闲补
+const switchTo=async(page,name)=>{
+ await page.getByRole("button",{name:"深浅色",exact:true}).click();
+ const item=page.getByRole("menuitemradio",{name,exact:true});
+ await item.waitFor();await settled(page,'()=>document.querySelector(".nsmax-pop")');
+ return item;
+};
+const longPost=()=>P.postPage().replace(/<ul class="comments">[\s\S]*?<\/ul>/,()=>`<ul class="comments">${Array.from({length:60},(_,i)=>P.comment(i+1,20+i%9,"用户"+i%9,`第 ${i+1} 条回复，<a href="https://example.com/${i}">链接</a>`)).join("")}</ul>`);
+const LONG=[["https://www.nodeseek.com/",()=>P.listPage({count:95}),"ul.post-list>li.post-list-item"],["https://www.nodeseek.com/post-1000-1",longPost,"ul.comments>li.content-item"]];
+test("换深浅色：画面开始淡之前只算屏幕上看得到的，屏幕外的行、楼层等淡完再算",async()=>{
+ // 记下点下去、开始淡这两刻
+ const init='{const start=Document.prototype.startViewTransition;Document.prototype.startViewTransition=function(change){performance.mark("t:go");const fade=start.call(this,change);fade.ready.then(()=>performance.mark("t:fade"));return fade;}}';
+ for(const [url,html,rows] of LONG){
+  const {context,page,errors}=await open(chromium,url,{...desktop(1280,900),html:html(),init});
+  try{
+   await ready(page);
+   await page.waitForFunction(rows=>[...document.querySelectorAll("#nsk-body-left "+rows)].every(row=>row.hasAttribute("data-nsmax-cv-done")),rows,{timeout:20e3});
+   const cdp=await context.newCDPSession(page),events=[];cdp.on("Tracing.dataCollected",({value})=>events.push(...value));
+   const item=await switchTo(page,"深色");
+   await cdp.send("Tracing.start",{transferMode:"ReportEvents",traceConfig:{includedCategories:["devtools.timeline","blink.user_timing"]}});
+   await item.click();
+   await page.waitForFunction(()=>performance.getEntriesByName("t:fade").length&&!document.documentElement.hasAttribute("data-nsmax-color-switch"));
+   const done=new Promise(resolve=>cdp.once("Tracing.tracingComplete",resolve));await cdp.send("Tracing.end");await done;
+   const when=name=>events.find(e=>e.name===name).ts,from=when("t:go"),to=when("t:fade");
+   const most=Math.max(...events.filter(e=>e.name==="UpdateLayoutTree"&&e.ts>=from&&e.ts<=to).map(e=>e.args.elementCount||0));
+   const [all,far]=await page.evaluate(rows=>{
+    const drawn=[...document.querySelectorAll("body, body *")].filter(e=>e.checkVisibility()),off=new Set([...document.querySelectorAll("#nsk-body-left "+rows)].filter(row=>{const r=row.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight}));
+    return[drawn.length,drawn.filter(e=>off.has(e.closest(rows))).length];
+   },rows);
+   assert.ok(far>all*.6,`大半在屏幕外：${far} / ${all}`);
+   assert.ok(most>0&&most<all*.5,`${url} 一次算了 ${most} 个，整页 ${all} 个，屏幕外的行里有 ${far} 个`);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }
+});
+
 for(const engine of engines){
  let browser;
+ test(`${engine} 停在长页面中间换深浅色：页面不变长变短、正在看的行不动；马上往下滚，滚到的行看得见；最后每一行都换好，不留东西`,async()=>{
+  for(const [url,html,rows] of LONG){
+   const {context,page,errors}=await open(browser,url,{...desktop(1280,900),html:html(),css:"*{overflow-anchor:none!important}",init:watcher});
+   try{
+    await ready(page);
+    await page.waitForFunction(rows=>[...document.querySelectorAll("#nsk-body-left "+rows)].every(row=>row.hasAttribute("data-nsmax-cv-done")),rows,{timeout:20e3});
+    const list="#nsk-body-left "+rows;
+    await page.evaluate(list=>{const all=document.querySelectorAll(list);all[30].scrollIntoView({block:"start",behavior:"instant"});scrollBy({top:-80,behavior:"instant"});},list);
+    await page.waitForTimeout(400);
+    const place=`()=>[document.documentElement.scrollHeight,Math.round(document.querySelectorAll(${JSON.stringify(list)})[32].getBoundingClientRect().top*10)/10].join(" / ")`;
+    const before=await page.evaluate(`(${place})()`);
+    let item=await switchTo(page,"深色");
+    await watch(page,"()=>document.body",place,1500);await item.click();
+    assert.deepEqual([...new Set(await frames(page))],[before],`${url} 换的时候`);
+    const state=()=>page.evaluate(list=>{const all=[...document.querySelectorAll(list)],look=row=>getComputedStyle(row.querySelector(".post-title a, article.post-content p")).color;return{looks:[...new Set(all.map(look))],left:all.filter(row=>row.hasAttribute("style")).length,cv:[...new Set(all.map(row=>getComputedStyle(row).contentVisibility))]}},list);
+    await page.waitForFunction(list=>![...document.querySelectorAll(list)].some(row=>row.hasAttribute("style")),list);
+    const dark=await state();
+    assert.deepEqual([dark.left,dark.cv],[0,["visible"]],`${url} ${JSON.stringify(dark)}`);
+    // 点完马上往下滚：滚到的行当场画出来，颜色也是换好的
+    item=await switchTo(page,"浅色");
+    const seen=await page.evaluate(async list=>{
+     [...document.querySelectorAll('[role="menuitemradio"]')].find(e=>/浅色/.test(e.textContent)&&!/深/.test(e.textContent)).click();
+     const frame=()=>new Promise(requestAnimationFrame);
+     while(document.documentElement.hasAttribute("data-nsmax-dark"))await frame();
+     scrollTo({top:document.documentElement.scrollHeight,behavior:"instant"});await frame();await frame();await frame();
+     const rows=[...document.querySelectorAll(list)].filter(row=>{const r=row.getBoundingClientRect();return r.bottom>60&&r.top<innerHeight});
+     return{rows:rows.length,blank:rows.filter(row=>!row.querySelector(".post-title a, article.post-content p").checkVisibility({contentVisibilityAuto:true})).length};
+    },list);
+    assert.ok(seen.rows>0);assert.equal(seen.blank,0,`${url} 滚到的行是空白的：${JSON.stringify(seen)}`);
+    await page.waitForFunction(list=>![...document.querySelectorAll(list)].some(row=>row.hasAttribute("style"))&&!document.documentElement.hasAttribute("data-nsmax-color-switch"),list);
+    const light=await state();
+    assert.deepEqual([light.left,light.cv],[0,["visible"]],`${url} ${JSON.stringify(light)}`);
+    // 列表里有一行是看过的，字色淡一档：深色、浅色各有几种字色一样多，没有哪一行还留着换之前的
+    assert.equal(light.looks.length,dark.looks.length);
+    assert.deepEqual(light.looks.filter(look=>dark.looks.includes(look)),[],JSON.stringify([dark.looks,light.looks]));
+    // 连着换两次：停在最后选的那个颜色，也不留东西
+    await (await switchTo(page,"深色")).click();await page.waitForTimeout(60);
+    await (await switchTo(page,"浅色")).click();
+    await page.waitForFunction(()=>!document.documentElement.hasAttribute("data-nsmax-color-switch")&&!document.documentElement.hasAttribute("data-nsmax-dark"));
+    await page.waitForFunction(list=>![...document.querySelectorAll(list)].some(row=>row.hasAttribute("style")),list);
+    assert.deepEqual((await state()).looks,light.looks);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
+ test(`${engine} 帖子里有表情贴图：换深浅色时楼层不变高变矮（以前深色每张贴图高 4px，下面的楼层跟着挪）`,async()=>{
+  const face='<img class="sticker" src="/static/image/sticker/ac/01.png" alt="ac01">';
+  const html=P.postPage().replace(/<ul class="comments">[\s\S]*?<\/ul>/,()=>`<ul class="comments">${[face,"前面的字 "+face+" 后面的字",face+face+"<br>"+face].map((body,i)=>P.comment(i+1,20+i,"用户"+i,body)).join("")}${P.comment(4,30,"用户4","没有贴图")}</ul>`);
+  for(const size of [desktop(),phone()]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...size,html,beforeNavigate:page=>page.route("**/sticker/ac/01.png",route=>route.fulfill({contentType:"image/svg+xml",body:"<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><circle cx='60' cy='60' r='50' fill='#fa0'/></svg>"}))});
+   try{
+    await ready(page);
+    await page.waitForFunction(()=>[...document.querySelectorAll("img.sticker")].every(image=>image.naturalWidth));
+    const read=()=>page.evaluate(()=>[...document.querySelectorAll("ul.comments>li.content-item")].map(li=>{const r=li.getBoundingClientRect();return[li.id,Math.round((r.top+scrollY)*10)/10,Math.round(r.height*10)/10].join(" ")}));
+    const light=await read();
+    await (await switchTo(page,"深色")).click();
+    await page.waitForFunction(()=>document.documentElement.hasAttribute("data-nsmax-dark")&&!document.documentElement.hasAttribute("data-nsmax-color-switch"));
+    assert.deepEqual(await read(),light);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
  test.before(async()=>{browser=engine==="webkit"?await webkit.launch():await launch();});
  test.after(async()=>{await browser?.close();});
  test(`${engine} 手机：设置从底下滑上来、滑下去；侧滑菜单整块平移、遮罩淡入淡出；面板跟着手指走，划够了关、没划够弹回去`,async()=>{
