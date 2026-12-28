@@ -17,6 +17,14 @@ const pages = (mobile, mine = [], words = long) => {
 	const two = (html) => html.replace('"postPageCount":1', '"postPageCount":2').replaceAll("/page-2", "/post-1000-2");
 	return [two(thread({ mobile, floors: floors([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) })), two(thread({ mobile, floors: floors([11, 12, 13, 14, 15]) })).replace('"postPage":1', '"postPage":2')].map((html) => sitePage(html));
 };
+// 主帖也是自己发的
+const mineToo = (html) => html.replace(/<div class="nsk-post">[\s\S]*?<div class="comment-container">/, (part) => part.replaceAll("/space/10", "/space/1").replaceAll('data-uid="10"', 'data-uid="1"').replaceAll(">seller<", ">tester<"));
+// 站点的确认框：记下问了什么，由测试来点
+const asks = `if (window.top === window) { window.__asks = []; window.mscConfirm = (options) => { window.__asks.push(options); }; }`;
+const asked = (page) => page.evaluate(() => window.__asks.length);
+const answer = async (page, yes) => { await page.evaluate((yes) => { const one = window.__asks.splice(0).pop(); (yes ? one.onOk : one.onCancel)?.(); }, yes); await page.waitForTimeout(400); };
+// 接上来的楼层配不上菜单，退回一排「打开该评论原页」的链接
+const noMenus = (source) => source.replace("Vue.prototype.$mount = function (el) {", 'Vue.prototype.$mount = function (el) { if (document.querySelector(".comment-menu")?.__vue__ && rows()[this.commentArrayIndex].floorIndex > 10) throw new Error("配不上");');
 // 这一层自己的按钮（楼中楼里的不算）
 const button = (page, id, title) => page.locator(`li[id='${id}'] > .nsmax-floor-actions .menu-item[title='${title}'], li[id='${id}'] > .comment-menu .menu-item[title='${title}']`).first();
 const center = (page, id) => page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: "center", behavior: "instant" }), id);
@@ -42,6 +50,9 @@ for (const engine of engines) {
 	};
 	const worlds = [["页面世界", {}]];
 	if (engine === "chromium") worlds.push(["隔离世界", { manager: { type: "tampermonkey-dom" } }]);
+
+	// 点一层的按钮，等编辑器挪好
+	const press = async (page, id, title) => { await center(page, id); await button(page, id, title).click(); await page.waitForTimeout(500); };
 
 	// 编辑框滚到眼前的这一会儿不接下一页，用的标记以前是给早就没有的悬浮回复框锁住整页用的：手机上点完「编辑」整页再也滑不动
 	test(`${engine} 手机上编辑自己的楼层：编辑框整个看得见，页面照样能滑；滑开以后下一页接着自动接上来`, async () => {
@@ -114,6 +125,7 @@ for (const engine of engines) {
 			s = await editor(page);
 			assert.deepEqual([s.host, s.text, s.mode, await acts()], [null, "改了一半", "edit-comment", []], world + "先别动");
 			assert.match(await page.evaluate(() => window.__asked.title), /还没保存/, world);
+			// 页面世界里脚本没给 onCancel；隔离世界里页面桥会给，点了要传回去
 			await page.evaluate(() => window.__asked.onCancel?.());
 			await page.waitForTimeout(200);
 			assert.equal((await editor(page)).text, "改了一半", world);
@@ -134,6 +146,13 @@ for (const engine of engines) {
 			await page.waitForTimeout(900);
 			s = await editor(page);
 			assert.deepEqual([s.host, s.text, s.mode], [null, "", "reply"], world + "没在编辑时也一样");
+			for (const [selector, want] of [[".nsmax-op-quote", /^@seller #0 $/], [".nsmax-op-report", /^@admin $/]]) {
+				await input.fill("");
+				await press("3", "回复");
+				await page.locator(selector).click();
+				await page.waitForTimeout(900);
+				assert.match((await editor(page)).text, want, world + "主帖的引用、举报也不带");
+			}
 		});
 	});
 
@@ -178,7 +197,7 @@ for (const engine of engines) {
 	});
 
 	// 停没停住以前按「连着 5 帧几乎没动」算：屏幕刷新率越高 5 帧越短，平滑滚动刚起步就被当成停住、从头再滚
-	test(`${engine} 屏幕刷新率再高，点「回复」也只滚一两次就到位，不会反复从头滚`, async () => {
+	test(`${engine} 屏幕刷新率再高，点「回复」最多滚三次就到位，不会反复从头滚`, async () => {
 		const [html] = pages(false);
 		// 每 2 毫秒回调一次，和 500Hz 的屏幕一样；浏览器真正滚动还是按它自己的节奏
 		const init = `(() => {
@@ -259,14 +278,197 @@ for (const engine of engines) {
 			assert.deepEqual(await like(page), { out: all, toast: "" }, "脚本晚到");
 		});
 		// 接上来的楼层配不上菜单，退回「打开该评论原页」的链接：链接照样能点
-		const [one, two] = pages(false), fails = (source) => source.replace("Vue.prototype.$mount = function (el) {", 'Vue.prototype.$mount = function (el) { if (document.querySelector(".comment-menu")?.__vue__ && rows()[this.commentArrayIndex].floorIndex > 10) throw new Error("配不上");');
-		const { context, page } = await open(browser, S + "/post-1000-1", { ...desk, html: one, pages: { "/post-1000-2": two }, beforeNavigate: (page) => serveSiteScript(page, undefined, fails) });
+		const [one, two] = pages(false);
+		const { context, page } = await open(browser, S + "/post-1000-1", { ...desk, html: one, pages: { "/post-1000-2": two }, beforeNavigate: (page) => serveSiteScript(page, undefined, noMenus) });
 		try {
 			await ready(page);
 			await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
 			await page.waitForSelector("li[id='15'] a.menu-item");
 			await page.waitForTimeout(300);
 			assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("li[id='15'] a.menu-item").length, document.querySelectorAll("[data-nsmax-menu-lost]").length, __config__.postData.comments.length]), [5, 0, 11]);
+		} finally { await context.close(); }
+	});
+
+	// 站点脚本到之前，每层放着看不见的占位按钮。把占位也拿来核对，读不到楼号就当成站点改版了：之后一个星期每次打开都等站点配完再收楼中楼，页面跳一下
+	test(`${engine} 站点没改版、只是脚本来得晚：不会当成改版`, async () => {
+		const gap = S + "/static/js/gap.test.js", html = sitePage(thread()).replace('<script id="temp-script"', () => `<script src="${gap}"></script><script id="temp-script"`);
+		for (const [world, extra] of worlds) for (const late of [0, 60]) await visit("/post-1000-1", { ...desk, ...extra, html, beforeNavigate: async (page) => {
+			await page.route(gap, async (route) => { await page.waitForTimeout(late); await route.fulfill({ status: 200, contentType: "application/javascript", body: "" }).catch(() => {}); });
+			await serveSiteScript(page, () => page.waitForTimeout(300));
+		} }, async (page) => {
+			await ready(page);
+			await page.waitForFunction(() => window.__siteReady);
+			await page.waitForTimeout(300);
+			assert.deepEqual(await page.evaluate(() => [localStorage.getItem("nsmax:menus-wait"), document.querySelectorAll("[data-nsmax-menu-lost]").length, document.querySelectorAll(".nsmax-nested-replies > li").length]), [null, 0, 3], `${world} 配置晚 ${late}ms`);
+		});
+	});
+
+	// 两页的帖子，在第 1 页编辑到一半：以前「直达底部」打开最后一页，正在改的内容跟过去变成一条新回复
+	test(`${engine} 编辑到一半点「直达底部」：留在这一页、回到编辑框，发出去的还是改这一条`, async () => {
+		const [html, next] = pages(false, [6]);
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, init: asks, html, pages: { "/post-1000-2": next }, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			await ready(page);
+			await press(page, "6", "编辑");
+			await page.locator(".md-editor textarea").fill("第 6 楼改好了");
+			await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+			await page.waitForTimeout(200);
+			await page.locator(".nsmax-jump-reply").click();
+			await page.waitForTimeout(1300);
+			assert.equal(new URL(page.url()).pathname, "/post-1000-1", world);
+			const s = await editor(page);
+			assert.deepEqual([s.text, s.mode, s.seen, await asked(page)], ["第 6 楼改好了", "edit-comment", true, 0], world + JSON.stringify(s));
+			await page.evaluate(() => window.__acts.splice(0));
+			await page.locator(".md-editor button.submit").click();
+			assert.deepEqual(await page.evaluate(() => window.__acts.splice(0)), [["提交 edit-comment", 9006, "第 6 楼改好了"]], world);
+		});
+	});
+
+	// 主帖的「编辑」是脚本补的胶囊，点它就是去点站点自己的「编辑」：以前两个都问
+	test(`${engine} 楼主编辑自己的楼层时点主帖的「编辑」：没改过不问，改过只问一次`, async () => {
+		const html = sitePage(mineToo(thread({ onePage: true, floors: floorsOf([6], long)([1, 2, 3, 4, 5, 6, 7, 8]) })));
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, init: asks, html, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			await ready(page);
+			const main = async () => { await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await page.locator(".nsmax-op-edit").click(); await page.waitForTimeout(500); };
+			const state = async () => { const s = await editor(page); return [s.text, s.mode, await asked(page)]; };
+			await press(page, "6", "编辑");
+			await main();
+			assert.deepEqual(await state(), ["第 0 楼原来写的", "edit-discussion", 0], world + "没改过");
+			await press(page, "6", "编辑");
+			await page.locator(".md-editor textarea").fill("改了一半");
+			await main();
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", 1], world + "改过，先问");
+			await answer(page, true);
+			assert.deepEqual(await state(), ["第 0 楼原来写的", "edit-discussion", 0], world + "答应了就换，不再问");
+		});
+	});
+
+	// 正在取下一页的时候点「编辑」「举报」，回复框本来就整个看得见：取好以后也不接，人自己点「加载下一页」才接
+	test(`${engine} 回复框已经整个看得见时点「编辑」「举报」：下一页不会把它顶走；点「加载下一页」照样加载`, async () => {
+		const [html, next] = pages(false, [10], "短短一层");
+		for (const how of ["编辑", "举报"]) {
+			let give;
+			const wait = new Promise((done) => { give = done; });
+			await visit("/post-1000-1", { ...desk, viewport: { width: 1280, height: 1300 }, html, pages: { "/post-1000-2": next }, beforeNavigate: async (page) => {
+				await serveSiteScript(page);
+				await page.route("**/post-1000-2", async (route) => { await wait; await route.fallback().catch(() => {}); });
+			} }, async (page) => {
+				await ready(page);
+				await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+				await page.waitForTimeout(400);
+				assert.ok((await editor(page)).seen, how + "之前就整个看得见");
+				await page.evaluate((how) => { (how === "举报" ? document.querySelector(".nsmax-op-report") : [...document.getElementById("10").querySelectorAll(".menu-item")].find((el) => el.title === "编辑")).click(); }, how);
+				await page.waitForTimeout(300);
+				give();
+				await page.waitForTimeout(1800);
+				const s = await editor(page);
+				assert.ok(s.seen && s.floors === 10, how + JSON.stringify(s));
+				await page.locator("button.nspp-action", { hasText: "加载下一页" }).click();
+				await page.waitForFunction(() => document.querySelectorAll("ul.comments li.content-item").length === 15, null, { timeout: 4e3 });
+			});
+		}
+	});
+
+	// 编辑提交成功后站点刷新整页、删掉草稿：编辑之前写到一半的回复以前跟着没了
+	test(`${engine} 回复写到一半去编辑自己的楼层：保存以后写到一半的还在，只放回一次`, async () => {
+		const html = sitePage(thread({ onePage: true, floors: floorsOf([6], long)([1, 2, 3, 4, 5, 6, 7, 8]) }));
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, init: asks + "window.__drafts = true;", html, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			const input = page.locator(".md-editor textarea");
+			await ready(page);
+			await page.waitForTimeout(300);
+			await input.fill("写到一半");
+			await press(page, "6", "编辑");
+			await input.fill("第 6 楼改好了");
+			await page.evaluate(() => { window.__old = true; });
+			await page.locator(".md-editor button.submit").click();
+			await page.waitForFunction(() => !window.__old && document.querySelector(".md-editor textarea"));
+			await ready(page);
+			await page.waitForFunction(() => document.querySelector(".md-editor textarea").value === "写到一半", null, { timeout: 4e3 });
+			assert.deepEqual([await page.evaluate(() => location.hash), (await editor(page)).mode], ["#6", "reply"], world);
+			await input.fill("");
+			await page.waitForTimeout(100);
+			await page.reload({ waitUntil: "domcontentloaded" });
+			await ready(page);
+			await page.waitForTimeout(1500);
+			assert.equal((await editor(page)).text, "", world + "清掉以后不会又冒出来");
+		});
+	});
+
+	// 点了「编辑」以前退不出来：「清空草稿」清掉以后还是编辑状态，接着写的新回复发出去照样盖掉原来那一条
+	test(`${engine} 编辑时「清空草稿」换成「取消编辑」：回到那一层，回复框换回写到一半的回复；改过的先问`, async () => {
+		const html = sitePage(thread({ onePage: true, floors: floorsOf([2], long.repeat(3))([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) }));
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, init: asks, html, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			await ready(page);
+			const input = page.locator(".md-editor textarea"), clear = page.locator(".md-editor .nsmax-draft-clear");
+			const state = async () => { const s = await editor(page); return [s.text, s.mode, await clear.textContent(), await clear.isVisible(), await asked(page)]; };
+			const near = () => page.evaluate(() => { const r = document.getElementById("2").getBoundingClientRect(); return r.bottom > 60 && r.top < innerHeight - 40; });
+			await input.fill("写到一半");
+			assert.deepEqual(await state(), ["写到一半", "reply", "清空草稿", true, 0], world);
+			await press(page, "2", "编辑");
+			assert.deepEqual(await state(), ["第 2 楼原来写的", "edit-comment", "取消编辑", true, 0], world);
+			await clear.click();
+			await page.waitForTimeout(700);
+			assert.deepEqual([...await state(), await near()], ["写到一半", "reply", "清空草稿", true, 0, true], world + "没改过直接退出来");
+			await input.fill("");
+			await press(page, "2", "编辑");
+			await input.fill("");
+			assert.deepEqual(await state(), ["", "edit-comment", "取消编辑", true, 0], world + "删空了也能取消");
+			await input.fill("改了一半");
+			await clear.click();
+			await page.waitForTimeout(300);
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", "取消编辑", true, 1], world + "改过，先问");
+			await answer(page, false);
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", "取消编辑", true, 0], world + "接着改");
+			await clear.click();
+			await page.waitForTimeout(300);
+			await answer(page, true);
+			await page.waitForTimeout(400);
+			assert.deepEqual([...await state(), await near()], ["", "reply", "清空草稿", false, 0, true], world + "放弃修改");
+			await page.evaluate(() => window.__acts.splice(0));
+			await input.fill("新的回复");
+			await page.locator(".md-editor button.submit").click();
+			assert.deepEqual(await page.evaluate(() => window.__acts.splice(0)), [["提交 new-comment", null, "新的回复"]], world);
+		});
+	});
+
+	// 站点以后要是换不了状态：先说清楚，不能问完「放弃修改吗」才说换不了，改的字也跟着没人管了
+	test(`${engine} 站点的编辑器换不了状态：直接说清楚、不先问放不放弃；再点别的「编辑」照样先问`, async () => {
+		const html = sitePage(thread({ onePage: true, floors: floorsOf([4, 6], long)([1, 2, 3, 4, 5, 6, 7, 8]) }));
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, init: asks, html, beforeNavigate: (page) => serveSiteScript(page, undefined, (source) => source.replaceAll("setMode", "switchTo")) }, async (page) => {
+			await ready(page);
+			await press(page, "6", "编辑");
+			await page.locator(".md-editor textarea").fill("改了一半");
+			const state = async () => { const s = await editor(page); return [s.text, s.mode, await asked(page)]; };
+			await press(page, "3", "回复");
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", 0], world);
+			assert.match(await page.locator(".nsmax-toast").textContent(), /先保存/, world);
+			await page.locator(".nsmax-draft-clear").click();
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", 0], world + "取消编辑也一样");
+			await press(page, "4", "编辑");
+			assert.deepEqual(await state(), ["改了一半", "edit-comment", 1], world);
+		});
+	});
+
+	// 接上来的楼层配不上菜单时是一排链接，点了去那一页。以前不问，改到一半的字跟到那一页变成新回复
+	test(`${engine} 编辑到一半点「打开原页」的「回复」链接：改过先问，答应了才走，改的字不带过去`, async () => {
+		const [html, next] = pages(false, [6]), init = asks + "window.__drafts = true;";
+		const { context, page } = await open(browser, S + "/post-1000-1", { ...desk, init, html, pages: { "/post-1000-2": next }, beforeNavigate: (page) => serveSiteScript(page, undefined, noMenus) });
+		try {
+			await ready(page);
+			await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+			await page.waitForSelector("li[id='15'] a.menu-item");
+			await page.waitForTimeout(300);
+			await page.locator(".md-editor textarea").fill("写到一半");
+			await press(page, "6", "编辑");
+			await page.locator(".md-editor textarea").fill("改了一半");
+			await center(page, "15");
+			await page.locator("li[id='15'] a.menu-item[title='回复']").click();
+			await page.waitForTimeout(500);
+			assert.deepEqual([new URL(page.url()).pathname, await asked(page), (await editor(page)).text], ["/post-1000-1", 1, "改了一半"]);
+			await answer(page, true).catch(() => {});
+			await page.waitForURL("**/post-1000-2#15", { timeout: 6e3 });
+			await ready(page);
+			await page.waitForTimeout(500);
+			assert.equal((await editor(page)).text, "写到一半");
 		} finally { await context.close(); }
 	});
 
@@ -303,6 +505,14 @@ for (const engine of engines) {
 			await ready(page);
 			await page.waitForTimeout(500);
 			assert.equal(await where(page), "/post-1000-1#15", "第 15 楼是热评，这一页就有");
+		});
+		// 站点设置里把每页楼数改成 20 的人：第 25 楼在第 2 页，站点自己拼的链接还是按每页 10 楼写成第 3 页
+		const range = (from) => Array.from({ length: 20 }, (_, i) => from + i), many = [1, 21, 41].map((from, i) => sitePage(thread({ floors: floorsOf([], "一层")(range(from)) }).replace('"postPageCount":1', '"postPageCount":3').replace('"postPage":1', `"postPage":${i + 1}`).replaceAll("/page-2", "/post-1000-2").replace("window.__config__ = {", "window.__config__ = { commmentPerPage: 20,")));
+		await visit("/post-1000-3#25", { ...desk, html: many[2], pages: { "/post-1000-1": many[0], "/post-1000-2": many[1] }, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			await page.waitForURL("**/post-1000-2#25", { timeout: 6e3 });
+			await ready(page);
+			await page.waitForTimeout(500);
+			assert.deepEqual([await where(page), await page.evaluate(() => !!document.getElementById("25"))], ["/post-1000-2#25", true], "每页 20 楼");
 		});
 	});
 }

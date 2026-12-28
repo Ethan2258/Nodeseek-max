@@ -52,6 +52,31 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
    } finally {await context.close();}
   }
  });
+ // 站点设置里把「每页楼数」改成 20 的人：以前小页码还是按每页 10 楼算，多出一倍，后一半点进去是空页。
+ // 配置在页面最底下，第一次打开先按 10 楼画、配置到了再改；记下来以后第一帧就是对的
+ test(`${engine} 标题小页码按站点设置的每页楼数算`, async () => {
+  const html=P.listPage().replace('title="0 comments" class="info-item info-comments-count"','title="726 comments" class="info-item info-comments-count"').replace("window.__config__ = {","window.__config__ = { commmentPerPage: 20,");
+  const init='if(window.top===window){window.__last=[];new MutationObserver(()=>{const a=document.querySelector(".nsmax-topic-pages>a:last-child");const href=a?.getAttribute("href");if(href&&window.__last.at(-1)!==href)window.__last.push(href);}).observe(document,{childList:true,subtree:true});}';
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html,init,viewport:{width:1440,height:900}});
+  try {
+   await ready(page);await page.waitForTimeout(300);
+   assert.equal(await page.locator(".nsmax-topic-pages").first().locator("a").last().getAttribute("href"),"/post-1000-37");
+   await page.reload({waitUntil:"domcontentloaded"});await ready(page);await page.waitForTimeout(300);
+   assert.deepEqual(await page.evaluate(()=>window.__last),["/post-1000-37"],"第二次打开第一帧就对");assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+ });
+ // 站点自己拼的「#楼号」链接总按每页 10 楼写页码，改过每页楼数的人停在上面取到的是别的页，看到「这一层不存在」
+ if(engine==="chromium")test("楼号悬停预览：按站点设置的每页楼数去取那一页", async () => {
+  const config=html=>html.replace("window.__config__ = {","window.__config__ = { commmentPerPage: 20,");
+  const second=P.postPage().replace('id="1"','id="21"').replace('id="2"','id="22"').replace('id="3"','id="23"');
+  const html=config(P.postPage().replace("<p>价格不错，帮顶</p>",'<p>看 <a href="/post-1000-3#22">#22</a></p>'));
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html,viewport:{width:1440,height:900},pages:{"/post-1000-2":second,"/post-1000-3":P.postPage()}});
+  try {
+   await page.waitForSelector(".nsmax-editor-controls");await page.locator("li[id='2'] article a",{hasText:"#22"}).hover();
+   await page.waitForFunction(()=>/^#22/.test(document.querySelector(".nsmax-floor-hover:not([hidden]) .nsmax-floor-hover-head")?.textContent||"")&&!/读取中/.test(document.querySelector(".nsmax-floor-hover-body").textContent),null,{timeout:5e3});
+   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll(".nsmax-floor-hover > *")].map(el=>el.textContent)),["#22 passerby","价格不错，帮顶"]);assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+ });
  // 2026-11-22：账簿等站点（Vue）画的页码翻页时在原处换页码节点，上一轮插的「…」以前留在原位，翻到中间页成了「1 … … 49 50 51 … 100」
  test(`${engine} 站点前端画的页码翻页后：省略号按新页码重放，不留旧的`, async () => {
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/credit#/p-1",{html:P.creditPage(),viewport:{width:1440,height:900}});

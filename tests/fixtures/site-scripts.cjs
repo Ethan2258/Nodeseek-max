@@ -4,6 +4,8 @@
 //   - 排第几的楼层，头像就绑 comments 第几条的人：拦下链接，弹站点自己的资料卡；列表里的头像按 data-uid 绑，同样拦下链接
 //   - 菜单的数据换了，下一个微任务才重画；重画时位置相同的按钮接着用同一个元素，只改站点自己写的那些（图标、字、点击），别人补上的 title 留着
 //   - 编辑器（window.editor）有「发布评论 / 编辑评论 / 编辑帖子」几种状态：点「编辑」整个换成原来写的，点「回复」「引用」只往后面添字、不换状态
+//   - 编辑器里写的字按帖子存成草稿（真站存在 IndexedDB），打开时晚一点放回来，提交成功就删掉；编辑提交成功后把地址改成 #楼号 再刷新。
+//     只有测试先设了 window.__drafts 才这样，别的测试不受上次留下的草稿影响
 //   - 配置收在页面底部的 #temp-script 里，后面一段内联脚本解出来放到 __config__，再把它删掉
 // 脚本单独一个文件，测试里可以让它晚到
 const vm = require("node:vm");
@@ -34,6 +36,12 @@ const siteScript = `(() => {
 			reply: mention, quote: mention
 		};
 		submit?.addEventListener("click", () => acts.push(["提交 " + mode, mode === "edit-comment" ? rows()[editing].commentId : null, input.value]));
+		if (window.__drafts) {
+			const key = "site:draft:" + __config__.postData.postId;
+			input.addEventListener("input", () => setTimeout(() => input.value ? localStorage.setItem(key, input.value) : localStorage.removeItem(key), 10));
+			setTimeout(() => { const old = localStorage.getItem(key); if (old) fill(old); }, 30);
+			submit?.addEventListener("click", () => { localStorage.removeItem(key); if (mode.startsWith("edit")) setTimeout(() => { location.hash = rows()[editing].floorIndex; location.reload(); }, 10); });
+		}
 	}
 	const compose = (vm, name) => { acts.push([name, vm.commentId]); if (input) editor[{ "编辑": "edit", "引用": "quote", "回复": "reply" }[name]](vm.commentArrayIndex); };
 	const menu = {

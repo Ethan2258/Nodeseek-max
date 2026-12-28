@@ -4524,8 +4524,9 @@ test("第七批（2026-10-18）：管理记录在资料卡里点开就查——�
 	const page1 = [...filler(100, 19), row(1, 10, "user0", { target: { uid: 10 }, coin: { coin_diff: -10, reason: "引战" }, suspend: { status: true, value: 3 } })];
 	const page2 = [...filler(200, 19), row(2, 10, "user0", { target: {}, hideComment: { status: true } }, { post_id: 1000, floor_index: 12 })];
 	const page3 = filler(300, 5);
+	// 每页楼数改成 5：第 12 楼在第 3 页（2026-12-28，以前总按每页 10 楼算）
 	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", {
-		html: listPage(), viewport: { width: 1440, height: 900 },
+		html: listPage().replace("window.__config__ = {", "window.__config__ = { commmentPerPage: 5,"), viewport: { width: 1440, height: 900 },
 		api: {
 			"/api/admin/ruling/page-1": [{ status: 200, body: { success: true, data: page1, total: 45 } }],
 			"/api/admin/ruling/page-2": [{ status: 200, body: { success: true, data: page2, total: 45 } }],
@@ -4552,7 +4553,7 @@ test("第七批（2026-10-18）：管理记录在资料卡里点开就查——�
 		assert.equal(state.title, "user0 的管理记录");
 		assert.deepEqual(state.items, [
 			{ action: ["因“引战”被-10鸡腿", "用户被禁言3天"], link: "" },
-			{ action: ["隐藏内容"], link: "/post-1000-2#12" }
+			{ action: ["隐藏内容"], link: "/post-1000-3#12" }
 		]);
 		assert.match(state.status, /已查完最近 45 条.*找到 2 条/);
 		assert.equal(state.moreHidden, true, "翻到头了不再显示「再往前查」");
