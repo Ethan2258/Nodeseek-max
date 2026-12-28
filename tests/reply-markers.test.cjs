@@ -45,6 +45,8 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
         assert.equal(badge.padding, mobile ? "0px 7px" : "0px 8px");
         const labels=await page.locator("li.post-list-item").first().locator(".post-title").evaluate(e=>[...e.children].filter(n=>n.matches(".nsmax-prize-badge,.nsmax-joined-badge,.nsmax-replied-badge")).map(n=>n.textContent));
         assert.deepEqual(labels,["抽奖","已参与","已回复"]);
+        // 电脑上空闲时排后台要查的帖子，每行记一次 data-nsmax-special-id：机器忙的时候这一步晚到一两秒，等它记完再看
+        if (!mobile) await page.waitForFunction(() => document.querySelector("li.post-list-item[data-nsmax-special-id]"));
         await page.waitForTimeout(100);
         // 屏幕外的行趁空闲提前排好时，每行打一次 data-nsmax-cv-done，和标记无关，不算
         await page.evaluate(() => { window.__markerMutations=0;window.__markerObserver=new MutationObserver(rows=>__markerMutations+=rows.filter(row=>row.attributeName!=="data-nsmax-cv-done").length);__markerObserver.observe(document.querySelector("ul.post-list"),{subtree:true,childList:true,attributes:true,characterData:true}); });
