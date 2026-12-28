@@ -424,7 +424,8 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.equal(await host.locator("dialog").isVisible(),true,"第一次 Esc 只清空搜索");
    assert.ok(await host.locator(".module").count()>1);
    await search.press("Escape");
-   await page.waitForTimeout(200);
+   // 关闭有一段动画，机器忙的时候 0.2 秒不够
+   await host.locator("dialog").waitFor({state:"hidden",timeout:3e3}).catch(()=>{});
    assert.equal(await host.locator("dialog").isVisible(),false,"第二次 Esc 关闭设置");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
