@@ -146,7 +146,7 @@ for (const engine of engines) {
 			await page.waitForTimeout(900);
 			s = await editor(page);
 			assert.deepEqual([s.host, s.text, s.mode], [null, "", "reply"], world + "没在编辑时也一样");
-			for (const [selector, want] of [[".nsmax-op-quote", /^@seller #0 $/], [".nsmax-op-report", /^@admin $/]]) {
+			for (const [selector, want] of [[".nsmax-op-quote", /^> 配置说明/], [".nsmax-op-report", /^@admin $/]]) {
 				await input.fill("");
 				await press("3", "回复");
 				await page.locator(selector).click();
@@ -470,6 +470,28 @@ for (const engine of engines) {
 			await page.waitForTimeout(500);
 			assert.equal((await editor(page)).text, "写到一半");
 		} finally { await context.close(); }
+	});
+
+	// 站点隔 10 毫秒才把输入框里的字存成草稿。下一页早就取好的话，那时已经走了：到了那一页，放回来的是改到一半的内容，引用也没了
+	test(`${engine} 编辑到一半点主帖的「引用」去最后一页：带过去的是写到一半的回复和引用，不是改到一半的内容`, async () => {
+		// 不自动翻页：接到最后一页的话就不用换页了
+		const [html, next] = pages(false, [6]), manual = { "nspp:settings:www.nodeseek.com": { ...seed["nspp:settings:www.nodeseek.com"], "infinite-scroll": { comments: false } } };
+		for (const [world, extra] of worlds) await visit("/post-1000-1", { ...desk, ...extra, seed: manual, init: asks + "window.__drafts = true;", html, pages: { "/post-1000-3": next }, beforeNavigate: (page) => serveSiteScript(page) }, async (page) => {
+			await ready(page);
+			await page.waitForTimeout(300);
+			await page.locator(".md-editor textarea").fill("写到一半");
+			await press(page, "6", "编辑");
+			await page.locator(".md-editor textarea").fill("改了一半");
+			await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+			await page.locator(".nsmax-op-quote").click();
+			await page.waitForTimeout(300);
+			assert.equal(await asked(page), 1, world);
+			await answer(page, true).catch(() => {});
+			await page.waitForURL("**/post-1000-3*", { timeout: 6e3 });
+			await ready(page);
+			await page.waitForTimeout(1200);
+			assert.match((await editor(page)).text, /^写到一半\n\n> 配置说明/, world);
+		});
 	});
 
 	// 接上来的楼层编辑完，站点把地址改成 #15 再刷新，刷新的却是第 1 页，没有第 15 楼

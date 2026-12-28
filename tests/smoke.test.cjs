@@ -2250,7 +2250,7 @@ test("v1.8.1 自己的帖子：主帖「编辑」挪到楼主信息右侧小字�
 			return {
 				links: [...op.querySelectorAll(".nsmax-op-action")].map((a) => a.textContent.trim()),
 				nativeHidden: !!nativeEdit && getComputedStyle(nativeEdit).display === "none",
-				floorEdit: (document.querySelector("ul.comments .nsmax-floor-edit")?.textContent || (before ? before.content.replace(/"/g, "") : "missing")).trim(),
+				floorEdit: (before ? before.content.replace(/"/g, "") : "missing").trim(),
 				opacity: lines.map((p) => getComputedStyle(p).opacity),
 				margins: lines.map((p) => getComputedStyle(p).marginTop),
 				lastInside: lines.at(-1).getBoundingClientRect().bottom <= box.bottom + 0.5,
