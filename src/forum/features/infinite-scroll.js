@@ -167,7 +167,8 @@
 			nsmaxSyncToolsVisible();
 		};
 		const load = async (manual = false) => {
-			if (busy || !next || visited.has(next) || ctx.signal.aborted || replying()) return;
+			// 自己点的照样加载（2026-12-28）：点过「编辑」「举报」以后一直停着自动翻页，以前连点「加载下一页」都没反应
+			if (busy || !next || visited.has(next) || ctx.signal.aborted || !manual && replying()) return;
 			const url = new URL(next, location.href);
 			if (url.origin !== location.origin) return;
 			busy = true;
@@ -183,7 +184,7 @@
 					responseType: "text",
 					signal: nsmaxSignalAny([ctx.signal, loading.signal])
 				});
-				if (ctx.signal.aborted || loading.signal.aborted || replying() || paused && !manual) return;
+				if (ctx.signal.aborted || loading.signal.aborted || !manual && (replying() || paused)) return;
 				const cachedPage = prefetch?.href === url.href ? prefetch.page : null;
 				if (prefetch?.href === url.href) prefetch = null;
 				const page = cachedPage || new DOMParser().parseFromString(html, "text/html");

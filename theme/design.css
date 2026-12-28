@@ -7205,17 +7205,6 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
   line-height: 28px !important;
   text-align: right !important;
 }
-/* 自己楼层的「编辑」：时间后面 12px 次要色小字 */
-html[data-nsmax-theme] #nsk-body-left .content-item .nsmax-floor-edit {
-  margin-left: 10px !important;
-  color: var(--text-subtle) !important;
-  font-size: 12px !important;
-  text-decoration: none !important;
-  cursor: pointer !important;
-}
-html[data-nsmax-theme] #nsk-body-left .content-item .nsmax-floor-edit:hover {
-  color: var(--text) !important;
-}
 /* ---------- 33. 2026-10-14 第二批：右栏固定可单独滚动、签到 / 管理记录补右栏、消息中心对齐 ---------- */
 /* 右栏固定在顶栏下面，不随页面滚动；内容比屏幕高时，鼠标放在右栏上滚动先滚右栏，放在别处滚动只滚帖子。
    右栏滚到头以后接着滚页面（2026-11-20，用户：「鼠标滚动……有点果冻、粘滞感」）：以前滚到头就卡住不动，右栏又没有滚动条，
@@ -11953,7 +11942,7 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
 }
 /* 名字、楼主 / 热评标签、「编辑于」收起（名字写进内容前面了）；时间放第 3 列 */
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item .author-info:is(#nsmax-lv, *):is(#nsmax-b, *),
-html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item .content-info > :not(.date-created, .nsmax-floor-edit):is(#nsmax-lv, *):is(#nsmax-b, *),
+html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item .content-info > :not(.date-created):is(#nsmax-lv, *):is(#nsmax-b, *),
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > :is(.signature, .topic-warning):is(#nsmax-lv, *):is(#nsmax-b, *) {
   display: none !important;
 }
@@ -11973,9 +11962,6 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
 }
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item .content-info :is(time, span, a):is(#nsmax-lv, *):is(#nsmax-b, *) {
   font-size: 12px !important;
-}
-html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item .nsmax-floor-edit:is(#nsmax-lv, *):is(#nsmax-b, *) {
-  margin-left: 0 !important;
 }
 /* 内容：14px、行高 1.65，段落接成一行（sb.sb .floor-box-text / .floor-box-body） */
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item > article.post-content:is(#nsmax-lv, *):is(#nsmax-b, *) {

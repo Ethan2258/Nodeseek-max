@@ -112,7 +112,7 @@
 			if (Object.keys(gm).some(matches)) GM_setValue$1(key, keep(gm));
 		}
 		// 只清可重新下载或重新统计的数据，不碰设置、备注、最近浏览、看过的帖子、我的回复、草稿和限流冷却。
-		const exact = new Set(["nsmax:members", "nsmax:image-sizes", "nsmax:telegram", "nsmax:reply-counts", "nsmax:prefetched", "nsmax:prefetch-stats", "nsmax:lottery-results", "nsmax:header-cats", "nsmax:menus-wait"]);
+		const exact = new Set(["nsmax:members", "nsmax:image-sizes", "nsmax:telegram", "nsmax:reply-counts", "nsmax:prefetched", "nsmax:prefetch-stats", "nsmax:lottery-results", "nsmax:header-cats", "nsmax:menus-wait", "nsmax:per-page"]);
 		for (const storage of [localStorage, sessionStorage]) {
 			const keys = Array.from({length: storage.length}, (_, i) => storage.key(i));
 			for (const key of keys) if (exact.has(key) || key?.startsWith("nsmax:person:") || key?.startsWith("nsmax:font:")) storage.removeItem(key);

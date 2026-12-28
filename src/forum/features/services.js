@@ -12,11 +12,18 @@
 		el.addEventListener("click", fn, { signal: ctx.signal });
 		return el;
 	}
-	// 站点「每页楼数」设置在 __config__ 里拼成 commmentPerPage（三个 m）；改过每页楼数的人，通知链接要按这个数算页（上游 NodeSeek++ 26.1030 同样修了）
+	// 站点「每页楼数」设置在 __config__ 里拼成 commmentPerPage（三个 m）；改过每页楼数的人，通知链接要按这个数算页（上游 NodeSeek++ 26.1030 同样修了）。
+	// 配置在页面最底下，列表第一帧就要画小页码：配置还没到时用上次记下的，没记过就是站点默认的 10（2026-12-28）
 	function nsmaxCommentsPerPage() {
-		const config = unsafeWindow$1.__config__;
+		const key = "nsmax:per-page", config = unsafeWindow$1.__config__;
+		const valid = (value) => Number.isSafeInteger(value) && value > 0;
 		const value = Number(config?.commmentPerPage ?? config?.commentPerPage);
-		return Number.isSafeInteger(value) && value > 0 ? value : 10;
+		let known = 0;
+		try { known = Number(localStorage.getItem(key)); } catch {}
+		if (!valid(known)) known = 10;
+		if (!valid(value)) return known;
+		if (value !== known) try { localStorage.setItem(key, String(value)); } catch {}
+		return value;
 	}
 	// 消息中心标完已读后把新的未读数发到这里，别的标签页的资料卡角标马上跟着清零，不用等下一分钟的轮询（上游 NodeSeek++ 26.1030）
 	var nsmaxUnreadChannel = (uid) => `nspp:unread:${location.host}:${uid}`;
