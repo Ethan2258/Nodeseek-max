@@ -167,8 +167,11 @@ for(const engine of engines) {
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...mobile(),html:P.postPage({mobile:true})});
   try {
    await ready(page);await page.evaluate(()=>{document.documentElement.style.scrollBehavior="auto";const editor=document.querySelector(".md-editor");window.scrollTo(0,editor.getBoundingClientRect().top+scrollY-100);});
-   const result=await page.evaluate(()=>{const editor=document.querySelector(".md-editor"),rect=editor.getBoundingClientRect();const native=Element.prototype.scrollIntoView;let called=null;Element.prototype.scrollIntoView=function(options){called=options;};Object.defineProperty(window,"visualViewport",{configurable:true,value:{height:180,offsetTop:0}});try{editor.scrollIntoView();return{called,top:rect.top,bottom:rect.bottom};}finally{Element.prototype.scrollIntoView=native;}});
-   assert.ok(result.top>=68&&result.bottom<844,JSON.stringify(result));assert.equal(result.called?.behavior,"auto");assert.deepEqual(errors,[]);
+   // 键盘弹出来只剩 180px，放不下整个回复框：顶端滚到顶栏下面。2026-12-28 起看最后停在哪，不再看调的是哪个滚动方法
+   const result=await page.evaluate(()=>{const editor=document.querySelector(".md-editor"),rect=editor.getBoundingClientRect();Object.defineProperty(window,"visualViewport",{configurable:true,value:{height:180,offsetTop:0}});editor.scrollIntoView();return{top:rect.top,bottom:rect.bottom,line:parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||0};});
+   assert.ok(result.top>=68&&result.bottom<844,JSON.stringify(result));
+   await page.waitForTimeout(900);
+   const top=await page.evaluate(()=>document.querySelector(".md-editor").getBoundingClientRect().top);assert.ok(Math.abs(top-result.line)<2,JSON.stringify({...result,after:top}));assert.deepEqual(errors,[]);
   } finally {await context.close();}
  });
  test(`${engine} iPhone：图片预览支持切图，大按钮关闭后恢复背景滚动`,async()=>{
