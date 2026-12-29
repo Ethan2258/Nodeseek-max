@@ -543,3 +543,12 @@ if (engines.includes("chromium")) test("站点脚本很慢：主栏先出来，�
 		}
 	} finally { await browser.close(); }
 });
+
+// 2026-12-29：刚打开浏览器时，第一次画到「四边虚线加圆角」的框，显卡要现编译一段画虚线路径的着色器，滚动停 60～110ms（Chrome 162，16 遍都停）。
+// 「图片没加载出来」的提示、「新号」标签、「展开全部 N 位」、签到日历里没到的日子以前都是这种框。单独一条边的虚线画的是直线，不用编译
+test("四边都是虚线的框一个也没有，单独一条边的虚线可以", () => {
+	const script = fs.readFileSync(process.env.NSMAX_SCRIPT_PATH || path.join(__dirname, "../nodeseek-max.user.js"), "utf8");
+	const boxes = (property) => [...script.matchAll(new RegExp(`([^{}]{0,160})\\{[^{}]*?\\b${property}:[^;{}]*\\b(?:dashed|dotted)\\b`, "g"))].map((match) => match[1].trim().slice(-120));
+	assert.ok(boxes("border-(?:top|bottom|left)").length >= 5, "先确认这条检查还认得出样式里的虚线");
+	assert.deepEqual(boxes("border(?:-style)?"), []);
+});
