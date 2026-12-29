@@ -14,15 +14,15 @@ concurrency:
 
 jobs:
   browser-tests:
-    name: Browser tests (${{ matrix.artifact }}, ${{ matrix.part }}/2)
+    name: Browser tests (${{ matrix.artifact }}, ${{ matrix.part }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         artifact: [source, minified]
-        # 测试文件按名字排好、轮流分成两份同时跑：一份跑完已经超过上面的 35 分钟
-        part: [1, 2]
+        # 测试文件按名字排好、轮流分成四份同时跑：一份跑完已经超过上面的 35 分钟，分两份时最长的一份也要 29 分钟
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
 
@@ -64,7 +64,7 @@ jobs:
         env:
           NSMAX_FONT_DIR: ${{ github.workspace }}/.fonts/package/files
           NSMAX_SCRIPT_PATH: ${{ matrix.artifact == 'minified' && format('{0}/dist/nodeseek-max.user.js', github.workspace) || '' }}
-        run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/2 "tests/*.test.cjs"
+        run: node --test --test-concurrency=1 --test-shard=${{ matrix.part }}/4 "tests/*.test.cjs"
 
   # 保留统一的 test 检查：源码和安装包都通过后，CI 才成功并触发发布。
   test:
