@@ -99,6 +99,52 @@ for (const engine of engines) test(`${engine} 帖子页看着列表下面的回�
 	} finally { await browser.close(); }
 });
 
+// Safari 一步跳到 #楼号 以后一直记着这一层：页面一重排就把人拽回去，返回时位置恢复好了又被它拽过去（2026-12-29）
+for (const engine of engines) test(`${engine} 打开带 #楼号 的帖子：滑开以后不会被拽回去（图片没下完、刷新过也一样）；从别的页返回停在离开时的地方`, async () => {
+	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	try {
+		for (const hang of [true, false]) {
+			const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1#20", {
+				html: postWith(1, 1, 30, { images: [2] }), pages: { "/page-2": listPage() }, viewport: { width: 1280, height: 900 },
+				beforeNavigate: (page) => page.context().route("https://img.example.net/**", (route) => hang ? undefined : route.fulfill({ status: 200, contentType: "image/svg+xml", body: IMAGE }))
+			});
+			try {
+				const y = () => page.evaluate(() => Math.round(scrollY));
+				const away = async (name) => {
+					await ready(page);
+					await page.waitForTimeout(700);
+					const top = await topOf(page, "20");
+					assert.ok(Math.abs(top - 72) <= 12, `${name}停在第 20 层，差 ${top - 72}px`);
+					const from = await y();
+					await page.mouse.move(600, 450);
+					await page.mouse.wheel(0, -900);
+					await page.waitForTimeout(1200);
+					const to = await y();
+					assert.ok(Math.abs(from - 900 - to) <= 60, `${name}往上滑 900：${from} → ${to}`);
+					return to;
+				};
+				await away("打开");
+				await page.reload({ waitUntil: "domcontentloaded" });
+				// Chrome 刷新时停在原来看的地方，Safari 总跳到 #楼号
+				if (engine === "chromium") await bring(page, "20", 72);
+				await away("刷新");
+				for (let i = 1; i < 4; i++) {
+					const left = await y();
+					await page.goto("https://www.nodeseek.com/page-2", { waitUntil: "domcontentloaded" });
+					await page.goBack({ waitUntil: "domcontentloaded" });
+					await ready(page);
+					await page.waitForTimeout(800);
+					assert.ok(Math.abs(await y() - left) <= 4, `图片${hang ? "没" : ""}下完，第 ${i} 次：离开时 ${left}，返回后 ${await y()}`);
+					assert.match(await page.evaluate(() => getComputedStyle(document.getElementById("20")).boxShadow), /2px 0px 0px 0px inset/, "第 20 层左边那道线还在");
+					await page.mouse.wheel(0, i % 2 ? 300 : -200);
+					await page.waitForTimeout(500);
+				}
+				assert.deepEqual(errors, []);
+			} finally { await context.close(); }
+		}
+	} finally { await browser.close(); }
+});
+
 test("webkit 手机从别的页面返回帖子：回到离开时那一层楼，上面的图片晚到也不跳", async () => {
 	if (!engines.includes("webkit")) return;
 	const browser = await webkit.launch();

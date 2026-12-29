@@ -4,7 +4,12 @@
 //   - 排第几的楼层，头像就绑 comments 第几条的人：拦下链接，弹站点自己的资料卡；列表里的头像按 data-uid 绑，同样拦下链接
 //   - 菜单的数据换了，下一个微任务才重画；重画时位置相同的按钮接着用同一个元素，只改站点自己写的那些（图标、字、点击），别人补上的 title 留着
 //   - 编辑器（window.editor）有「发布评论 / 编辑评论 / 编辑帖子」几种状态：点「编辑」整个换成原来写的，点「回复」「引用」只往后面添字、不换状态
-//   - 编辑器里写的字按帖子存成草稿（真站存在 IndexedDB），打开时晚一点放回来，提交成功就删掉；编辑提交成功后把地址改成 #楼号 再刷新。
+//   - 编辑器里写的字按帖子存成草稿（真站存在 IndexedDB，要过一会儿才落盘）：第一次改动马上存，之后 10 毫秒里的改动丢掉、不补存；编辑时写的也存在同一份里。
+//     打开时晚一点放回来（window.__draftLate：晚多少毫秒），放进去的时候总是「发布评论」状态
+//   - 提交：按钮灰着等回话（window.__saving：等多少毫秒），没成功（window.__refuse）按钮亮回来、草稿留着；成功就删掉草稿，编辑的把地址改成 #楼号 再刷新，
+//     以后点「编辑」填进来的就是改过的。
+//     成不成功都按回话来的时候的状态处理：保存编辑的回话还没来就换回「发布评论」，它去打开回话里没有的地址，到了 /NaN
+//     新回复提交成功后跳到站点给的那一页的 #楼号，还是这一页的话也要再刷新一次（window.__posted：刚发出去的是第几楼）。
 //     只有测试先设了 window.__drafts 才这样，别的测试不受上次留下的草稿影响
 //   - 配置收在页面底部的 #temp-script 里，后面一段内联脚本解出来放到 __config__，再把它删掉
 // 脚本单独一个文件，测试里可以让它晚到
@@ -27,20 +32,51 @@ const siteScript = `(() => {
 	const words = { "new-comment": "发布评论", "edit-comment": "编辑评论", "edit-discussion": "编辑帖子" };
 	let mode = "new-comment", editing = 0, shown = mode;
 	const fill = (value) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+	// 编辑主帖时最上面多一个标题框
+	const titleBox = () => {
+		document.querySelector(".title-input")?.remove();
+		if (mode !== "edit-discussion") return;
+		md.prepend(Object.assign(document.createElement("div"), { className: "title-input", innerHTML: '<input type="text" name="title" id="mde-title">' }));
+		document.getElementById("mde-title").value = __config__.postData.title;
+	};
 	// 回复框：填上「@某某 #楼号」，再把编辑器滚到眼前
 	const mention = (n) => { const row = rows()[n]; fill(input.value + "@" + row.poster.name + " #" + row.floorIndex + " "); md.scrollIntoView(); };
 	if (input) {
 		window.editor = {
-			setMode(next) { mode = next; Promise.resolve().then(() => { if (shown !== mode) submit.textContent = words[shown = mode]; }); },
+			setMode(next) { mode = next; Promise.resolve().then(() => { if (shown !== mode) { submit.textContent = words[shown = mode]; titleBox(); } }); },
 			edit(n) { editing = n; this.setMode(rows()[n].floorIndex ? "edit-comment" : "edit-discussion"); fill(rows()[n].markdown); md.scrollIntoView(); },
 			reply: mention, quote: mention
 		};
 		submit?.addEventListener("click", () => acts.push(["提交 " + mode, mode === "edit-comment" ? rows()[editing].commentId : null, input.value]));
 		if (window.__drafts) {
 			const key = "site:draft:" + __config__.postData.postId;
-			input.addEventListener("input", () => setTimeout(() => input.value ? localStorage.setItem(key, input.value) : localStorage.removeItem(key), 10));
-			setTimeout(() => { const old = localStorage.getItem(key); if (old) fill(old); }, 30);
-			submit?.addEventListener("click", () => { localStorage.removeItem(key); if (mode.startsWith("edit")) setTimeout(() => { location.hash = rows()[editing].floorIndex; location.reload(); }, 10); });
+			const old = localStorage.getItem(key), savedKey = "site:saved:" + __config__.postData.postId, saved = JSON.parse(localStorage.getItem(savedKey) || "{}");
+			for (const row of rows()) if (saved[row.floorIndex]) row.markdown = saved[row.floorIndex].text;
+			if (saved[0]) __config__.postData.title = saved[0].title;
+			if (old) setTimeout(() => fill(old), window.__draftLate || 30);
+			let busy = false;
+			input.addEventListener("input", () => {
+				if (busy) return;
+				busy = true;
+				setTimeout(() => { busy = false; }, 10);
+				const value = input.value;
+				setTimeout(() => value ? localStorage.setItem(key, value) : localStorage.removeItem(key), 5);
+			});
+			submit?.addEventListener("click", () => {
+				const sent = mode, text = input.value, title = document.getElementById("mde-title")?.value;
+				submit.disabled = true;
+				setTimeout(() => {
+					if (window.__refuse || !sent.startsWith("edit") && !window.__posted) submit.disabled = false;
+					if (window.__refuse) return;
+					localStorage.removeItem(key);
+					if (sent.startsWith("edit")) localStorage.setItem(savedKey, JSON.stringify({ ...saved, [rows()[editing].floorIndex]: { text, title } }));
+					setTimeout(() => {
+						if (mode.startsWith("edit")) { location.hash = rows()[editing].floorIndex; location.reload(); }
+						else if (sent.startsWith("edit")) location = NaN;
+						else if (window.__posted) { location = location.pathname + "#" + window.__posted; location.reload(); }
+					}, 10);
+				}, window.__saving || 0);
+			});
 		}
 	}
 	const compose = (vm, name) => { acts.push([name, vm.commentId]); if (input) editor[{ "编辑": "edit", "引用": "quote", "回复": "reply" }[name]](vm.commentArrayIndex); };
