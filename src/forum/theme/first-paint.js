@@ -1096,6 +1096,16 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			}
 		}
 	}
+	// 刷新之前点过回复框的「发送」（见 nsmaxSetupComposer），而且地址换成了新的楼号、或者就是刚编辑的那一层
+	function nsmaxJustPosted() {
+		try {
+			const saved = JSON.parse(sessionStorage.getItem("nsmax:posted") || "null");
+			sessionStorage.removeItem("nsmax:posted");
+			return !!saved && saved.path === location.pathname && Date.now() - saved.at < 12e4 && /^#\d+$/.test(location.hash) && (location.hash !== saved.hash || location.hash === "#" + saved.floor);
+		} catch {
+			return false;
+		}
+	}
 	// 进页面、跳楼层时一步到位，落地后钉住（2026-11-23）。主题给 html 设了 scroll-behavior: smooth（sb.sb 的手感），浏览器带着 #楼号
 	// 打开帖子、点本页的 #楼号 链接时也跟着「平滑」滚：从顶上慢慢滚过几千像素，路上的楼层（第 9 层以后先不排，见第 55 节）和图片一层层
 	// 变高，目标早挪走了，动画还停在出发时算好的位置——测试页（30 层、带图）落点差出 1600 多像素，要找的那一层根本不在屏幕里。
@@ -1120,12 +1130,20 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		};
 		const inputs = ["wheel", "pointerdown", "keydown", "touchstart"];
 		const loaded = () => document.readyState === "complete";
-		hold();
+		// 地址里的 #楼号 对应的元素（#/discussions 这种是站点的页内路由，#nsmax-reply 由回复框那边处理）
+		const idOf = (hash) => {
+			if (!hash || hash.length < 2 || hash.startsWith("#/") || hash === "#nsmax-reply") return "";
+			try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
+		};
+		// Safari 一步跳到 #楼号 以后会一直记着：人往上滑、页面跟着一变，它又把人拽回去；从别的页返回，位置恢复好了又被拽到 #楼号（2026-12-29，
+		// 不装脚本时没有这个问题：那时滑动不会引起重排）。慢慢滑过去的它不记，所以 Safari 带着 #楼号 时不写 auto，由下面的脚本自己一步滚到位
+		const safari = /Apple/.test(navigator.vendor), held = !(safari && idOf(location.hash));
+		if (held) hold();
 		let entered = false;
 		const enter = () => {
 			if (entered) return;
 			entered = true;
-			release();
+			if (held) release();
 			for (const type of inputs) window.removeEventListener(type, enter, true);
 		};
 		for (const type of inputs) window.addEventListener(type, enter, { capture: true, passive: true });
@@ -1133,14 +1151,10 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		if (loaded()) afterLoad();
 		else window.addEventListener("load", afterLoad, { once: true });
 		setTimeout(enter, 2e4);
-		// 地址里的 #楼号 对应的元素（#/discussions 这种是站点的页内路由，#nsmax-reply 由回复框那边处理）
-		const idOf = (hash) => {
-			if (!hash || hash.length < 2 || hash.startsWith("#/") || hash === "#nsmax-reply") return "";
-			try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
-		};
 		let keeper = null;
-		// landed：浏览器刚跳到这里（点链接那一下，同一个任务里已经跳完），按现在的位置钉；否则等浏览器跳到目标再钉
-		const keep = (hash, landed = false) => {
+		// landed：浏览器刚跳到这里（点链接那一下，同一个任务里已经跳完），按现在的位置钉；否则等浏览器跳到目标再钉。
+		// go：浏览器不一定跳过去，脚本自己滚；下面还没接完、不够长时停不到位，加载完之前每次都重新对齐
+		const keep = (hash, landed = false, go = false) => {
 			const id = idOf(hash);
 			keeper?.stop();
 			if (!id || typeof ResizeObserver !== "function") return;
@@ -1186,6 +1200,10 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			const check = () => {
 				const rect = measure();
 				if (!rect) return;
+				if (go && !(armed && loaded())) {
+					target.scrollIntoView({ block: "start", behavior: "instant" });
+					return arm(target.getBoundingClientRect(), true);
+				}
 				if (!armed) return arm(rect);
 				const abs = rect.top + scrollY;
 				if (Math.abs(abs - lastAbs) < 1) {
@@ -1217,8 +1235,37 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			if (rect) arm(rect, true);
 			else requestAnimationFrame(() => requestAnimationFrame(moved));
 		};
-		// 带着 #楼号 打开（刷新、前进后退时浏览器按原来的位置恢复，不钉）
-		if (navigationType === "navigate" && idOf(location.hash)) keep(location.hash);
+		// 带着 #楼号 打开（刷新、前进后退时浏览器按原来的位置恢复，不钉）。Safari 到整页解析完才跳过去，先画出来的是帖子开头：脚本自己先滚
+		if (navigationType === "navigate" && idOf(location.hash)) keep(location.hash, false, safari);
+		// 发出回复、保存编辑以后（2026-12-28）：站点把地址改成那一层的 #楼号 再刷新这一页。Chrome 刷新时恢复写字时的位置，
+		// 刚发的、刚改的那一层常在屏幕外面（复刻真站：新回复差 700 多像素）。这一次停在那一层，不恢复；加载完或者离开时改回去，
+		// 以后返回这一页照样恢复。Safari 不管谁刷新都停在 #楼号；它没加载完就离开时不发 pagehide，早改了就改不回去，到加载完那一刻才恢复，那时再改
+		else if (navigationType === "reload" && (nsmaxJustPosted() || safari && idOf(location.hash))) {
+			if (!loaded()) {
+				const before = history.scrollRestoration;
+				const set = (value) => { history.scrollRestoration = value; }, back = () => set(before);
+				if (!safari) set("manual");
+				window.addEventListener("load", () => {
+					set("manual");
+					setTimeout(back, 100);
+				}, { once: true });
+				window.addEventListener("pagehide", back, { once: true });
+			}
+			keep(location.hash, false, true);
+		}
+		// Safari 返回：整页解析完，它又从恢复好的位置往 #楼号 滑过去。什么时候恢复、什么时候起步都不一定，滑起来再停会差几像素，也有停不住的时候。
+		// 解析完那一刻把那一层的 id 拿开（挂在 window 上，别的监听先跑完），它找不到就不滑，马上放回去。
+		// 这样它也不认 :target 了，左边那道线改用 data-nsmax-target 画
+		else if (navigationType === "back_forward" && !held) window.addEventListener("DOMContentLoaded", () => {
+			const id = idOf(location.hash), target = document.getElementById(id), back = () => { target.id ||= id; };
+			if (!target) return;
+			target.removeAttribute("id");
+			target.setAttribute("data-nsmax-target", "");
+			window.addEventListener("hashchange", () => target.removeAttribute("data-nsmax-target"), { once: true });
+			setTimeout(back, 0);
+			requestAnimationFrame(back);
+			window.addEventListener("load", back, { once: true, capture: true });
+		}, { once: true });
 		// 点本页的锚点（楼号、引用里的 #12、「我的回复」）：这一下一步到位，落地后同样钉住
 		document.addEventListener("click", (event) => {
 			if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

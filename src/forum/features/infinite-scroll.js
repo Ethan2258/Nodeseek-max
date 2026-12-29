@@ -3,13 +3,14 @@
 	// 先记下视口三成高处的那个元素，接完、整理完按它的位移滚回去；返回 undefined 表示没找到可以对齐的元素。
 	// 只认列表里面或列表上面的元素：看着列表下面的「加载下一页」、页码、回复框时，接上来的楼层本来就该把它们往下推，
 	// 跟着它们滚的话新楼层全到了视口上方，按钮还在原处，马上又接下一页，一路接到最后一页
-	function nsmaxReadingPoint(list) {
+	// writing：正在写回复、改自己写过的（自己点了「加载下一页」才会这时候接）。看的是列表下面的回复框，它留在原处
+	function nsmaxReadingPoint(list, writing) {
 		const main = document.querySelector("#nsk-body-left");
 		if (!main || !list) return;
-		const box = main.getBoundingClientRect();
-		const el = document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
+		const box = main.getBoundingClientRect(), editor = writing && main.querySelector(".md-editor"), rect = editor && !list.contains(editor) && editor.getBoundingClientRect();
+		const el = rect && rect.bottom > 0 && rect.top < innerHeight ? editor : document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
 		// 包着列表的外层（量到的是空白处）也不要：它的顶不会动，跟着它对齐等于没对齐
-		if (!el || !main.contains(el) || !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
+		if (!el || !main.contains(el) || el !== editor && !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
 		const top = el.getBoundingClientRect().top;
 		// 这里自己滚到的位置：之后 scrollY 对不上，就是人在滚（手指拖着、惯性还在滑）或浏览器自己补过了，马上撒手
 		let expected = scrollY;
@@ -57,7 +58,7 @@
 		const autoLimit = comments ? Infinity : 3;
 		let autoLoads = 0;
 		const replying = () => comments && (document.documentElement.hasAttribute("data-nsmax-hold-pages") || document.documentElement.hasAttribute("data-nsmax-composing"));
-		let loading;
+		let loading, byHand = false;
 		// 预取（2026-10-19）：以前滚到最底下、按钮露出来才开始取下一页，整页下完、解析完才接上，每翻一页都要停下来等。
 		// 现在当前页一接上就在后台把下一页取好（只取一页、不接到页面上），离底部还有一屏多（PREFETCH_MARGIN）时就接上
 		const PREFETCH_MARGIN = 1200;
@@ -172,6 +173,7 @@
 			const url = new URL(next, location.href);
 			if (url.origin !== location.origin) return;
 			busy = true;
+			byHand = manual;
 			loading = new AbortController();
 			button.disabled = true;
 			button.setAttribute("aria-busy", "true");
@@ -266,7 +268,7 @@
 					await nsmaxNextPaint();
 					if (ctx.signal.aborted) return;
 					const started = performance.now();
-					const keep = comments ? nsmaxReadingPoint(list) : null;
+					const keep = comments ? nsmaxReadingPoint(list, replying()) : null;
 					const sliceNodes = [];
 					const maxRows = comments ? Infinity : 15;
 					const budget = comments ? 8 : 6;
@@ -285,7 +287,7 @@
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
 					if (!comments) nsmaxAppendedNodes.add(targetPager);
-					const keep = comments ? nsmaxReadingPoint(list) : null;
+					const keep = comments ? nsmaxReadingPoint(list, replying()) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
 					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）
@@ -358,7 +360,8 @@
 		document.addEventListener("nspp:reply-state", () => {
 			if (replying()) {
 				observer.disconnect();
-				loading?.abort();
+				// 自己点的「加载下一页」接着加载（2026-12-29）：以前一起停掉，按钮变回「加载下一页」，要再点一次
+				if (!byHand) loading?.abort();
 			} else if (next && !paused) observer.observe(button);
 		}, { signal: ctx.signal });
 		if (!comments && document.readyState !== "loading" && !list.children.length) finishList(location.href);

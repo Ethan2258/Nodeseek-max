@@ -4677,6 +4677,8 @@
 	// 编辑自己的楼层、主帖的回复 / 直达底部之前也先放回去。手机上也这样挪（2026-12-27）：以前留给早就去掉的悬浮回复框，手机上点「回复」
 	// 是一路滑到页面底部去找回复框，路上自动接上来的下一页又把它顶出屏幕，人停在半路
 	var NSMAX_MENTION_ONLY = /^\s*(?:@\S+(?:\s+(?:#\d+|\[#\d+\]\([^)\s]*\)))?\s*)+$/;
+	// 每个都带楼号的：点「回复」自动填的都是这样
+	var NSMAX_FLOOR_ONLY = /^\s*(?:@\S+\s+(?:#\d+|\[#\d+\]\([^)\s]*\))\s*)+$/;
 	var NSMAX_FLOOR_MENTION = /(?:^|\s)@\S+\s+(?:#\d+(?!\d)|\[#\d+\]\()/;
 	var nsmaxComposer = null;
 	// 提交按钮上的字（2026-10-18 第七批）：没 @ 人是「回复楼主」；回复框挂在某一层下面时，@ 的是层主写「回复层主」，
@@ -4725,6 +4727,32 @@
 		if (!input) return;
 		Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
 		input.dispatchEvent(new Event("input", { bubbles: true }));
+	}
+	// 编辑到一半的记录（2026-12-29）。站点一个帖子只存一份草稿，编辑时存的就是改到一半的字：点页码、刷新、关掉再开，这些字都回到「发表回复」的框里，
+	// 发出去变成一条新回复，编辑之前写到一半的回复也没了。所以按帖子另记一份：
+	//   reply 编辑之前写到一半的回复；floor 正在改哪一层；edits 每一层没保存的修改（base 原文、text 改到的字、more 主帖的标题和阅读限制）；
+	//   near 站点的草稿里现在会是什么：它落盘要一会儿，还会漏掉几次（见 put），所以最后 30 次改动的样子都算，只记指纹；
+	//   state：editing 正在改，saving 点了保存，dropped 不改了，left 回复已经放回去、只剩没保存的修改
+	// 最多记 10 篇，留 7 天
+	var NSMAX_EDITS_KEY = "nsmax:edits";
+	function nsmaxReadEdits() {
+		try {
+			return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(NSMAX_EDITS_KEY) || "{}")).filter(([, record]) => Date.now() - record.at < 6048e5));
+		} catch {
+			return {};
+		}
+	}
+	function nsmaxWriteEdits(topic, record) {
+		const { [topic]: old, ...others } = nsmaxReadEdits(), at = Date.now();
+		const all = Object.entries(record ? { ...others, [topic]: { ...record, at } } : others).sort((a, b) => a[1].at - b[1].at).slice(-10);
+		nsmaxLocalWrite(NSMAX_EDITS_KEY, all.length ? Object.fromEntries(all) : void 0);
+		return at;
+	}
+	// 一段字的指纹：字数加散列
+	function nsmaxTextKey(text) {
+		let hash = 0;
+		for (let i = 0; i < text.length; i++) hash = hash * 31 + text.charCodeAt(i) | 0;
+		return text.length + ":" + hash;
 	}
 	function nsmaxSetupComposer(ctx) {
 		if (nsmaxComposer?.host.isConnected || !/^\/post-\d+/.test(location.pathname)) return nsmaxComposer;
@@ -4839,16 +4867,23 @@
 			submit.after(cancel);
 			return cancel;
 		};
-		const clearMentions = () => {
-			if (NSMAX_MENTION_ONLY.test(nsmaxEditorValue(md))) nsmaxSetEditorValue(md, "");
+		// 点「回复」自动填、后面还没写字的「@某某 #楼号」去掉。before：点「回复」之前已经写了的字
+		// （2026-12-29：以前框里先写了字的，取消回复、换一层回复以后，前面那个「@某某」还留着，发出去会提醒他）。
+		// quoting：要引用，不带楼号的「@admin 」（刚点过「举报」）、自己打的「@某某」留着，引用的内容接在后面
+		let before = "";
+		const clearMentions = (quoting = false) => {
+			const now = nsmaxEditorValue(md);
+			const text = before && now.startsWith(before) && NSMAX_FLOOR_ONLY.test(now.slice(before.length)) ? before : now;
+			const left = (quoting ? NSMAX_FLOOR_ONLY : NSMAX_MENTION_ONLY).test(text) ? "" : text;
+			if (left !== now) put(left);
 		};
 		const refresh = () => {
 			md.querySelector(".CodeMirror")?.CodeMirror?.refresh();
 			nsmaxSyncEditorMode();
 		};
-		const restore = (clear) => {
+		const restore = (clear, quoting) => {
 			releasePages();
-			if (clear) clearMentions();
+			if (clear) clearMentions(quoting);
 			for (const floor of document.querySelectorAll("li.content-item[data-nsmax-replying]")) floor.removeAttribute("data-nsmax-replying");
 			if (!host.hasAttribute("data-nsmax-inline")) return;
 			if (home.isConnected) home.after(host);
@@ -4886,7 +4921,72 @@
 			nsmaxSyncEditorMode();
 			return (md.getAttribute("data-nsmax-editor-mode") || "").startsWith("edit");
 		};
-		const written = () => [nsmaxEditorValue(md), ...Array.from(md.querySelectorAll("#mde-title, #rank"), (el) => el.value)].join("\n");
+		// 编辑主帖时还有标题和阅读限制
+		const extras = () => Array.from(md.querySelectorAll("#mde-title, #rank"));
+		const written = () => [nsmaxEditorValue(md), ...extras().map((el) => el.value)].join("\n");
+		// 改到一半的内容随时记下来（见 NSMAX_EDITS_KEY）。recording：这一页最后一次读写记录的时间，别的标签页后来又改过的不去动它
+		const topic = location.pathname.match(/\d+/)[0];
+		let recent = [], noted = null, recording = 0, settling = 0, recovering = null, placed = "", fresh = 0, storing = 0;
+		const keepEdit = (state) => {
+			if (!edited) return;
+			const edits = { ...nsmaxReadEdits()[topic]?.edits };
+			if (state === "dropped" || written() === opened) delete edits[edited.id];
+			else edits[edited.id] = { base: opened, text: nsmaxEditorValue(md), more: extras().map((el) => el.value) };
+			recording = nsmaxWriteEdits(topic, { state, floor: edited.id, reply: drafted, near: recent, edits });
+		};
+		// 站点的草稿已经是框里的字了：只留没保存的修改
+		const settle = (saved) => {
+			clearTimeout(settling);
+			settling = 0;
+			recovering = null;
+			const record = nsmaxReadEdits()[topic];
+			if (record?.at !== recording) return;
+			if (saved === true) delete record.edits[record.floor];
+			nsmaxWriteEdits(topic, Object.keys(record.edits).length ? { state: "left", edits: record.edits } : null);
+		};
+		// 换掉框里的字，正在写的话光标还在最后。站点存草稿时，一次改动马上存，之后 10 毫秒里的丢掉、不补存。
+		// 它用定时器数这 10 毫秒，页面忙的时候会晚到；这里也用定时器，排在它后面（fresh：还在这一段里）
+		const put = (text) => {
+			placed = text;
+			clearTimeout(fresh);
+			fresh = setTimeout(() => { fresh = 0; }, 15);
+			nsmaxSetEditorValue(md, text);
+			if (md.contains(document.activeElement)) md.querySelector(".CodeMirror")?.CodeMirror?.setCursor(1e6, 0, { scroll: false });
+		};
+		const wanted = () => {
+			const now = nsmaxEditorValue(md);
+			return recovering ? recovering(now) : now;
+		};
+		// 框里的字变了（人写的、站点放进来的都算）
+		const typed = () => {
+			const now = nsmaxEditorValue(md);
+			// 脚本刚换过字，站点接着又添了（「@某某」、放回来的草稿），或者放回来的是改到一半的字：隔 20 毫秒照该有的样子再放一遍，草稿里才是它
+			if (wanted() !== now || fresh && now !== placed) {
+				clearTimeout(storing);
+				storing = setTimeout(() => put(wanted()), 20);
+			}
+			if (recovering) return;
+			if (opened === null) {
+				// 刚从「编辑」换回来，记录还在：里面写到一半的回复跟着改
+				const record = settling && nsmaxReadEdits()[topic];
+				if (record?.at === recording) recording = nsmaxWriteEdits(topic, { ...record, reply: now });
+				return;
+			}
+			if (noted === written()) return;
+			noted = written();
+			const key = nsmaxTextKey(now);
+			if (now) recent = [...recent.filter((one) => one !== key), key].slice(-30);
+			keepEdit("editing");
+		};
+		md.addEventListener("input", (event) => {
+			if (event.target instanceof Element && event.target.matches("#mde-title, #rank")) typed();
+		}, { signal: ctx.signal });
+		// 保存还在路上（站点只有这时候才把按钮灰掉）：换了状态，它按新回复去处理保存的回话，跳到不存在的 /NaN，写到一半的回复也没了
+		const busy = () => {
+			if (!md.querySelector("button.submit")?.disabled) return false;
+			nsmaxToast(editing() ? "正在保存，等保存好了再点" : "正在发送，等发出去了再点");
+			return true;
+		};
 		// 有没保存的修改时返回 false，问过、答应放弃了再做 then
 		const mayDrop = (then) => {
 			if (!editing() || opened !== null && written() === opened) return true;
@@ -4900,41 +5000,75 @@
 			else if (window.confirm(options.title + options.subtitle)) drop();
 			return false;
 		};
-		// 点了「编辑」：记下编辑之前写到一半的回复（只有自动填的「@某某 #楼号」不算）。站点把原来写的填进来以后再记一份，看后来改没改过
+		// 点了「编辑」：记下编辑之前写到一半的回复（只有自动填的「@某某 #楼号」不算）。站点把原来写的填进来以后再记一份，看后来改没改过；
+		// 这一层上次改到一半没保存、原文没变，就接着上次的
 		const startEdit = (floor) => {
-			if (!editing()) {
+			if (editing()) keepEdit("dropped");
+			else {
 				clearMentions();
-				drafted = nsmaxEditorValue(md);
+				drafted = wanted();
+				settle();
 			}
 			edited = floor;
-			opened = null;
+			opened = noted = null;
 			setTimeout(() => {
+				const last = nsmaxReadEdits()[topic]?.edits[floor.id];
 				opened = written();
+				typed();
+				if (last?.base === opened) {
+					extras().forEach((el, i) => {
+						el.value = last.more[i];
+						el.dispatchEvent(new Event(el.localName === "select" ? "change" : "input", { bubbles: true }));
+					});
+					put(last.text);
+					nsmaxToast("接着上次没保存的修改；不要的话点「取消编辑」");
+				}
 				nsmaxSyncEditorMode();
 			}, 0);
 		};
-		// 保存成功以后站点刷新整页、删掉它存的草稿，编辑之前写到一半的回复也跟着没了（2026-12-28）：点「保存」时记在这个标签页里，刷新以后放回去。
-		// 等站点先放它自己的草稿，框空着才放；没保存成、框里是改到一半的字时先留着，最多留 10 分钟
-		const keptKey = "nsmax:kept:" + location.pathname.match(/\d+/)[0];
-		const forget = () => { try { sessionStorage.removeItem(keptKey); } catch {} };
+		// 点了「发送」「保存」：记下来，刷新回来停在新的那一层、刚改的那一层上（见 first-paint.js 的 nsmaxJustPosted）。发出去的回复不用再放回来
 		md.addEventListener("click", (event) => {
-			if (!drafted.trim() || !(event.target instanceof Element) || !event.target.closest("button.submit, button[type='submit']") || !editing()) return;
-			try { sessionStorage.setItem(keptKey, JSON.stringify({ text: drafted, at: Date.now() })); } catch {}
+			if (!(event.target instanceof Element) || !event.target.closest("button.submit, button[type='submit']")) return;
+			const edit = editing();
+			try {
+				sessionStorage.setItem("nsmax:posted", JSON.stringify({ path: location.pathname, hash: location.hash, floor: edit ? edited?.id : null, at: Date.now() }));
+			} catch {}
+			if (edit) keepEdit("saving");
+			else settle();
 		}, { capture: true, signal: ctx.signal });
-		try {
-			const kept = JSON.parse(sessionStorage.getItem(keptKey) || "null");
-			if (kept) setTimeout(() => {
-				if (ctx.signal.aborted || Date.now() - kept.at < 6e5 && nsmaxEditorValue(md).trim()) return;
-				forget();
-				if (Date.now() - kept.at < 6e5) nsmaxSetEditorValue(md, String(kept.text));
-			}, 800);
-		} catch {}
-		// 离开这一页之前先等一下：站点隔 10 毫秒才把输入框里的字存成草稿。刚从「编辑」换回来就走、下一页又早就取好的话，
-		// 到了那一页，放回来的是改到一半的内容（Safari 内核实测，2026-12-28）
-		const afterDraft = (go) => switched ? void setTimeout(go, 100) : go();
+		// 上次编辑到一半就离开了，或者刚保存完：框空着就把写到一半的回复放回去；站点随后（3 秒内）放回来的草稿要是改到一半的字，也换成它
+		const recover = (record) => {
+			const stale = new Set(record.near), arriving = nsmaxReplyArrival;
+			let mine = record.reply, saved = record.state === "saving";
+			recording = record.at;
+			const tell = () => {
+				const half = !saved && record.edits[record.floor];
+				if (half) nsmaxToast((record.floor === "0" ? "主帖" : `第 ${record.floor} 楼`) + "改到一半没保存，到那里点「编辑」接着改");
+				else if (mine.trim() && !arriving) nsmaxToast("已恢复未发出的草稿");
+			};
+			const note = (change) => { recording = nsmaxWriteEdits(topic, record = { ...record, ...change }); };
+			// 框里现在是 now，该是什么
+			recovering = (now) => {
+				if (now === mine) return mine;
+				// 人接着写的、清掉的：照样记着，这一会儿又刷新的话放回来的是最后的样子
+				if (!stale.has(nsmaxTextKey(now))) note({ reply: mine = now });
+				// 草稿还在，就是没保存成
+				else if (saved) {
+					saved = false;
+					note({ state: "editing" });
+					tell();
+				}
+				return mine;
+			};
+			if (mine && !nsmaxEditorValue(md).trim()) put(mine);
+			else typed();
+			setTimeout(tell, 0);
+			settling = setTimeout(() => settle(saved), 3000);
+		};
 		// 能接着写回复了返回 true；要先问一句的返回 false，答应了再做 then
 		const asReply = (then) => {
 			if (!editing()) return true;
+			if (busy()) return false;
 			// 换不了状态（站点改版）就直说，不先问放不放弃（2026-12-28）：以前答应放弃了才说换不了，后面再改的字也不问了
 			if (!nsmaxSetEditorState()) {
 				nsmaxToast("正在编辑，换不回「回复」：先保存修改，或者刷新页面", { error: true });
@@ -4942,10 +5076,12 @@
 			}
 			if (!mayDrop(then)) return false;
 			nsmaxSetEditorState("new-comment");
-			forget();
-			nsmaxSetEditorValue(md, drafted);
-			drafted = "";
+			// 站点的草稿要过一会儿才换过来。这时候就离开的话，下一页按记录再换；1 秒以后用不着了
+			keepEdit("dropped");
+			settling = setTimeout(settle, 1000);
 			opened = null;
+			put(drafted);
+			drafted = "";
 			switched = true;
 			setTimeout(() => {
 				switched = false;
@@ -4954,10 +5090,11 @@
 			return true;
 		};
 		let focusTimer = 0;
-		const moveTo = (floor) => {
+		const moveTo = (floor, quoting) => {
 			if (!floor) return;
 			releasePages();
-			clearMentions();
+			clearMentions(quoting);
+			before = nsmaxEditorValue(md);
 			if (floor.lastElementChild !== host) floor.append(host);
 			host.setAttribute("data-nsmax-inline", "");
 			for (const other of document.querySelectorAll("li.content-item[data-nsmax-replying]")) if (other !== floor) other.removeAttribute("data-nsmax-replying");
@@ -4996,19 +5133,14 @@
 				const link = action.matches("a[href]");
 				if (link && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
 				if (!asReply(() => action.click())) return stop();
-				if (link && switched) {
-					stop();
-					afterDraft(() => action.click());
-					return;
-				}
 				const floor = action.closest("#nsk-body-left ul.comments > li.content-item");
-				if (floor) moveTo(floor);
+				if (floor) moveTo(floor, action.title === "引用");
 				return;
 			}
 			// 主帖那个「编辑」胶囊点了就是点站点自己的「编辑」，只认后面这一下，不然问两遍
 			const edit = target.closest(".menu-item[data-nsmax-action='edit']");
 			if (!edit) return;
-			if (!mayDrop(() => edit.click())) return stop();
+			if (busy() || !mayDrop(() => edit.click())) return stop();
 			startEdit(edit.closest(".content-item"));
 			restore(false);
 		}, { capture: true, signal: ctx.signal });
@@ -5023,8 +5155,13 @@
 			}
 			leave();
 		}, { signal: ctx.signal });
-		const composer = nsmaxComposer = { host, md, moveTo, restore, reveal, editing, asReply, afterDraft, cancelEdit, dispose: () => lifetime.abort() };
+		const composer = nsmaxComposer = { host, md, moveTo, restore, reveal, editing, asReply, cancelEdit, typed, recovering: () => !!recovering, dispose: () => lifetime.abort() };
+		const record = nsmaxReadEdits()[topic];
+		if (record && record.state !== "left" && !editing()) recover(record);
 		ctx.signal.addEventListener("abort", () => {
+			clearTimeout(settling);
+			clearTimeout(storing);
+			recovering = null;
 			if (host.isConnected) restore(false);
 			home.remove();
 			stopReveal?.();
@@ -5072,7 +5209,9 @@
 		return Math.max(1, Number.isFinite(total) ? total : 0, pager);
 	}
 	function nsmaxLoadedPage() {
-		const current = Number(document.querySelector("#nsk-body-left .post-bottom-pager :is(.pager-cur, [aria-current='page'], [data-nsmax-pg-cur])")?.textContent.trim());
+		// 站点给每个页码链接都写了 aria-current="page"（2026-12-29），当前页那一格不是链接。以前取到的总是第一个页码「1」：
+		// 打开的就是最后一页时以为后面还有，去打开同一个地址，点了没反应
+		const current = Number(document.querySelector("#nsk-body-left .post-bottom-pager :is(.pager-cur, [aria-current='page']:not(a), [data-nsmax-pg-cur])")?.textContent.trim());
 		return current || Number(location.pathname.match(/^\/post-\d+-(\d+)/)?.[1]) || 1;
 	}
 	function nsmaxFocusReplyBox(smooth = true) {
@@ -5105,9 +5244,7 @@
 			try {
 				if (text.trim()) sessionStorage.setItem("nsmax:carry:" + id, JSON.stringify({ text, at: Date.now() }));
 			} catch {}
-			const go = () => location.assign(`/post-${id}-${last}${NSMAX_REPLY_HASH}`);
-			if (nsmaxComposer) nsmaxComposer.afterDraft(go);
-			else go();
+			location.assign(`/post-${id}-${last}${NSMAX_REPLY_HASH}`);
 			return;
 		}
 		nsmaxFocusReplyBox();
@@ -6736,7 +6873,7 @@ function nsmaxTagStructure() {
 
 			// 三个都先把前面点别的楼层「回复」留下、还没写字的「@某某 #楼号」去掉：这次对的是楼主
 			actions.querySelector(".nsmax-op-quote").addEventListener("click", nsmaxAsReply(() => {
-				nsmaxComposer?.restore(true);
+				nsmaxComposer?.restore(true, true);
 				const nativeQuote = opPost.querySelector(".comment-menu [title='引用'], .comment-menu [data-nsmax-compact-action][title='引用']");
 				if (nativeQuote) {
 					nativeQuote.click();
@@ -6770,7 +6907,8 @@ function nsmaxTagStructure() {
 				if (!md) return;
 				nsmaxComposer?.restore(true);
 				const value = nsmaxEditorValue(md);
-				if (!/(^|\s)@admin\b/.test(value)) nsmaxSetEditorValue(md, value.trim() ? `@admin ${value}` : "@admin ");
+				// 开头是引用、列表、标题这些的另起一段：接在「@admin」后面它们就不成格式了（2026-12-29）
+				if (!/(^|\s)@admin\b/.test(value)) nsmaxSetEditorValue(md, value.trim() ? `@admin ${/^\s*(?:[>#*+|\`-]|\d+[.)])/.test(value) ? "\n\n" : ""}${value}` : "@admin ");
 				nsmaxFocusReplyBox();
 			}));
 
@@ -9346,6 +9484,7 @@ function nsmaxTagStructure() {
 				// 写了字时状态字换成「已写 N 字」（2026-10-23），清空回到「说两句」；提交中、已回复照旧。
 				// 回复某一层时开头站点填的「@某某 [#楼号](链接)」不算字（以前一点回复就显示「已写 57 字」），状态字写「回复 #楼号」
 				const syncDraft = () => {
+					if (isPost) nsmaxComposer?.typed();
 					const value = (cm ? cm.getValue() : input?.value || "").trim();
 					const mention = isPost ? nsmaxReplyMention(value) : null;
 					const typed = mention ? mention.rest : value;
@@ -9366,7 +9505,7 @@ function nsmaxTagStructure() {
 					};
 					let announced = false;
 					const announce = () => {
-						if (announced || touched || nsmaxReplyArrival || carried() || !(cm ? cm.getValue() : input?.value || "").trim()) return;
+						if (announced || touched || nsmaxReplyArrival || carried() || nsmaxComposer?.recovering() || !(cm ? cm.getValue() : input?.value || "").trim()) return;
 						announced = true;
 						nsmaxToast("已恢复未发出的草稿");
 					};

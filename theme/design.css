@@ -11917,6 +11917,7 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies >
   border-top: 0 !important;
 }
 /* 被链接到的那一条（#楼号）：sb.sb .floor-box-item.post-highlight——品牌浅底 */
+html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item[data-nsmax-target]:is(#nsmax-lv, *):is(#nsmax-b, *),
 html[data-nsmax-theme] #nsk-body-left .nsmax-floor-box > .nsmax-nested-replies > li.content-item:target:is(#nsmax-lv, *):is(#nsmax-b, *) {
   margin: 4px -6px !important;
   padding-inline: 6px !important;
@@ -18454,6 +18455,10 @@ html[data-nsmax-theme]:not([data-nsmax-touch]) #nsk-body-left ul.comments > li.c
 html[data-nsmax-theme] #nsk-body-left ul.comments > li.content-item:target:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
   box-shadow: inset 2px 0 0 var(--brand), inset 0 0 0 100vmax var(--nsmax-land) !important;
   animation: nsmax-land 1.6s ease-out 0.15s both;
+}
+/* Safari 从别的页返回时不让它认 #楼号（见 nsmaxCalmEntryScroll），左边那道线照样画，不再亮一下 */
+html[data-nsmax-theme] #nsk-body-left ul.comments > li.content-item[data-nsmax-target]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  box-shadow: inset 2px 0 0 var(--brand) !important;
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-nsmax-theme] #nsk-body-left ul.comments > li.content-item > [data-nsmax-inline]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *),
