@@ -144,6 +144,8 @@ function sitePage(html, { comments = {}, card = false } = {}) {
 	// <head> 里留一段空脚本：真站这里也有脚本，解析器走到它会停一下，测试里的脚本才赶在 <body> 出现之前跑起来
 	let out = html.replace(head, "<script></script>").replace(/<div class="comment-menu">(?:<div class="menu-item"[^>]*>[\s\S]*?<\/span><\/div>)+<\/div>/g, '<div class="comment-menu-mount"></div>');
 	if (card) out = out.replace(userCardHtml, () => `<div id="usercard-me" class="skeleton"></div><template id="site-user-card">${userCardHtml}</template>`);
+	// 真站的输入框是脚本建的，返回时浏览器没有东西可以回填；这里写在页面里，要关掉
+	out = out.replace('<textarea placeholder="说点什么…"', '<textarea autocomplete="off" placeholder="说点什么…"');
 	return out.replace("</body>", () => `${setter}<script src="${SCRIPT_URL}"></script></body>`);
 }
 // before：站点脚本到之前要做的事（等一会儿、量位置）；这期间页面解析停在这个脚本上。不给就马上到。change：把脚本改一改再给（站点改版以后的样子）
