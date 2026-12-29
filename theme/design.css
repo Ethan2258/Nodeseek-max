@@ -5655,7 +5655,7 @@ html[data-nsmax-theme] .nsmax-person-pop .nsmax-person-role[data-tone="danger"] 
 }
 
 /* 活跃度标签（见 ui-runtime nsmaxActivity）：个人主页名字后面、悬停资料卡、帖子作者栏，和头衔同一套 18px 胶囊。
-   颜色从冷到热：潜水灰、佛系蓝、正常绿、活跃青、话痨黄、肝帝浅红、人机实心红；新号虚线框，副标签（高产楼主等）细线框 */
+   颜色从冷到热：潜水灰、佛系蓝、正常绿、活跃青、话痨黄、肝帝浅红、人机实心红；新号只有细线框、没有底色，副标签（高产楼主等）细线框 */
 html[data-nsmax-theme] .nsmax-activity-tag {
   display: inline-flex !important;
   flex: none !important;

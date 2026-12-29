@@ -1255,7 +1255,8 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 		}
 		// Safari 返回：整页解析完，它又从恢复好的位置往 #楼号 滑过去。什么时候恢复、什么时候起步都不一定，滑起来再停会差几像素，也有停不住的时候。
 		// 解析完那一刻把那一层的 id 拿开（挂在 window 上，别的监听先跑完），它找不到就不滑，马上放回去。
-		// 这样它也不认 :target 了，左边那道线改用 data-nsmax-target 画
+		// 这样它也不认 :target 了，左边那道线改用 data-nsmax-target 画。
+		// Chrome 不用管，也不能照搬：完整版恢复了位置就不再去 #楼号；它靠元素的 id 找回离开时看的那一段，id 正好拿开时按旧高度滚，会停偏（2026-12-29）
 		else if (navigationType === "back_forward" && !held) window.addEventListener("DOMContentLoaded", () => {
 			const id = idOf(location.hash), target = document.getElementById(id), back = () => { target.id ||= id; };
 			if (!target) return;
