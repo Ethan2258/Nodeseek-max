@@ -116,7 +116,9 @@ const apiResponses = {
 	] }
 };
 
-// options：额外的启动参数，比如 { ignoreDefaultArgs: ["--hide-scrollbars"] } 让滚动条真的画出来
+// options：额外的启动参数，比如 { ignoreDefaultArgs: ["--hide-scrollbars"] } 让滚动条真的画出来。
+// { channel: "chromium" }：用完整版 Chrome。GitHub 上默认起的是精简版（headless shell），带着 #楼号 的页面刷新、返回时，图片还没下完它就常跳到
+// #楼号，不恢复位置：不装脚本 24 次里也有 9 次；完整版（用户用的）72 次一次也没有（2026-12-29，两种都是 160.0.8195.19）。看「返回、刷新停在哪」的测试都用它
 async function launch(options = {}) {
 	// NSMAX_CHROMIUM：本地没有 Playwright 自带的 Chromium 时，指向已安装的 Chrome / Edge 可执行文件
 	const candidates = [

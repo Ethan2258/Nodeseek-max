@@ -323,8 +323,8 @@ for (const engine of engines) {
 			assert.ok(s.head.length <= 2 && /43/.test(s.head.at(-1)), JSON.stringify(s));
 			assert.equal(s.views.length, 1, "换成准确数时，左边的浏览数不挪：" + JSON.stringify(s));
 			// 不挪也不留空：数字的右边和标题栏内容的右边对齐（下限多出来的「+」伸到右边留白里）
-			const edge = await page.evaluate(() => { const title = document.querySelector(".nsk-post > .post-title"), words = document.createRange(); words.selectNodeContents(document.querySelector(".nsmax-post-stats .nsmax-post-stat-item:last-child > span")); return title.getBoundingClientRect().right - parseFloat(getComputedStyle(title).paddingRight) - words.getBoundingClientRect().right; });
-			assert.ok(near(edge, 0, 1), "回复数和标题栏右边对齐，差 " + edge);
+			const edge = await page.evaluate(() => { const title = document.querySelector(".nsk-post > .post-title"), words = document.createRange(); words.selectNodeContents(document.querySelector(".nsmax-post-stats .nsmax-post-stat-item:last-child > span")); const style = getComputedStyle(title); return title.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) - words.getBoundingClientRect().right; });
+			assert.ok(near(edge, 0), "回复数和标题栏右边对齐，差 " + edge);
 		});
 	});
 
@@ -547,8 +547,9 @@ if (engines.includes("chromium")) test("站点脚本很慢：主栏先出来，�
 // 2026-12-29：刚打开浏览器时，第一次画到「四边虚线加圆角」的框，显卡要现编译一段画虚线路径的着色器，滚动停 60～110ms（Chrome 162，16 遍都停）。
 // 「图片没加载出来」的提示、「新号」标签、「展开全部 N 位」、签到日历里没到的日子以前都是这种框。单独一条边的虚线画的是直线，不用编译
 test("四边都是虚线的框一个也没有，单独一条边的虚线可以", () => {
-	const script = fs.readFileSync(process.env.NSMAX_SCRIPT_PATH || path.join(__dirname, "../nodeseek-max.user.js"), "utf8");
+	// 样式写在脚本的字符串里：换行、制表是 \n、\t 两个字符，先换成空格，属性名前面才断得开
+	const script = fs.readFileSync(process.env.NSMAX_SCRIPT_PATH || path.join(__dirname, "../nodeseek-max.user.js"), "utf8").replace(/\\[nrt]/g, " ");
 	const boxes = (property) => [...script.matchAll(new RegExp(`([^{}]{0,160})\\{[^{}]*?\\b${property}:[^;{}]*\\b(?:dashed|dotted)\\b`, "g"))].map((match) => match[1].trim().slice(-120));
 	assert.ok(boxes("border-(?:top|bottom|left)").length >= 5, "先确认这条检查还认得出样式里的虚线");
-	assert.deepEqual(boxes("border(?:-style)?"), []);
+	assert.deepEqual(boxes("(?:border|outline)(?:-style)?"), []);
 });

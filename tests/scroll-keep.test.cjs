@@ -101,7 +101,7 @@ for (const engine of engines) test(`${engine} 帖子页看着列表下面的回�
 
 // Safari 一步跳到 #楼号 以后一直记着这一层：页面一重排就把人拽回去，返回时位置恢复好了又被它拽过去（2026-12-29）
 for (const engine of engines) test(`${engine} 打开带 #楼号 的帖子：滑开以后不会被拽回去（图片没下完、刷新过也一样）；从别的页返回停在离开时的地方`, async () => {
-	const browser = engine === "webkit" ? await webkit.launch() : await launch();
+	const browser = engine === "webkit" ? await webkit.launch() : await launch({ channel: "chromium" });
 	try {
 		for (const hang of [true, false]) {
 			const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1#20", {

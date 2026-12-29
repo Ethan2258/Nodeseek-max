@@ -40,7 +40,7 @@ const editor = (page) => page.evaluate(() => {
 
 for (const engine of engines) {
 	let browser;
-	test.before(async () => { browser = engine === "webkit" ? await webkit.launch() : await launch(); });
+	test.before(async () => { browser = engine === "webkit" ? await webkit.launch() : await launch({ channel: "chromium" }); });
 	test.after(async () => { await browser?.close(); });
 	const visit = async (url, options, run) => {
 		const { context, page, errors } = await open(browser, S + url, options);
