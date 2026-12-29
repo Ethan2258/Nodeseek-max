@@ -5682,9 +5682,10 @@ html[data-nsmax-theme] .nsmax-activity-tag:is([data-tone="quiet"], [data-tone="s
 html[data-nsmax-theme] .nsmax-activity-tag[data-tone="style"] {
   background: var(--panel) !important;
 }
+/* 这一档和「图片没加载出来」、「展开全部 N 位」、签到日历没到的日子以前是四边虚线。刚打开浏览器时第一次画到「四边虚线加圆角」，
+   显卡要现编译着色器，滚动停 60～110ms（2026-12-29 实测），所以都用实线；单独一条边的虚线不受影响 */
 html[data-nsmax-theme] .nsmax-activity-tag[data-tone="new"] {
   border-color: var(--line) !important;
-  border-style: dashed !important;
   background: transparent !important;
   color: var(--text-muted) !important;
 }
@@ -10099,8 +10100,9 @@ html[data-nsmax-theme] #nsk-body-left article.post-content .nsmax-image-broken:i
   max-width: 100% !important;
   height: 32px !important;
   padding: 0 12px !important;
-  border: 1px dashed var(--line-strong) !important;
+  border: 1px solid var(--line) !important;
   border-radius: var(--r-input) !important;
+  background: var(--panel-alt) !important;
   color: var(--text-subtle) !important;
   font-size: 13px !important;
   line-height: 1 !important;
@@ -10760,7 +10762,7 @@ html[data-nsmax-theme] :is(#nsk-body-left article.post-content, .nsmax-lucky-sid
   height: 28px !important;
   margin: 0 !important;
   padding: 0 10px !important;
-  border: 1px dashed var(--line-strong) !important;
+  border: 1px solid var(--line) !important;
   border-radius: var(--r-pill) !important;
   background: transparent !important;
   color: var(--text-muted) !important;
@@ -10772,7 +10774,7 @@ html[data-nsmax-theme] :is(#nsk-body-left article.post-content, .nsmax-lucky-sid
   transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 100ms var(--ease-out) !important;
 }
 html[data-nsmax-theme] :is(#nsk-body-left article.post-content, .nsmax-lucky-side) button.nsmax-lottery-winners-toggle:is(#nsmax-lv, *):is(#nsmax-b, *):hover {
-  border-style: solid !important;
+  border-color: var(--line-strong) !important;
   background: var(--panel-hover) !important;
   color: var(--text-strong) !important;
 }
@@ -13703,7 +13705,6 @@ html[data-nsmax-theme] .nsmax-checkin .nsmax-checkin-day[data-today]:is(#nsmax-l
 }
 html[data-nsmax-theme] .nsmax-checkin .nsmax-checkin-day[data-future]:is(#nsmax-lv, *):is(#nsmax-b, *) {
   border-color: var(--line) !important;
-  border-style: dashed !important;
   background: transparent !important;
   color: var(--text-subtle) !important;
 }
