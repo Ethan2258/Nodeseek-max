@@ -1,0 +1,36 @@
+name: Probe
+
+# 临时分支上的测量：GitHub 的 Chrome 里返回带 #楼号 的帖子停在哪。量完连分支一起删掉，不合并
+on:
+  push:
+    branches: [claude/ci-probe-1229]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          sudo sed -i -e 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' -e 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources || true
+          npx playwright install --with-deps chromium webkit
+      - run: git show origin/main:nodeseek-max.user.js > probe/base.user.js
+      - name: Chrome return, headless shell
+        if: always()
+        run: node probe/back.cjs none probe/base.user.js nodeseek-max.user.js fix:nodeseek-max.user.js --runs=3
+      - name: Chrome return, full browser
+        if: always()
+        run: node probe/back.cjs none nodeseek-max.user.js fix:nodeseek-max.user.js --runs=3 --full
+      - name: WebKit reply count
+        if: always()
+        run: node probe/edge.cjs nodeseek-max.user.js
