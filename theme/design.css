@@ -7229,14 +7229,23 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
     grid-template-columns: minmax(240px, 340px) repeat(5, minmax(min-content, 1fr)) !important;
   }
 }
-@media (min-width: 801px) and (max-width: 1280px) {
+/* 1200px 起五组链接和站标排得下一行。1280×900 翻到底时给最后一条回复留出位置。 */
+@media (min-width: 1200px) and (max-width: 1360px) {
+  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+    column-gap: 16px !important;
+  }
+  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+    margin-right: 20px !important;
+  }
+}
+@media (min-width: 801px) and (max-width: 1199px) {
   html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
     grid-column: 1 / -1 !important;
     margin-right: 0 !important;
   }
   html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
     grid-template-columns: repeat(5, minmax(min-content, 1fr)) !important;
-    column-gap: clamp(8px, 10vw - 80px, 24px) !important;
+    column-gap: clamp(4px, 10vw - 84px, 24px) !important;
   }
 }
 /* 右栏比屏幕高、下面还有内容时，底边渐隐（2026-12-23）：以前正好切在屏幕底边，900px 高的窗口里「最近浏览」只露出一条上边框，
@@ -16663,7 +16672,7 @@ html[data-nsmax-theme][data-nsmax-cv] body > footer:is(#nsmax-lv, *):is(#nsmax-b
   content-visibility: auto !important;
   contain-intrinsic-size: auto 317.3px !important;
 }
-@media (min-width: 801px) and (max-width: 1280px) {
+@media (min-width: 801px) and (max-width: 1199px) {
   html[data-nsmax-theme][data-nsmax-cv] body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     contain-intrinsic-size: auto 460.6px !important;
   }

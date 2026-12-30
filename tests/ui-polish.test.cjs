@@ -1698,7 +1698,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    for(const a of document.querySelectorAll("body > footer .contain > .col a"))if(shown(a)&&a.scrollWidth>a.clientWidth+0.5)out.push(`页脚省略：${a.textContent.trim()}`);
    return out;
   };
-  for(const width of [801,860,900,1024,1100,1280,1281]){
+  for(const width of [801,860,900,1024,1100,1199,1200,1280,1281]){
    for(const [url,html] of [["/notification#/atMe",P.notificationPage({})],["/",P.listPage()]]){
     const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...desk,viewport:{width,height:900},html});
     try{
