@@ -5534,6 +5534,10 @@ function nsmaxTagStructure() {
 		}
 		// 右栏：原站发帖按钮外层、带按钮的面板、原生资料卡、资料卡后紧跟发帖入口
 		const side = document.querySelector("#nsk-right-panel-container");
+		// 只在有右栏的页面为它留出页脚空位。是否够宽交给媒体查询，滚动和缩放时都无需量尺寸。
+		nsmaxFlag(document.querySelector("body > footer"), "data-nsmax-with-side",
+			!!side?.matches("#nsk-body:not([data-nsmax-noside]) > *, #nsk-frame[data-nsmax-side-page] > *") &&
+			!document.documentElement.matches('[data-nsmax-page="auth"], [data-nsmax-page="fans"]'));
 		if (side) {
 			for (const box of side.querySelectorAll(":scope > div")) nsmaxFlag(box, "data-nsmax-newpost-box", !!box.querySelector(":scope > a.new-discussion"));
 			for (const row of side.querySelectorAll(":scope > .nsk-panel > .small-margin")) {
@@ -7410,29 +7414,6 @@ function nsmaxTagStructure() {
 			if (changed) nsmaxBuildAccountCard();
 		}).catch(() => {});
 	}
-	// 右栏固定在顶栏下面、可以单独滚动（样式见主题第 33 节）：只认用户自己在右栏上的滚动（滚轮、触摸、键盘）；
-	// 页面别处的操作（切换 Markdown 编辑器、聚焦输入框……）让浏览器顺带滚了右栏的，滚回原位，资料卡不会被卷走半截
-	function nsmaxGuardSidebarScroll() {
-		const side = document.getElementById("nsk-right-panel-container");
-		if (!side || side._nsmaxScrollGuard) return;
-		side._nsmaxScrollGuard = true;
-		let userUntil = 0;
-		// 起始位置等第一帧画完再读（2026-12-01）：这里是启动时整页整理的一步，当场读 scrollTop 会逼浏览器把整页先排一遍版，
-		// 列表页 50 帖时光这一下排版约 35ms、样式 16ms，排完脚本接着改页面又得重排。画完以后布局是现成的，读一下不花什么
-		let last = null;
-		nsmaxNextPaint().then(() => { if (last === null) last = side.scrollTop; });
-		const intent = () => {
-			userUntil = performance.now() + 900;
-		};
-		for (const type of ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"]) side.addEventListener(type, intent, { passive: true });
-		side.addEventListener("scroll", () => {
-			if (last === null || performance.now() <= userUntil) {
-				last = side.scrollTop;
-				return;
-			}
-			if (Math.abs(side.scrollTop - last) > 1) side.scrollTop = last;
-		}, { passive: true });
-	}
 	function nsmaxPrepareSetting() {
 		if (!/^\/setting(?:\/|$)/.test(location.pathname)) return;
 		const right = document.querySelector("#user-setting-panel .selector-right-side");
@@ -8848,7 +8829,7 @@ function nsmaxTagStructure() {
 	// 滚动时鼠标下面的东西先不算悬停（2026-11-10，用户：「滑动的时候卡卡的，鼠标不跟手」）。鼠标停着不动、滚轮一滚，内容从鼠标下面
 	// 一行行划过，每划过一行浏览器都要给那一行换一次悬停样式、重画一次：列表页 4 倍降速下滚 30 下，鼠标在列表上是样式 165ms、
 	// 重画 160ms、分层 215ms，鼠标挪到页面外是 9 / 25 / 45ms——滚动时的开销几乎全在这里。
-	// 做法：滚动期间在内容上面盖一层看不见的固定挡板（顶栏、回到顶部、弹出的卡片都在它上面，照常能用），鼠标落在挡板上，
+	// 做法：滚动期间在内容上面盖一层看不见的固定挡板（顶栏、右栏、回到顶部、弹出的卡片都在它上面，照常能用），鼠标落在挡板上，
 	// 下面的内容就不再一行行换悬停；停下 0.1 秒撤掉，那时鼠标下面是哪一行就悬停哪一行。只动挡板这一个元素的 display，
 	// 不碰 body 的 pointer-events（试过：Chrome 会把整页重画一遍，更慢）。
 	// 鼠标真的动了、按下了就马上撤掉；正好按在挡板上的那一下（滚完 0.1 秒内、鼠标没动就点）转给下面的元素，不会点了没反应。
@@ -8944,6 +8925,13 @@ function nsmaxTagStructure() {
 		addEventListener("blur", () => { pressed = false; hide(); }, options);
 		ctx.signal.addEventListener("abort", () => { hide(); shield?.remove(); shield = null; }, { once: true });
 	}
+	// 不支持 overscroll-behavior 的浏览器只在右栏边界拦住向外的滚轮。
+	// 正常滚动、反向滚动和缩放仍交给浏览器，不写 scrollTop。
+	function nsmaxSideWheelBoundary(event) {
+		if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey || !event.cancelable || !matchMedia("(min-width: 801px)").matches) return;
+		const side = event.currentTarget;
+		if (event.deltaY < 0 ? side.scrollTop <= 0 : side.scrollTop + side.clientHeight >= side.scrollHeight - 0.5) event.preventDefault();
+	}
 	function mountLeanUi(ctx) {
 		const editors = new Map();
 		const stopTouchUi = nsmaxMountTouchUi(ctx);
@@ -8956,6 +8944,8 @@ function nsmaxTagStructure() {
 		nsmaxFloorHover(ctx);
 		nsmaxCalmScrollHover(ctx);
 		nsmaxPrerenderRows(ctx);
+		const nativeSideScroll = CSS.supports("overscroll-behavior-y: contain");
+		let wheelSide = null;
 		const scan = () => {
 			const currentPage = nsmaxPageKind();
 			if (document.documentElement.dataset.nsmaxPage !== currentPage) {
@@ -8993,11 +8983,18 @@ function nsmaxTagStructure() {
 			nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
 			if (/^\/setting(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 			nsmaxTry("nsmaxPrepareSidePage", nsmaxPrepareSidePage);
+			if (!nativeSideScroll) {
+				const side = document.getElementById("nsk-right-panel-container");
+				if (side !== wheelSide) {
+					wheelSide?.removeEventListener("wheel", nsmaxSideWheelBoundary);
+					side?.addEventListener("wheel", nsmaxSideWheelBoundary, { passive: false, signal: ctx.signal });
+					wheelSide = side;
+				}
+			}
 			nsmaxTry("nsmaxTidySiteErrors", nsmaxTidySiteErrors);
 			nsmaxTry("nsmaxErrorPage", nsmaxErrorPage);
 			if (!unsafeWindow$1.__config__?.user) nsmaxTry("nsmaxGuestPlaceholder", nsmaxGuestPlaceholder);
 			nsmaxTry("nsmaxPrepareFriends", nsmaxPrepareFriends);
-			nsmaxTry("nsmaxGuardSidebarScroll", nsmaxGuardSidebarScroll);
 			if (NSMAX_AUTH_PAGES[path]) nsmaxTry("nsmaxPrepareAuth", nsmaxPrepareAuth);
 			if (/^\/notifications?(?:\/|$)/.test(path)) nsmaxTry("nsmaxCleanNotifications", nsmaxCleanNotifications);
 			nsmaxTry("nsmaxCleanBadgesAndNotifications", nsmaxCleanBadgesAndNotifications);

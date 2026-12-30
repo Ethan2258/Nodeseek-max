@@ -5727,14 +5727,6 @@ html[data-nsmax-theme][data-nsmax-page="space"] .head-container > .card-block > 
   white-space: nowrap !important;
 }
 
-/* 右侧栏随页面一起滚动（sb.sb 的侧栏不吸顶）。以前吸顶在 76px、限高后内部还能单独滚动：切到 Markdown 编辑器这类会让页面
-   跳一下的操作后，侧栏跟着往下滑，资料卡上半截被卷进侧栏自己的滚动里 */
-html[data-nsmax-theme] #nsk-body > #nsk-right-panel-container {
-  position: static !important;
-  top: auto !important;
-  max-height: none !important;
-  overflow: visible !important;
-}
 /* ---------- 28. 设置页（/setting）按 sb.sb「个人资料」页重排 ----------
    2026-10-13 对照 sb.sb/profile 和 NodeSeek 设置页 8 个分页的真实结构：
    sb.sb 主栏一张表单卡片，卡片标题 15px/600；字段是「标签 13.5px/500 + 一行 12.5px 弱化说明 + 输入框」，单行输入框最宽 520px；
@@ -7207,25 +7199,44 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
   text-align: right !important;
 }
 /* ---------- 33. 2026-10-14 第二批：右栏固定可单独滚动、签到 / 管理记录补右栏、消息中心对齐 ---------- */
-/* 右栏固定在顶栏下面，不随页面滚动；内容比屏幕高时，鼠标放在右栏上滚动先滚右栏，放在别处滚动只滚帖子。
-   右栏滚到头以后接着滚页面（2026-11-20，用户：「鼠标滚动……有点果冻、粘滞感」）：以前滚到头就卡住不动，右栏又没有滚动条，
-   鼠标一停到右栏上滚轮就像失灵了一样。滚动条不显示（滚轮照常可滚）。程序顺带滚动右栏的情况由 nsmaxGuardSidebarScroll 挡掉 */
+/* 主栏沿用整页滚动，网格第二列给右栏留位。sticky 会在页脚进入视口时被父容器顶走，改为按版心定位。
+   右栏高于正文滚动时的透明挡板（39），低于顶栏（50）。滚动到边界时不把余量交给主栏。 */
 @media (min-width: 801px) {
   html[data-nsmax-theme] #nsk-body > #nsk-right-panel-container:is(#nsmax-lv, *):is(#nsmax-b, *),
   html[data-nsmax-theme] section#nsk-frame[data-nsmax-side-page] > #nsk-right-panel-container:is(#nsmax-lv, *):is(#nsmax-b, *) {
-    position: sticky !important;
-    top: 77px !important;
-    align-self: start !important;
-    max-height: calc(100vh - 97px) !important;
+    position: fixed !important;
+    z-index: 40 !important;
+    top: calc(var(--nsmax-head-h) + 20px) !important;
+    right: calc(max(0px, (100% - var(--container)) / 2) + 16px) !important;
+    max-height: calc(100vh - var(--nsmax-head-h) - 40px) !important;
+    max-height: calc(100dvh - var(--nsmax-head-h) - 40px) !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
-    overscroll-behavior: auto !important;
+    overscroll-behavior-y: contain !important;
+    overflow-anchor: none !important;
+    container: nsmax-side / scroll-state;
     scrollbar-width: none !important;
   }
   html[data-nsmax-theme] :is(#nsk-body, section#nsk-frame) > #nsk-right-panel-container::-webkit-scrollbar {
     display: none !important;
     width: 0 !important;
     height: 0 !important;
+  }
+  /* 页脚链接留在主栏内，右栏一直可以操作。 */
+  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+    max-width: var(--container) !important;
+    padding-right: calc(16px + var(--sidebar-w) + var(--gap)) !important;
+    grid-template-columns: minmax(240px, 340px) repeat(5, minmax(min-content, 1fr)) !important;
+  }
+}
+@media (min-width: 801px) and (max-width: 1280px) {
+  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+    grid-column: 1 / -1 !important;
+    margin-right: 0 !important;
+  }
+  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+    grid-template-columns: repeat(5, minmax(min-content, 1fr)) !important;
+    column-gap: clamp(8px, 10vw - 80px, 24px) !important;
   }
 }
 /* 右栏比屏幕高、下面还有内容时，底边渐隐（2026-12-23）：以前正好切在屏幕底边，900px 高的窗口里「最近浏览」只露出一条上边框，
@@ -7247,6 +7258,21 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
       animation: nsmax-side-more linear both;
       animation-timeline: scroll(nearest block);
     }
+  }
+}
+/* 还能向上滚时才提示上面有内容。窗口变高、资料卡全部露出来时也会自动隐藏。 */
+@container nsmax-side scroll-state(scrollable: top) {
+  html[data-nsmax-theme] #nsk-right-panel-container::before {
+    content: "" !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 1 !important;
+    order: -2 !important;
+    flex: none !important;
+    height: 22px !important;
+    margin-bottom: calc(-22px - var(--gap)) !important;
+    background: linear-gradient(to bottom, var(--bg), transparent) !important;
+    pointer-events: none !important;
   }
 }
 @keyframes nsmax-side-more {
@@ -16637,6 +16663,11 @@ html[data-nsmax-theme][data-nsmax-cv] body > footer:is(#nsmax-lv, *):is(#nsmax-b
   content-visibility: auto !important;
   contain-intrinsic-size: auto 317.3px !important;
 }
+@media (min-width: 801px) and (max-width: 1280px) {
+  html[data-nsmax-theme][data-nsmax-cv] body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+    contain-intrinsic-size: auto 460.6px !important;
+  }
+}
 @media (max-width: 1000px) {
   html[data-nsmax-theme][data-nsmax-cv] body > footer:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     contain-intrinsic-size: auto 460.6px !important;
@@ -19018,7 +19049,7 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-head > h2.nsmax-editor-heading:i
 @media (min-width: 1001px) {
   /* 页脚链接列：1001–1040px 时品牌块那一列占满 340px（字只用了 292px），五列链接平分剩下的、每列 99–103px，
      「Premium Providers」要 106px，被省略成「Premium Provid…」。链接列最窄按自己最长的链接算（链接不折行），别的列照样平分 */
-  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer .contain:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer:not([data-nsmax-with-side]) .contain:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     grid-template-columns: minmax(240px, 340px) repeat(5, minmax(min-content, 1fr)) !important;
   }
 }
