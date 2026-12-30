@@ -10,6 +10,9 @@
 		let pinned = true, anchor = null, anchorTop = 0, frame = 0, held = false;
 		// 这里自己滚到的位置：滚动事件要到下一帧才发，那时可能又有图片撑开了；按那时离底多远判断会把「贴底」误判成「用户往上翻了」
 		let ownTop = -1, heldGap = -1;
+		// 人停在离底不到 48px 的地方也算贴着底，但只有内容真的变了（来了新消息、图片撑开）才跟到底；只是窗口高度变了（手机地址栏收放、
+		// 输入框长高）就保持原来离底多远。以前一律滚到底，慢慢往上拖的那一小段会被弹回去（2026-12-27）
+		let restGap = 0, restHeight = -1, restView = -1;
 		const scrollTo = (top) => {
 			thread.scrollTop = top;
 			ownTop = thread.scrollTop;
@@ -37,6 +40,7 @@
 		}
 		function settle() {
 			if (!visible()) return;
+			restView = thread.clientHeight;
 			// 指定的锚点被删掉了：保持离底部的距离（和以前「加载更早」的算法一样）
 			const fallback = held && anchor?.parentElement !== thread ? heldGap : -1;
 			held = false;
@@ -47,7 +51,9 @@
 				return;
 			}
 			if (pinned) {
-				const bottom = thread.scrollHeight - thread.clientHeight;
+				if (thread.scrollHeight !== restHeight) restGap = 0;
+				restHeight = thread.scrollHeight;
+				const bottom = Math.max(0, thread.scrollHeight - thread.clientHeight - restGap);
 				if (Math.abs(thread.scrollTop - bottom) >= 1) scrollTo(bottom);
 				return;
 			}
@@ -55,14 +61,24 @@
 				const delta = offset(anchor) - anchorTop;
 				if (Math.abs(delta) >= 1) scrollTo(thread.scrollTop + delta);
 			}
+			// 聊天区变高（手机收起键盘），人没滚就已经到了最底下：照贴着底算，不然新消息来了不跟、也没有提示（2026-12-28）
+			if (gap() < 1) {
+				pinned = true;
+				restGap = 0;
+				restHeight = thread.scrollHeight;
+			}
 			pick();
 		}
 		thread.addEventListener("scroll", () => {
 			if (!visible()) return;
+			// 窗口变高时浏览器自己把滚动位置往回收，也发滚动事件：不是人滚的，留给紧跟着的 settle
+			if (resize && thread.clientHeight !== restView) return;
 			// 是这里自己滚的：贴底与否不变
 			if (ownTop >= 0 && Math.abs(thread.scrollTop - ownTop) < 1) return;
 			ownTop = -1;
 			pinned = gap() < BOTTOM;
+			restGap = pinned ? Math.max(0, gap()) : 0;
+			restHeight = thread.scrollHeight;
 			if (!frame) frame = requestAnimationFrame(() => {
 				frame = 0;
 				pick();
@@ -84,6 +100,7 @@
 			pin() {
 				pinned = true;
 				anchor = null;
+				restHeight = -1;
 				settle();
 			},
 			// 改 DOM 之前记下锚点（贴底时不用记）；el：指定锚点（「加载更早的记录」用第一条消息）

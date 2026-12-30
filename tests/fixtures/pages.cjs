@@ -68,6 +68,12 @@ const listItems = (count = titles.length) => Array.from({length:count},(_,i)=>ti
 const pagerHtml = (mode, page = 1, last = 100) => mode === "wrapped"
 	? `<span class="pager-prev"><div class="triangle-left"></div></span><span class="pager-group"><a class="pager-pos active" href="/page-1">1</a><a class="pager-pos active" href="/page-2">2</a><a class="pager-pos active" href="/page-3">3</a></span><span class="pager-more"><span>..</span><a class="pager-pos" href="/page-${last}"><span>${last}</span></a></span><a class="pager-next" href="/page-2"><div class="triangle-right"></div></a>`
 	: `<div role="navigation" aria-label="pagination"><span aria-disabled="true" class="pager-prev"><div class="triangle-left"></div></span> <!----> <span href="/page-${page}" aria-label="page${page}" aria-current="page" class="pager-pos pager-cur">${page}</span><a href="/page-2" aria-label="page2" aria-current="page" class="pager-pos">2</a><a href="/page-3" aria-label="page3" aria-current="page" class="pager-pos">3</a> <a href="/page-${last}" class="pager-pos"><span class="ellipsis">..</span>${last}</a> <a href="/page-2" rel="next" class="pager-next"><div class="triangle-right"></div></a></div>`;
+// 帖子第 page 页、共 last 页的页码，照真站：别的页码链接也都带着 aria-current="page"，当前页前面还有前几页的
+const postPagerHtml = (page, last) => {
+	const step = (rel, to, icon) => to >= 1 && to <= last ? `<a href="/post-1000-${to}" rel="${rel}" class="pager-${rel}"><div class="triangle-${icon}"></div></a>` : `<span aria-disabled="true" class="pager-${rel}"><div class="triangle-${icon}"></div></span>`;
+	const numbers = Array.from({ length: last }, (_, i) => i + 1 === page ? `<span href="/post-1000-${page}" aria-label="page${page}" aria-current="page" class="pager-pos pager-cur">${page}</span>` : `<a href="/post-1000-${i + 1}" aria-label="page${i + 1}" aria-current="page" class="pager-pos">${i + 1}</a>`);
+	return `<div role="navigation" aria-label="pagination">${[step("prev", page - 1, "left"), ...numbers, step("next", page + 1, "right")].join(" ")}</div>`;
+};
 const controller = (mode) => `<div class="post-list-controler"><div class="sorter"><a data-sort="replyTime" class="selected">新评论</a><a data-sort="postTime">新帖子</a></div> <div class="nsk-pager pager-top">${pagerHtml(mode)}</div></div>`;
 // 搜索结果页（登录后 /search?q=…）：和首页同一套列表（排序 + 页码 + ul.post-list）；默认 count: 0，列表是空的。
 // nativeEmpty 给了就在列表后面放一句站点自己的空结果提示（登录后的真实写法没见过，按最常见的样子放一个 div）
@@ -111,7 +117,7 @@ const editDiscussionEditor = editorFor("native")
 	.replace('<div class="submit-row" style="padding:8px;text-align:right"><button class="submit btn">发布评论</button></div></div>', `</div><div class="topic-select"><div><span><svg class="iconpark-icon"><use href="#permissions"></use></svg></span><label for="rank">阅读限制</label><select name="" id="rank" tabindex="4" class="focus-visible">${["公开", "Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "私有"].map((text, index) => `<option value="${index === 7 ? 255 : index}"${index === 7 ? " selected" : ""}>${text}</option>`).join("")}</select></div><button class="submit btn focus-visible" tabindex="5">编辑帖子</button></div>`);
 const postData = { category: "trade", categoryWord: "交易", categoryLink: "/categories/trade", postId: 1000, postPage: 1, title: "出一台香港 CN2 GIA 小鸡，年付 99", views: "1234", postPageCount: 1, collectionCount: 5 };
 const signature = `<div class="signature">签名：机器不跑路 <a href="https://example.com/x" style="color:#2ea44f">Xmanager</a> | <span style="color:#3fb950">Xshell</span></div>`;
-const postPage = (options = {}) => shell("出一台香港 CN2 GIA 小鸡 - NodeSeek", `<div id="nsk-body-left"><div class="nsk-post-wrapper">${options.award ? `<div class="award-corner"><div title="推荐阅读" class="corner-triangle"></div></div>` : ""}<div class="nsk-post"><div class="post-title"><h1><a href="/post-1000-1" class="post-title-link nspp-read">出一台香港 CN2 GIA 小鸡，年付 99</a></h1></div> ${entry("div", 0, 10, "seller", content, { op: true, extra: signature, realMeta: options.realMeta })}</div> <div class="comment-container"><div><div class="nsk-pager post-top-pager">${pagerHtml(undefined, 1, 3)}</div></div> <ul class="comments">${comment(1, 11, "buyer", "收了，私信你")}${comment(2, 12, "passerby", "价格不错，帮顶")}${comment(3, 13, "curious", "线路怎么样？晚高峰丢包吗？")}</ul> <div><div class="nsk-pager post-bottom-pager">${pagerHtml(undefined, 1, 3)}</div></div></div>
+const postPage = (options = {}) => shell("出一台香港 CN2 GIA 小鸡 - NodeSeek", `<div id="nsk-body-left"><div class="nsk-post-wrapper">${options.award ? `<div class="award-corner"><div title="推荐阅读" class="corner-triangle"></div></div>` : ""}<div class="nsk-post"><div class="post-title"><h1><a href="/post-1000-1" class="post-title-link nspp-read">出一台香港 CN2 GIA 小鸡，年付 99</a></h1></div> ${entry("div", 0, 10, "seller", content, { op: true, extra: signature, realMeta: options.realMeta })}</div> <div class="comment-container"><div><div class="nsk-pager post-top-pager">${options.onePage ? "" : options.last ? postPagerHtml(options.page || 1, options.last) : pagerHtml(undefined, 1, 3)}</div></div> <ul class="comments">${comment(1, 11, "buyer", "收了，私信你")}${comment(2, 12, "passerby", "价格不错，帮顶")}${comment(3, 13, "curious", "线路怎么样？晚高峰丢包吗？")}</ul> <div><div class="nsk-pager post-bottom-pager">${options.onePage ? "" : options.last ? postPagerHtml(options.page || 1, options.last) : pagerHtml(undefined, 1, 3)}</div></div></div>
 ${options.editorMode === "real" ? realReplyEditor : options.editorMode === "codemirror" ? codeMirrorEditor : options.editorMode === "edit-discussion" ? editDiscussionEditor : editorFor(options.editorMode || "native")}
 </div></div>${sidebar}`, { ...options, postData });
 
@@ -349,6 +355,8 @@ const searchOverlayPage = (options = {}) => listPage(options)
 	.replace("</section>", `${searchOverlayHtml(options)}</section>`);
 
 module.exports = {
+	comment,
+	userCardHtml,
 	searchOverlayPage,
 	searchOverlayHtml,
 	notificationGuestPage,

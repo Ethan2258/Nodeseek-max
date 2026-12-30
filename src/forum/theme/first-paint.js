@@ -1,6 +1,11 @@
 	// 页面解析阶段用到的状态必须在 applyModernThemeEarly 之前定义：脚本管理器注入时 <html> 往往已经存在，
 	// whenRoot 的回调会立即同步执行，这时排在后面的 var 还是 undefined（v1.6.6 之前因此整段脚本中断，只剩配色生效）。
-	var NSMAX_BOOT_REGIONS = ["header", "left", "right"];
+	// 反过来也一样（2026-12-27）：这一轮里写好的值，等执行到排在后面的那句 var 又被清成初始值。所以这几个也放在这里（tests/settle.test.cjs 逐个变量查）
+	// 点链接后的进度条（见 nsmaxNavProgress）：nsmaxNavStart 由脚本自己跳页时调，nsmaxNavClick 是没有 Navigation API 的浏览器听点击的那一段
+	var nsmaxNavStart = null;
+	var nsmaxNavClick = null;
+	// 进页面时的滚动只管一次（见 nsmaxCalmEntryScroll）
+	var nsmaxEntryScrollBound = false;
 	// 页面加载完后才插入的块的预留空间（见 reserveSpace）；已经撤掉过的预留不再重新加。
 	var nsmaxReserved = new Map();
 	// 主栏和右栏一起出现的遮罩（data-nsmax-boot-body）怎么撤，见 startEarlyPass；主模块启动、出错兜底时也撤
@@ -31,7 +36,18 @@
 				try { performance.mark("nsmax:render-release"); } catch {}
 			};
 			nsmaxReleaseRender = release;
-			const timer = setTimeout(release, 1200);
+			const timer = setTimeout(() => {
+				// 站点脚本还没到、资料卡还是空骨架：先画主栏，右栏等资料卡、今日热门都放好了再淡入（见 startEarlyPass 的 region("right")）。
+				// 以前先露出「所有版块」，资料卡一到整列往下挤将近 900px（2026-12-27）。脚本一直不来时 4 秒后也照常显示。
+				// 不认 rel=expect 的浏览器（Safari）这时早就画过了，右栏再藏起来反而闪一下，照旧
+				let painted = true;
+				try { painted = performance.getEntriesByType("paint").length > 0; } catch {}
+				if (!painted && document.querySelector("#usercard-me.skeleton")) {
+					document.documentElement.setAttribute("data-nsmax-boot-right", "");
+					setTimeout(() => revealRegion("right"), 2800);
+				}
+				release();
+			}, 1200);
 			document.addEventListener("DOMContentLoaded", release, { once: true });
 		} catch {}
 		return nsmaxRenderHeld;
@@ -74,13 +90,13 @@
 	// Cloudflare 安全验证页（「正在进行安全验证」）：脚本不套主题、不挂功能。
 	// 普通页面里也有 Cloudflare 的检测脚本（/cdn-cgi/challenge-platform/scripts/jsd/…），不能只看脚本地址：
 	// 有 NodeSeek 自己的页面框架（#nsk-frame、#nsk-head）就一定不是验证页；验证页认它的「验证页」脚本（orchestrate/chl_page）和标题结构
-	// 选中文字的颜色只挂在 html::selection 上，靠浏览器的高亮继承传给所有元素（见 design.css 第 1 节）。
-	// 不支持高亮继承的浏览器里 body 的 ::selection 和 html 的不一样，这时补一条逐元素的规则。
+	// 选中文字的颜色只挂在 body::selection 上，靠浏览器的高亮继承传给页面里所有元素（见 design.css 第 1 节）。
+	// 不支持高亮继承的浏览器里，body 里面的元素和 body 的 ::selection 不一样，这时补一条逐元素的规则。
 	function nsmaxSelectionFallback() {
 		try {
-			const root = document.documentElement;
-			if (!root.hasAttribute("data-nsmax-theme") || !document.body) return;
-			if (getComputedStyle(document.body, "::selection").backgroundColor !== getComputedStyle(root, "::selection").backgroundColor) _css("html[data-nsmax-theme] ::selection{background:var(--selection);color:var(--mark-text)}");
+			const inner = document.body?.firstElementChild;
+			if (!inner || !document.documentElement.hasAttribute("data-nsmax-theme")) return;
+			if (getComputedStyle(inner, "::selection").backgroundColor !== getComputedStyle(document.body, "::selection").backgroundColor) _css("html[data-nsmax-theme] ::selection{background:var(--selection);color:var(--mark-text)}");
 		} catch {}
 	}
 	function nsmaxIsChallengePage() {
@@ -216,6 +232,7 @@
 				if (options.minimalHeader) injectMinimalHeaderStyles();
 				startEarlyPass(options);
 				nsmaxWatchPostMenus();
+				nsmaxFreeAvatars();
 				// Userscripts 等设置时盖的那层（nsmaxBootCover）：主题和启动遮罩都放好了，同一个任务里撤，中间不会画出原站
 				nsmaxReleaseBootCover?.();
 			} catch (error) {
@@ -255,7 +272,6 @@ html::view-transition-new(nsmax-side):only-child,html::view-transition-new(nsmax
 html[data-nsmax-color-switch] :is(body>header,#nsk-head,ul.mobile-nav,#nsk-right-panel-container,#nsk-left-panel-container){view-transition-name:none!important}
 html[data-nsmax-color-switch]::view-transition-old(root),html[data-nsmax-color-switch]::view-transition-new(root){animation-duration:200ms}
 html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pending]{color:var(--link-hover)!important}
-html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-slide-panel,dialog.nsmax-mobile-nav) a[data-nsmax-nav-pending]:not([aria-current="page"]){opacity:.72;transition:opacity 100ms var(--ease-out),color 100ms var(--ease-out)}
 @keyframes nsmax-nav-bar{from{transform:scaleX(0)}to{transform:scaleX(.9)}}
 @keyframes nsmax-nav-bar-fade{from{opacity:0}to{opacity:1}}
 #nsmax-nav-progress{position:fixed;top:0;left:0;right:0;z-index:2147483647;height:2px;border-radius:0 2px 2px 0;pointer-events:none;background:var(--mark,#f5c518);box-shadow:0 0 8px color-mix(in srgb,var(--mark,#f5c518) 55%,transparent);transform-origin:0 50%;will-change:transform,opacity}
@@ -279,7 +295,6 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	// 点了链接、新页面还没回来的这段（2026-11-10 在用户 Chrome 里测：0.8–2 秒，服务器响应 + 脚本管理器注入 + 首屏整理）
 	// 旧页面一动不动，看着像没点到。顶上画一条 2px 的进度条：点下去 0.08 秒后还没换页才出现（往返缓存瞬间回来的不闪），
 	// 并立刻切换顶栏版块/排序/页码的高亮态（往返缓存离开或返回时自动还原），慢慢走到九成；导航被取消或被站点自己拦下就收掉
-	var nsmaxNavStart = null;
 	function nsmaxNavProgress() {
 		let timer = 0, giveUp = 0, revert = [], lastClick = null;
 		const clearBar = () => {
@@ -323,7 +338,24 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 				return "";
 			}
 		};
+		// 点中的链接淡一点。只有文字的（帖子标题）直接把字调淡：以前调整个链接的透明度，浏览器要把整页的绘制属性重走一遍（首页一次 30ms 上下）。
+		// 里面有图、有小标的还是用透明度。两种都不做过渡、只画一次：过渡的每一帧都赶在换页之前，新页面就晚那么久出来
+		// （2026-12-27）。写成行内样式：链接自己的过渡和颜色在主题里都是 !important，只有行内的 !important 一定压得住
+		const fade = (link, color) => {
+			saveAttr(link, "data-nsmax-nav-pending", "");
+			for (const [name, value] of [["transition", "none"], color ? ["color", `color-mix(in srgb, ${color} 72%, transparent)`] : ["opacity", ".72"]]) {
+				const old = [link.style.getPropertyValue(name), link.style.getPropertyPriority(name)];
+				link.style.setProperty(name, value, "important");
+				revert.push(() => {
+					if (old[0]) link.style.setProperty(name, ...old);
+					else link.style.removeProperty(name);
+					if (!link.getAttribute("style")) link.removeAttribute("style");
+				});
+			}
+		};
 		const markActive = (url, clicked) => {
+			// 字色在改别的东西之前读：这时样式是现成的，不会逼浏览器当场重算
+			const color = clicked instanceof Element && !clicked.childElementCount ? getComputedStyle(clicked).color : "";
 			const targetFull = (url.pathname.replace(/\/$/, "") || "/") + url.search;
 			const targetPath = url.pathname.replace(/\/$/, "") || "/";
 			const navMenus = [];
@@ -453,9 +485,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 					}
 				}
 			}
-			if (clicked && clicked instanceof Element && clicked.closest("#nsk-body, #nsk-frame, #nsk-left-panel-container, #left-slide-panel, dialog.nsmax-mobile-nav") && !clicked.hasAttribute("aria-current")) {
-				saveAttr(clicked, "data-nsmax-nav-pending", "");
-			}
+			if (clicked && clicked instanceof Element && clicked.closest("#nsk-body, #nsk-frame, #nsk-left-panel-container, #left-slide-panel, dialog.nsmax-mobile-nav") && !clicked.hasAttribute("aria-current")) fade(clicked, color);
 		};
 		const start = (url, clicked) => {
 			stop();
@@ -511,7 +541,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			return;
 		}
 		// 没有 Navigation API 的浏览器（Safari）：看站内链接的普通点击，站点自己没拦下的才算
-		window.addEventListener("click", (event) => {
+		nsmaxNavClick = (event) => {
 			if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 			const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
 			if (!link || link.target && link.target !== "_self" || link.hasAttribute("download")) return;
@@ -519,12 +549,17 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			try { url = new URL(link.href, location.href); } catch { return; }
 			if (url.origin !== location.origin || url.pathname === location.pathname && url.search === location.search) return;
 			start(url, link);
-		});
+		};
+		window.addEventListener("click", nsmaxNavClick);
 	}
 
 	function revealRegion(region) {
 		const root = document.documentElement;
 		if (!root) return;
+		if (region === "right" && root.hasAttribute("data-nsmax-boot-right")) {
+			root.setAttribute("data-nsmax-boot-fade", "");
+			setTimeout(() => root.removeAttribute("data-nsmax-boot-fade"), 400);
+		}
 		root.removeAttribute(`data-nsmax-boot-${region}`);
 		// 最后一块整理好：结束「旧页面停留」，转入正常的快速交叉淡入。
 		const regions = Array.isArray(typeof NSMAX_BOOT_REGIONS !== "undefined" ? NSMAX_BOOT_REGIONS : null) ? NSMAX_BOOT_REGIONS : ["header", "left", "right"];
@@ -755,6 +790,7 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 					nsmaxPlaceHeaderButtons(GM_getValue$1(SETTINGS_KEY, {})?.["content-filter"]?.enabled !== false);
 					nsmaxHeaderExtras();
 				}
+				nsmaxTry("early:nsmaxPlaceMenuButton", nsmaxPlaceMenuButton);
 				(nsmaxIconSwapper || (nsmaxIconSwapper = createIconSwapper())).apply("header");
 			});
 			region("left", () => document.getElementById("nsk-left-panel-container"), () => {
@@ -910,11 +946,18 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		const tag = (menu) => {
 			if (menu.closest(".nsk-post")) {
 				if (!menu.classList.contains("topic-actions")) menu.classList.add("topic-actions");
-			} else if (menu.parentElement?.matches("ul.comments li.content-item")) {
-				// 收进楼中楼的回复不在 ul.comments 下面一层了，类名照旧只给楼层本身的菜单加（和整页整理一样），图标都换
-				if (menu.parentElement.parentElement?.matches("ul.comments") && !menu.classList.contains("post-ops")) menu.classList.add("post-ops");
-			} else return;
+				nsmaxTry("menus:nsmaxCleanPostActions", () => nsmaxCleanPostActions(menu));
+				return;
+			}
+			// 已经归到右上角那一行的菜单（站点后来又往里加按钮），楼层是再外面一层
+			const floor = menu.parentElement?.matches(".nsmax-floor-actions") ? menu.parentElement.parentElement : menu.parentElement;
+			if (!floor?.matches("ul.comments li.content-item")) return;
+			// 收进楼中楼的回复不在 ul.comments 下面一层了，类名照旧只给楼层本身的菜单加（和整页整理一样），图标都换
+			if (floor.parentElement?.matches("ul.comments") && !menu.classList.contains("post-ops")) menu.classList.add("post-ops");
 			nsmaxTry("menus:nsmaxCleanPostActions", () => nsmaxCleanPostActions(menu));
+			// 楼层的操作和楼号也当场归到右上角那一行（2026-12-27）：以前等下一轮整页整理，菜单先在正文下面占一行，
+			// 每层先高 7px、楼中楼每条高 22px，过一两帧到一百多毫秒再收回去，下面的楼层跟着往下掉、再弹回来
+			nsmaxTry("menus:nsmaxGroupFloorActions", () => nsmaxGroupFloorActions(null, [floor]));
 		};
 		const observer = new MutationObserver((records) => {
 			const menus = new Set();
@@ -928,9 +971,26 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 					else if (node.firstElementChild) for (const menu of node.getElementsByClassName("comment-menu")) menus.add(menu);
 				}
 			}
-			for (const menu of menus) tag(menu);
+			// 站点刚挂上来的菜单先按楼号对一遍（见 nsmaxPageFloorMenus），再整理
+			let moved = false;
+			if (menus.size) nsmaxTry("menus:rebind", () => { moved = nsmaxRebindFloorMenus(); });
+			const tagAll = () => { for (const menu of menus) tag(menu); };
+			tagAll();
+			// 重新对上的菜单，站点（Vue）下一个微任务才重画，「编辑」和「回复」那时才换过来：画完再整理一遍，仍然赶在画面出来之前（2026-12-28）
+			if (moved) Promise.resolve().then(tagAll);
 		});
 		whenBody((body) => observer.observe(body, { childList: true, subtree: true }));
+	}
+	// 小头像点了要进主页（2026-12-27）：站点给列表行、楼层的头像绑了点击，拦下链接、弹它自己的旧资料卡。旧卡主题里不显示（悬停时有新的资料卡），
+	// 点下去就什么反应也没有。在捕获阶段截住，不让这一下走到头像自己的监听上，链接照常打开；按着 Ctrl 点也能开新标签页
+	function nsmaxFreeAvatars() {
+		document.addEventListener("click", (event) => {
+			const avatar = event.target instanceof Element && event.target.matches("img.avatar-normal") ? event.target : null;
+			if (!avatar?.closest("a[href*='/space/']") || !document.documentElement.hasAttribute("data-nsmax-theme")) return;
+			event.stopPropagation();
+			// 这一下到不了 window 了，那边靠点击画进度条的（Safari，见 nsmaxNavProgress）在这里转告一声
+			nsmaxNavClick?.(event);
+		}, true);
 	}
 	function whenBody(callback) {
 		if (document.body) return callback(document.body);
@@ -1036,6 +1096,16 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			}
 		}
 	}
+	// 刷新之前点过回复框的「发送」（见 nsmaxSetupComposer），而且地址换成了新的楼号、或者就是刚编辑的那一层
+	function nsmaxJustPosted() {
+		try {
+			const saved = JSON.parse(sessionStorage.getItem("nsmax:posted") || "null");
+			sessionStorage.removeItem("nsmax:posted");
+			return !!saved && saved.path === location.pathname && Date.now() - saved.at < 12e4 && /^#\d+$/.test(location.hash) && (location.hash !== saved.hash || location.hash === "#" + saved.floor);
+		} catch {
+			return false;
+		}
+	}
 	// 进页面、跳楼层时一步到位，落地后钉住（2026-11-23）。主题给 html 设了 scroll-behavior: smooth（sb.sb 的手感），浏览器带着 #楼号
 	// 打开帖子、点本页的 #楼号 链接时也跟着「平滑」滚：从顶上慢慢滚过几千像素，路上的楼层（第 9 层以后先不排，见第 55 节）和图片一层层
 	// 变高，目标早挪走了，动画还停在出发时算好的位置——测试页（30 层、带图）落点差出 1600 多像素，要找的那一层根本不在屏幕里。
@@ -1043,7 +1113,6 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 	// - 页面加载完之前（load 之后两帧，或者人先动了）html 上临时写 scroll-behavior:auto；点本页锚点的那一下也一样；
 	// - 落到目标以后钉住它一会儿：上面的图片下好、楼层排好变高时，页面跟着滚同样的距离（Chrome 自己已经锚定好了，这里量到差 0 不动；
 	//   Safari 没有滚动锚定，靠这里）。人一滚、一点、一按键就撒手，load 之后 4 秒、最多 20 秒也撒手。v1.9.109 起手机上也这样
-	var nsmaxEntryScrollBound = false;
 	function nsmaxCalmEntryScroll(root, navigationType) {
 		if (nsmaxEntryScrollBound) return;
 		nsmaxEntryScrollBound = true;
@@ -1061,12 +1130,20 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		};
 		const inputs = ["wheel", "pointerdown", "keydown", "touchstart"];
 		const loaded = () => document.readyState === "complete";
-		hold();
+		// 地址里的 #楼号 对应的元素（#/discussions 这种是站点的页内路由，#nsmax-reply 由回复框那边处理）
+		const idOf = (hash) => {
+			if (!hash || hash.length < 2 || hash.startsWith("#/") || hash === "#nsmax-reply") return "";
+			try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
+		};
+		// Safari 一步跳到 #楼号 以后会一直记着：人往上滑、页面跟着一变，它又把人拽回去；从别的页返回，位置恢复好了又被拽到 #楼号（2026-12-29，
+		// 不装脚本时没有这个问题：那时滑动不会引起重排）。慢慢滑过去的它不记，所以 Safari 带着 #楼号 时不写 auto，由下面的脚本自己一步滚到位
+		const safari = /Apple/.test(navigator.vendor), held = !(safari && idOf(location.hash));
+		if (held) hold();
 		let entered = false;
 		const enter = () => {
 			if (entered) return;
 			entered = true;
-			release();
+			if (held) release();
 			for (const type of inputs) window.removeEventListener(type, enter, true);
 		};
 		for (const type of inputs) window.addEventListener(type, enter, { capture: true, passive: true });
@@ -1074,14 +1151,10 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 		if (loaded()) afterLoad();
 		else window.addEventListener("load", afterLoad, { once: true });
 		setTimeout(enter, 2e4);
-		// 地址里的 #楼号 对应的元素（#/discussions 这种是站点的页内路由，#nsmax-reply 由回复框那边处理）
-		const idOf = (hash) => {
-			if (!hash || hash.length < 2 || hash.startsWith("#/") || hash === "#nsmax-reply") return "";
-			try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
-		};
 		let keeper = null;
-		// landed：浏览器刚跳到这里（点链接那一下，同一个任务里已经跳完），按现在的位置钉；否则等浏览器跳到目标再钉
-		const keep = (hash, landed = false) => {
+		// landed：浏览器刚跳到这里（点链接那一下，同一个任务里已经跳完），按现在的位置钉；否则等浏览器跳到目标再钉。
+		// go：浏览器不一定跳过去，脚本自己滚；下面还没接完、不够长时停不到位，加载完之前每次都重新对齐
+		const keep = (hash, landed = false, go = false) => {
 			const id = idOf(hash);
 			keeper?.stop();
 			if (!id || typeof ResizeObserver !== "function") return;
@@ -1127,6 +1200,10 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			const check = () => {
 				const rect = measure();
 				if (!rect) return;
+				if (go && !(armed && loaded())) {
+					target.scrollIntoView({ block: "start", behavior: "instant" });
+					return arm(target.getBoundingClientRect(), true);
+				}
 				if (!armed) return arm(rect);
 				const abs = rect.top + scrollY;
 				if (Math.abs(abs - lastAbs) < 1) {
@@ -1158,8 +1235,38 @@ html[data-nsmax-theme] :is(#nsk-body,#nsk-frame,#nsk-left-panel-container,#left-
 			if (rect) arm(rect, true);
 			else requestAnimationFrame(() => requestAnimationFrame(moved));
 		};
-		// 带着 #楼号 打开（刷新、前进后退时浏览器按原来的位置恢复，不钉）
-		if (navigationType === "navigate" && idOf(location.hash)) keep(location.hash);
+		// 带着 #楼号 打开（刷新、前进后退时浏览器按原来的位置恢复，不钉）。Safari 到整页解析完才跳过去，先画出来的是帖子开头：脚本自己先滚
+		if (navigationType === "navigate" && idOf(location.hash)) keep(location.hash, false, safari);
+		// 发出回复、保存编辑以后（2026-12-28）：站点把地址改成那一层的 #楼号 再刷新这一页。Chrome 刷新时恢复写字时的位置，
+		// 刚发的、刚改的那一层常在屏幕外面（复刻真站：新回复差 700 多像素）。这一次停在那一层，不恢复；加载完或者离开时改回去，
+		// 以后返回这一页照样恢复。Safari 不管谁刷新都停在 #楼号；它没加载完就离开时不发 pagehide，早改了就改不回去，到加载完那一刻才恢复，那时再改
+		else if (navigationType === "reload" && (nsmaxJustPosted() || safari && idOf(location.hash))) {
+			if (!loaded()) {
+				const before = history.scrollRestoration;
+				const set = (value) => { history.scrollRestoration = value; }, back = () => set(before);
+				if (!safari) set("manual");
+				window.addEventListener("load", () => {
+					set("manual");
+					setTimeout(back, 100);
+				}, { once: true });
+				window.addEventListener("pagehide", back, { once: true });
+			}
+			keep(location.hash, false, true);
+		}
+		// Safari 返回：整页解析完，它又从恢复好的位置往 #楼号 滑过去。什么时候恢复、什么时候起步都不一定，滑起来再停会差几像素，也有停不住的时候。
+		// 解析完那一刻把那一层的 id 拿开（挂在 window 上，别的监听先跑完），它找不到就不滑，马上放回去。
+		// 这样它也不认 :target 了，左边那道线改用 data-nsmax-target 画。
+		// Chrome 不用管，也不能照搬：完整版恢复了位置就不再去 #楼号；它靠元素的 id 找回离开时看的那一段，id 正好拿开时按旧高度滚，会停偏（2026-12-29）
+		else if (navigationType === "back_forward" && !held) window.addEventListener("DOMContentLoaded", () => {
+			const id = idOf(location.hash), target = document.getElementById(id), back = () => { target.id ||= id; };
+			if (!target) return;
+			target.removeAttribute("id");
+			target.setAttribute("data-nsmax-target", "");
+			window.addEventListener("hashchange", () => target.removeAttribute("data-nsmax-target"), { once: true });
+			setTimeout(back, 0);
+			requestAnimationFrame(back);
+			window.addEventListener("load", back, { once: true, capture: true });
+		}, { once: true });
 		// 点本页的锚点（楼号、引用里的 #12、「我的回复」）：这一下一步到位，落地后同样钉住
 		document.addEventListener("click", (event) => {
 			if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

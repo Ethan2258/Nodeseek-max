@@ -263,7 +263,8 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
       html, seed, viewport: { width: 1440, height: 900 }
     });
     try {
-      await page.waitForSelector(".nsk-post .comment-menu-mount");
+      // 占位里先排着看不见的按钮（2026-12-27），等它出现、不等它看得见
+      await page.waitForSelector(".nsk-post .comment-menu-mount", { state: "attached" });
       const pre = await page.evaluate(() => {
         const voteLink = document.querySelector('.nsk-post article.post-content a[data-href^="nsapp://vote"]');
         return {

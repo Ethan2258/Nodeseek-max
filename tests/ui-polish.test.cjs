@@ -424,7 +424,8 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.equal(await host.locator("dialog").isVisible(),true,"第一次 Esc 只清空搜索");
    assert.ok(await host.locator(".module").count()>1);
    await search.press("Escape");
-   await page.waitForTimeout(200);
+   // 关闭有一段动画，机器忙的时候 0.2 秒不够
+   await host.locator("dialog").waitFor({state:"hidden",timeout:3e3}).catch(()=>{});
    assert.equal(await host.locator("dialog").isVisible(),false,"第二次 Esc 关闭设置");
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
@@ -1545,7 +1546,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.deepEqual(post.errors,[]);
   }finally{await post.context.close();}
  });
- test(`${engine} 滚动跟手（2026-11-20）：电脑上长帖第 9 层以后的楼层空闲时提前排好；右栏滚到头以后接着滚页面`,async()=>{
+ test(`${engine} 滚动跟手：电脑上长帖第 9 层以后的楼层空闲时提前排好，右栏滚到头不带动正文`,async()=>{
   const base=P.postPage(),third=base.match(/<li class="content-item" id="3">[\s\S]*?<\/li>/)[0];
   const extra=Array.from({length:21},(_,i)=>third.replace('id="3"',`id="${i+4}"`).replace(/#3\b/g,"#"+(i+4))).join("");
   const html=base.replace(third,third+extra);
@@ -1555,7 +1556,19 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.equal(await page.evaluate(()=>document.querySelectorAll("ul.comments>li.content-item").length),24);
    await page.waitForFunction(()=>[...document.querySelectorAll("ul.comments>li.content-item")].every(li=>li.hasAttribute("data-nsmax-cv-done")),null,{timeout:15000});
    const s=await page.evaluate(()=>{const li=document.querySelectorAll("ul.comments>li.content-item")[20],side=document.getElementById("nsk-right-panel-container");return{cv:getComputedStyle(li).contentVisibility,side:side&&getComputedStyle(side).overscrollBehaviorY,sideOverflow:side&&getComputedStyle(side).overflowY};});
-   assert.deepEqual(s,{cv:"visible",side:"auto",sideOverflow:"auto"});
+   assert.equal(s.cv,"visible");assert.equal(s.sideOverflow,"auto");
+   if(await page.evaluate(()=>CSS.supports("overscroll-behavior-y: contain")))assert.equal(s.side,"contain");
+   else {
+    await page.setViewportSize({width:1280,height:500});
+    const handled=await page.locator("#nsk-right-panel-container").evaluate(el=>{
+     el.scrollTop=0;
+     const wheel=(deltaY,ctrlKey=false)=>!el.dispatchEvent(new WheelEvent("wheel",{deltaY,ctrlKey,bubbles:true,cancelable:true}));
+     const top=[wheel(-60),wheel(60),wheel(-60,true)];
+     el.scrollTop=el.scrollHeight;
+     return [...top,wheel(60),wheel(-60)];
+    });
+    assert.deepEqual(handled,[true,false,false,true,false]);
+   }
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
@@ -1685,7 +1698,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    for(const a of document.querySelectorAll("body > footer .contain > .col a"))if(shown(a)&&a.scrollWidth>a.clientWidth+0.5)out.push(`页脚省略：${a.textContent.trim()}`);
    return out;
   };
-  for(const width of [801,860,900,1024,1100]){
+  for(const width of [801,860,900,1024,1100,1199,1200,1280,1281]){
    for(const [url,html] of [["/notification#/atMe",P.notificationPage({})],["/",P.listPage()]]){
     const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...desk,viewport:{width,height:900},html});
     try{
@@ -1929,12 +1942,15 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    const fade=()=>page.evaluate(()=>{const side=document.querySelector("#nsk-right-panel-container");return{opacity:+getComputedStyle(side,"::after").opacity,more:side.scrollHeight-side.clientHeight-side.scrollTop};});
    let s=await fade();assert.ok(s.more>60,JSON.stringify(s));assert.equal(s.opacity,1,JSON.stringify(s));const height=await page.evaluate(()=>{const side=document.querySelector("#nsk-right-panel-container"),last=[...side.children].filter(e=>e.offsetHeight).at(-1);return Math.round(side.scrollHeight+side.getBoundingClientRect().top-last.getBoundingClientRect().bottom);});
    assert.ok(height<=1,`渐隐不把右栏撑高：${height}`);
-   // 脚本会挡掉程序滚右栏，用滚轮
+   // 实际滚到底，确认两端的渐隐随方向切换
+   const topFade=()=>page.locator("#nsk-right-panel-container").evaluate(side=>getComputedStyle(side,"::before").content!=="none");
+   assert.equal(await topFade(),false);
    await page.mouse.move(1120,300);for(let i=0;i<4;i++)await page.mouse.wheel(0,400);
    await page.waitForFunction(()=>{const side=document.querySelector("#nsk-right-panel-container");return side.scrollHeight-side.clientHeight-side.scrollTop<=1;},null,{timeout:4000});await page.waitForTimeout(100);
    s=await fade();assert.ok(s.opacity<0.05,JSON.stringify(s));
+   if(await page.evaluate(()=>CSS.supports("container-type: scroll-state")))assert.equal(await topFade(),true);
    await page.setViewportSize({width:1280,height:2400});await page.waitForTimeout(200);
-   s=await fade();assert.equal(s.opacity,0,`放得下时不渐隐：${JSON.stringify(s)}`);
+   s=await fade();assert.equal(s.opacity,0,`放得下时不渐隐：${JSON.stringify(s)}`);assert.equal(await topFade(),false);
   });
  });
  test(`${engine} 站点节日主题的圣诞帽：戴在头像左上角、大小跟着头像走，名字和帖子数这些链接不戴；站点没开节日主题时什么都不多`,async()=>{

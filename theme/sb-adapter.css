@@ -698,8 +698,6 @@ html[data-nsmax-theme] #nsk-body-left article.post-content img.nsmax-post-image:
 html[data-nsmax-theme] #nsk-body-left article.post-content img.nsmax-post-image:not(a img):hover {outline:2px solid var(--line-strong)!important;outline-offset:1px!important;}
 
 @media(min-width:861px){
-html[data-nsmax-theme] #nsk-body>#nsk-right-panel-container {position:sticky!important;top:76px!important;align-self:start!important;max-height:calc(100vh - 86px)!important;overflow-y:auto!important;overscroll-behavior:auto!important;scrollbar-width:none!important;scrollbar-color:transparent transparent;gap:16px!important;padding-bottom:16px!important;}
-html[data-nsmax-theme] #nsk-body>#nsk-right-panel-container::-webkit-scrollbar {display:none!important;width:0!important;height:0!important;}
 html[data-nsmax-theme] #nsk-body>#nsk-right-panel-container>* {flex-shrink:0!important;}
 }
 html[data-nsmax-theme] #nsk-right-panel-container :is(.nsmax-hot-panel,.nsmax-recent-panel,.user-card) {border-radius:12px!important;border-color:var(--line)!important;background:var(--panel)!important;}
@@ -1768,14 +1766,9 @@ html[data-nsmax-theme] #nsk-body-left .nsmax-nested-replies > .content-item:hove
   background: transparent !important;
 }
 
-/* 5. 固定右侧栏粘性定位，彻底杜绝表情展开撑开时侧栏下坠 */
+/* 5. 版心内容靠上对齐，桌面右栏定位由 design.css 统一处理 */
 html[data-nsmax-theme] #nsk-body {
   align-items: start !important;
-}
-html[data-nsmax-theme] #nsk-body > #nsk-right-panel-container {
-  align-self: start !important;
-  position: sticky !important;
-  top: 76px !important;
 }
 
 /* 6. 回复框输入体验深度重构：彻底去除侧边滑动条、文字底部充足留白杜绝截断腰斩 */

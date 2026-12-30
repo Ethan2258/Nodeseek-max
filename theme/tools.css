@@ -382,14 +382,3 @@ to{stroke-dashoffset:-118px}
 .nspp-monitor-config .nspp-monitor-editor{max-height:calc(88dvh - 58px);padding:10px 14px 14px}
 .nspp-monitor-config .nspp-monitor-editor>button{align-self:stretch;width:100%}
 }
-[data-nspp-reply-launcher]{display:none!important}
-@media (width<=700px),(hover:none){[data-nspp-reply-launcher]:not([hidden]){display:inline-flex!important}
-html[data-nspp-reply-open]{scroll-behavior:auto!important;overflow:hidden!important}
-html[data-nspp-reply-open] body{overscroll-behavior:none;width:100%;overflow:hidden!important}
-html[data-nspp-reply-open] #nspp-tools{visibility:hidden}
-.md-editor.nspp-floating-reply{padding-bottom:env(safe-area-inset-bottom);overscroll-behavior:contain;background:var(--bg-color,Canvas);color:var(--text-color,CanvasText);border-radius:12px 12px 0 0;overflow:auto;box-shadow:0 -6px 30px #0003;inset:auto 0 var(--nspp-reply-bottom,0px)!important;z-index:1001!important;box-sizing:border-box!important;width:100%!important;max-width:none!important;max-height:min(70dvh, var(--nspp-reply-height,70dvh))!important;margin:0!important;position:fixed!important}
-.nspp-floating-reply .CodeMirror{height:clamp(80px, calc(var(--nspp-reply-height,100dvh) * .32), 240px)!important}
-.nspp-floating-reply textarea{max-height:30dvh;font-size:16px}
-.nspp-floating-reply-header{justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;font-size:12px;display:flex}
-.nspp-floating-reply-header button{font:inherit;color:inherit;cursor:pointer;background:#818b9818;border:0;border-radius:4px;flex:none;padding:5px 10px}
-}

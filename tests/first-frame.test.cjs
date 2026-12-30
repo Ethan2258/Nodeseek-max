@@ -122,21 +122,24 @@ for(const engine of engines){
     const state=await page.evaluate(()=>{
      const root=getComputedStyle(document.documentElement),svg=new DOMParser().parseFromString(decodeURIComponent(root.getPropertyValue("--nsmax-icons").trim().replace(/^url\("data:image\/svg\+xml,|"\)$/g,"")),"image/svg+xml").documentElement;
      const cells=[...svg.children].map(g=>Number(/translate\((\d+)/.exec(g.getAttribute("transform"))?.[1]));
-     const used=[],loose=new Set();
+     const used=[],loose=new Set();let rows=0;
      for(const el of document.querySelectorAll("body *")){
       for(const pseudo of ["::before","::after"]){
        const style=getComputedStyle(el,pseudo),mask=style.maskImage||style.webkitMaskImage||"";
-       if(!mask.startsWith("url(")||style.content==="none"||style.display==="none"||!el.checkVisibility())continue;
+       if(style.content==="none"||style.display==="none"||!el.checkVisibility())continue;
+       // 列表每行的小图标（2026-12-27 起）是另一张画好颜色的背景图，五格（位置和颜色见 tests/settle.test.cjs）
+       if(style.backgroundImage.includes("0 0 120 24"))rows++;
+       if(!mask.startsWith("url("))continue;
        if(mask.includes("0 0 408 24"))used.push({who:el.className||el.id||el.localName,w:style.width,h:style.height,at:parseFloat(style.maskPosition||style.webkitMaskPosition)});
       }
       if(el.closest(".comment-menu,.post-info,.mobile-nav,#toggle-left-panel")){const mask=getComputedStyle(el,"::before").maskImage||"";if(mask.startsWith("url(")&&!mask.includes("0 0 408 24"))loose.add(el.className||el.localName);}
      }
-     return{error:!!svg.querySelector("parsererror")||svg.localName!=="svg",viewBox:svg.getAttribute("viewBox"),cells,used,loose:[...loose]};
+     return{error:!!svg.querySelector("parsererror")||svg.localName!=="svg",viewBox:svg.getAttribute("viewBox"),cells,used,rows,loose:[...loose]};
     });
     assert.equal(state.error,false,"图能解析");
     assert.equal(state.viewBox,"0 0 408 24");
     assert.deepEqual(state.cells,Array.from({length:16},(_,n)=>n*24),"16 个图标一格一个，最后一格空着");
-    assert.ok(state.used.length>=4,`这一页用到了：${JSON.stringify(state.used)}`);
+    assert.ok(state.used.length+state.rows>=4,`这一页用到了：${JSON.stringify(state.used)}，列表行 ${state.rows} 个`);
     assert.deepEqual(state.used.filter(item=>item.w!==item.h),[],"盒子不是正方形会露出隔壁的图标");
     assert.deepEqual(state.used.filter(item=>!(item.at>=0&&item.at<100&&Number.isInteger(item.at/6.25))),[],"位置都落在格子上");
     assert.deepEqual(state.loose,[],"列表、楼层里的图标不再各开一张图");

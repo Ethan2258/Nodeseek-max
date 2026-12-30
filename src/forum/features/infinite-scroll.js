@@ -3,13 +3,14 @@
 	// 先记下视口三成高处的那个元素，接完、整理完按它的位移滚回去；返回 undefined 表示没找到可以对齐的元素。
 	// 只认列表里面或列表上面的元素：看着列表下面的「加载下一页」、页码、回复框时，接上来的楼层本来就该把它们往下推，
 	// 跟着它们滚的话新楼层全到了视口上方，按钮还在原处，马上又接下一页，一路接到最后一页
-	function nsmaxReadingPoint(list) {
+	// writing：正在写回复、改自己写过的（自己点了「加载下一页」才会这时候接）。看的是列表下面的回复框，它留在原处
+	function nsmaxReadingPoint(list, writing) {
 		const main = document.querySelector("#nsk-body-left");
 		if (!main || !list) return;
-		const box = main.getBoundingClientRect();
-		const el = document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
+		const box = main.getBoundingClientRect(), editor = writing && main.querySelector(".md-editor"), rect = editor && !list.contains(editor) && editor.getBoundingClientRect();
+		const el = rect && rect.bottom > 0 && rect.top < innerHeight ? editor : document.elementFromPoint(box.left + Math.min(box.width / 2, 300), innerHeight * 0.3);
 		// 包着列表的外层（量到的是空白处）也不要：它的顶不会动，跟着它对齐等于没对齐
-		if (!el || !main.contains(el) || !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
+		if (!el || !main.contains(el) || el !== editor && !(list.contains(el) || el.compareDocumentPosition(list) === Node.DOCUMENT_POSITION_FOLLOWING)) return;
 		const top = el.getBoundingClientRect().top;
 		// 这里自己滚到的位置：之后 scrollY 对不上，就是人在滚（手指拖着、惯性还在滑）或浏览器自己补过了，马上撒手
 		let expected = scrollY;
@@ -56,8 +57,8 @@
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
 		const autoLimit = comments ? Infinity : 3;
 		let autoLoads = 0;
-		const replying = () => comments && (document.documentElement.hasAttribute("data-nspp-reply-open") || document.documentElement.hasAttribute("data-nsmax-composing"));
-		let loading;
+		const replying = () => comments && (document.documentElement.hasAttribute("data-nsmax-hold-pages") || document.documentElement.hasAttribute("data-nsmax-composing"));
+		let loading, byHand = false;
 		// 预取（2026-10-19）：以前滚到最底下、按钮露出来才开始取下一页，整页下完、解析完才接上，每翻一页都要停下来等。
 		// 现在当前页一接上就在后台把下一页取好（只取一页、不接到页面上），离底部还有一屏多（PREFETCH_MARGIN）时就接上
 		const PREFETCH_MARGIN = 1200;
@@ -104,50 +105,31 @@
 			}
 			return item;
 		};
-		const components = [];
-		// 原站评论菜单的 Vue 实例：每接一页找一次（以前每接一层楼都把整页的菜单翻一遍）
-		const findNativeMenu = () => Array.from(document.querySelectorAll(".comment-menu")).map(menu => menu.__vue__).find(instance => typeof instance?.setIndex === "function");
-		const attachActions = (item, data, url, native) => {
-			const config = unsafeWindow$1.__config__;
+		const attachActions = (item, data, url) => {
+			// 有这一层的数据就照原站的菜单建一份（见 nsmaxPageFloorMenus）。2026-12-27：以前直接读元素上的 __vue__，油猴、Userscripts 里脚本在
+			// 隔离世界，读到的一直是空的，每层都退回下面那排「打开该评论原页」的链接
 			const record = data?.comments?.find(row => String(row.floorIndex) === item.id);
-			if (native && record && Array.isArray(config?.postData?.comments)) {
-				let index = config.postData.comments.findIndex(row => row.commentId === record.commentId);
-				if (index < 0) { index = config.postData.comments.length; config.postData.comments.push(record); }
-				const mount = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
-				if (!mount.parentElement) item.append(mount);
-				let component;
-				try {
-					// 真站帖子页（2026-12-21 查到）每层菜单是 new Vue({ 菜单选项 }) 直接建的，构造器就是空的 Vue：以前只传 parent，建出来的没有菜单的方法，
-					// 每层都退回下面那排「打开该评论原页」的链接。构造器自己带菜单方法时（组件写法）照旧，不带时把菜单选项一起传
-					const Menu = native.constructor;
-					component = new Menu(Menu.options?.methods?.setIndex ? { parent: native.$parent } : { ...native.$options, el: undefined, parent: native.$parent });
-					component.setIndex(index);
-					component.$mount(mount);
-					components.push(component);
-					return;
-				} catch (error) { component?.$destroy(); nsmaxRecordError("comment-actions", error); }
-			}
-			{
-				const menu = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
-				if (!menu.parentElement) item.append(menu);
-				const counts = new Map(Array.from(menu.querySelectorAll(".menu-item"), action => [action.title, action.querySelector("span")?.textContent.trim()]).filter(([, count]) => /^[\d.,]+(?:[kKwW万千])?$/.test(count || "")));
-				menu.className = "comment-menu";
-				menu.replaceChildren();
-				for (const [label, icon] of [["点赞","thumbup"],["加鸡腿","drumstick"],["反对","thumbdown"],["引用","quote"],["回复","reply"]]) {
-					const link = document.createElement("a");
-					link.className = "menu-item";
-					link.href = url.pathname + "#" + item.id;
-					link.title = label;
-					link.setAttribute("aria-label", label + "（打开该评论原页）");
-					link.append(toolIcon(icon));
-					if (counts.has(label)) { const count = document.createElement("span"); count.textContent = counts.get(label); count.setAttribute("data-nsmax-action-count", ""); link.append(count); }
-					menu.append(link);
-				}
+			if (record && nsmaxTry("comment-actions", () => nsmaxFloorMenus().mount(item, record))) return;
+			const menu = item.querySelector(".comment-menu-mount,.comment-menu") || document.createElement("div");
+			if (!menu.parentElement) item.append(menu);
+			const counts = new Map(Array.from(menu.querySelectorAll(".menu-item"), action => [action.title, action.querySelector("span")?.textContent.trim()]).filter(([, count]) => /^[\d.,]+(?:[kKwW万千])?$/.test(count || "")));
+			menu.className = "comment-menu";
+			menu.replaceChildren();
+			for (const [label, icon] of [["点赞","thumbup"],["加鸡腿","drumstick"],["反对","thumbdown"],["引用","quote"],["回复","reply"]]) {
+				const link = document.createElement("a");
+				link.className = "menu-item";
+				link.href = url.pathname + "#" + item.id;
+				link.title = label;
+				link.setAttribute("aria-label", label + "（打开该评论原页）");
+				link.append(toolIcon(icon));
+				if (counts.has(label)) { const count = document.createElement("span"); count.textContent = counts.get(label); count.setAttribute("data-nsmax-action-count", ""); link.append(count); }
+				menu.append(link);
 			}
 		};
 		const button = early && early.previousElementSibling === list ? early : document.createElement("button");
 		if (early && button !== early) early.remove();
-		button.removeAttribute("data-nsmax-early");
+		const wanted = button.hasAttribute("data-nsmax-wanted");
+		for (const name of ["data-nsmax-early", "data-nsmax-wanted"]) button.removeAttribute(name);
 		button.type = "button";
 		button.className = "nspp-action";
 		button.textContent = "加载下一页";
@@ -186,10 +168,12 @@
 			nsmaxSyncToolsVisible();
 		};
 		const load = async (manual = false) => {
-			if (busy || !next || visited.has(next) || ctx.signal.aborted || replying()) return;
+			// 自己点的照样加载（2026-12-28）：点过「编辑」「举报」以后一直停着自动翻页，以前连点「加载下一页」都没反应
+			if (busy || !next || visited.has(next) || ctx.signal.aborted || !manual && replying()) return;
 			const url = new URL(next, location.href);
 			if (url.origin !== location.origin) return;
 			busy = true;
+			byHand = manual;
 			loading = new AbortController();
 			button.disabled = true;
 			button.setAttribute("aria-busy", "true");
@@ -202,7 +186,7 @@
 					responseType: "text",
 					signal: nsmaxSignalAny([ctx.signal, loading.signal])
 				});
-				if (ctx.signal.aborted || loading.signal.aborted || replying() || paused && !manual) return;
+				if (ctx.signal.aborted || loading.signal.aborted || !manual && (replying() || paused)) return;
 				const cachedPage = prefetch?.href === url.href ? prefetch.page : null;
 				if (prefetch?.href === url.href) prefetch = null;
 				const page = cachedPage || new DOMParser().parseFromString(html, "text/html");
@@ -231,7 +215,6 @@
 					}
 					fresh.push(child);
 				}
-				const native = comments ? findNativeMenu() : null;
 				if (!list._nsmaxAppendEndBound) {
 					list._nsmaxAppendEndBound = true;
 					list.addEventListener("animationend", (event) => {
@@ -245,7 +228,7 @@
 					sliceNodes.push(imported);
 					if (!comments) nsmaxAppendedNodes.add(imported);
 					list.append(imported);
-					if (comments) attachActions(imported, data, url, native);
+					if (comments) attachActions(imported, data, url);
 				};
 				// 接上来的楼层与列表行当场按主题整理完再绘制（过滤屏蔽词、别名、中文时间、等级、楼中楼 / 奖品 / 回帖足迹 / 悬停预览绑定）：
 				// 否则会先露出未整理的生肉行，等 100ms 后的整页整理再跳变
@@ -285,7 +268,7 @@
 					await nsmaxNextPaint();
 					if (ctx.signal.aborted) return;
 					const started = performance.now();
-					const keep = comments ? nsmaxReadingPoint(list) : null;
+					const keep = comments ? nsmaxReadingPoint(list, replying()) : null;
 					const sliceNodes = [];
 					const maxRows = comments ? Infinity : 15;
 					const budget = comments ? 8 : 6;
@@ -304,7 +287,7 @@
 				const targetPager = document.querySelector(comments ? ".post-bottom-pager" : ".pager-bottom");
 				if (pager && targetPager) {
 					if (!comments) nsmaxAppendedNodes.add(targetPager);
-					const keep = comments ? nsmaxReadingPoint(list) : null;
+					const keep = comments ? nsmaxReadingPoint(list, replying()) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
 					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
 					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）
@@ -377,12 +360,15 @@
 		document.addEventListener("nspp:reply-state", () => {
 			if (replying()) {
 				observer.disconnect();
-				loading?.abort();
+				// 自己点的「加载下一页」接着加载（2026-12-29）：以前一起停掉，按钮变回「加载下一页」，要再点一次
+				if (!byHand) loading?.abort();
 			} else if (next && !paused) observer.observe(button);
 		}, { signal: ctx.signal });
 		if (!comments && document.readyState !== "loading" && !list.children.length) finishList(location.href);
-		if (next) observer.observe(button);
-		else {
+		if (next) {
+			observer.observe(button);
+			if (wanted) void load(true);
+		} else {
 			button.hidden = true;
 			button.setAttribute("data-nsmax-all-loaded", "");
 		}
@@ -407,6 +393,5 @@
 			cancelAnimationFrame(scrollFrame);
 			button.remove();
 			pause.remove();
-			for (const component of components) component.$destroy();
 		};
 	}

@@ -654,6 +654,9 @@
 	// 整理过、内容（按钮和上面的数字）没变的菜单不再动（2026-10-25）：以前解析阶段每一步、之后每轮整理都把每一层的每个按钮
 	// 重写一遍属性和行内样式，写的值一样也算一次改动，浏览器每次都要重算这些按钮的样式。点赞数变了文字跟着变，照样会重新整理
 	var nsmaxCleanedMenus = new WeakMap();
+	// 每个按钮上次认出来的名字。「引用」「回复」「编辑」站点不写 title，是脚本补的；菜单换了数据，站点接着用同一个按钮、只换图标和字，
+	// 补上的 title 还是旧的，不能当真：以前自己的楼层因此写着「回复」、别人的写着「编辑」，刷新也不恢复（2026-12-28）
+	var nsmaxActionLabels = new WeakMap();
 	var nsmaxPinMenus = new WeakMap();
 	var nsmaxPinKeys = new WeakSet();
 	function nsmaxCleanPostActions(onlyMenu) {
@@ -668,7 +671,8 @@
 				const texts = Array.from(action.querySelectorAll("span"), span => span.textContent.trim());
 				// 原站把置顶标题放在 SVG 上，外层没有 title；状态更新优先读原生 SVG 标题，避免补出的旧文字卡住取消状态。
 				const pinText = [...Array.from(action.querySelectorAll("svg[title]"), svg => svg.getAttribute("title").trim()), ...texts].find(text => /^(?:取消)?置顶(?:评论)?$/.test(text));
-				const rawLabel = pinText || action.title || texts.find(text => /^(点赞|加鸡腿|反对|收藏|引用|回复|编辑)$/.test(text)) || names[href]?.[0];
+				const known = nsmaxActionLabels.get(action), title = action.title === known ? "" : action.title;
+				const rawLabel = pinText || title || texts.find(text => /^(点赞|加鸡腿|反对|收藏|引用|回复|编辑)$/.test(text)) || names[href]?.[0] || known;
 				const label = /^(?:取消)?置顶评论$/.test(rawLabel || "") ? rawLabel.replace(/评论$/, "") : rawLabel;
 				const icon = ({ "点赞":"thumbup","加鸡腿":"drumstick","反对":"thumbdown","收藏":"star","引用":"quote","回复":"reply","编辑":"edit","置顶":"pin","取消置顶":"unpin" })[label];
 				if (!icon) continue;
@@ -692,8 +696,9 @@
 						nsmaxPinMenus.set(menu, observer);
 					}
 				} else {
-					if (!action.title) action.title = label;
-					if (!action.hasAttribute("aria-label")) action.setAttribute("aria-label", label);
+					if (!title) nsmaxSetAttr(action, "title", label);
+					if (!action.hasAttribute("aria-label") || action.getAttribute("aria-label") === known) nsmaxSetAttr(action, "aria-label", label);
+					nsmaxActionLabels.set(action, label);
 				}
 				for (const svg of action.querySelectorAll(":scope > svg")) { nsmaxSetAttr(svg, "data-nsmax-action-original"); nsmaxHideEl(svg); }
 				for (const span of action.querySelectorAll(":scope > span")) {
@@ -3365,18 +3370,18 @@
 	// 手机上首帧前要多花几十毫秒；站点原来的 iconpark 图标留在原处，由 CSS 藏起来
 	const nsmaxProcessedRows = new WeakSet();
 	// 回复多的帖子，标题后面一排小页码（sb.sb .topic-pages：「2 3 … 5 6 7」，直接点进第几页，不用先进第 1 页再翻）。
-	// 回复数用列表上的（站点列表的回复数就是最后一楼的楼号），一页 10 楼；两页以上才有，超过 6 页写 2、3、…、最后三页
+	// 回复数用列表上的（站点列表的回复数就是最后一楼的楼号），一页几楼看站点设置；两页以上才有，超过 6 页写 2、3、…、最后三页
 	// （正好 6 页时中间没有跳过的页，不写省略号）。
 	// 新标签页打开跟着标题走（站点偏好）。2026-10-24
-	var NSMAX_FLOORS_PER_PAGE = 10;
-	function nsmaxTopicPages(row) {
+	var nsmaxTopicPerPage;
+	function nsmaxTopicPages(row, perPage) {
 		const title = row.querySelector(".post-title");
 		const link = title?.querySelector(":scope > a[href*='/post-']");
 		const id = link?.getAttribute("href")?.match(/\/post-(\d+)/)?.[1];
 		const box = row.querySelector(".info-comments-count");
 		if (!id || !box || title.querySelector(":scope > .nsmax-topic-pages")) return;
 		const count = Number((box.getAttribute("title") || "").match(/^(\d+)\s*comments?/i)?.[1] ?? box.textContent.replace(/\D/g, ""));
-		const pages = Math.ceil(count / NSMAX_FLOORS_PER_PAGE);
+		const pages = Math.ceil(count / perPage);
 		if (!Number.isFinite(pages) || pages < 2) return;
 		const holder = document.createElement("span");
 		holder.className = "nsmax-topic-pages";
@@ -3402,13 +3407,24 @@
 	}
 	function nsmaxProcessPostListRows(rows) {
 		if (!rows && !document.getElementsByClassName("post-list-item").length) return;
-		for (const row of rows || document.querySelectorAll("ul.post-list:not(.topic-carousel-panel)>li.post-list-item")) {
+		const perPage = nsmaxCommentsPerPage(), all = rows || document.querySelectorAll("ul.post-list:not(.topic-carousel-panel)>li.post-list-item");
+		// 站点配置到了，每页楼数和画的时候用的不一样（刚改过设置）：小页码重画
+		if (!rows) {
+			if (nsmaxTopicPerPage && nsmaxTopicPerPage !== perPage) for (const row of all) {
+				if (!nsmaxProcessedRows.has(row)) continue;
+				row.querySelector(".nsmax-topic-pages")?.remove();
+				row.querySelector("a[data-nsmax-paged]")?.removeAttribute("data-nsmax-paged");
+				nsmaxTopicPages(row, perPage);
+			}
+			nsmaxTopicPerPage = perPage;
+		}
+		for (const row of all) {
 			if (nsmaxProcessedRows.has(row)) continue;
 			const info = row.querySelector(".post-info");
 			// 还没解析完的那一行（.post-info 还没出来、或者还在往里写）先不动，下一遍再来（以前先记成处理过，解析到一半的那行就再也不整理了）
 			if (!info || !nsmaxParsedPast(row)) continue;
 			nsmaxProcessedRows.add(row);
-			nsmaxTopicPages(row);
+			nsmaxTopicPages(row, perPage);
 			// 看过的帖子：和行里其他整理同一时机标上（首帧前就是灰的，见 nsmaxMarkReadRow）
 			nsmaxMarkReadRow(row);
 			if (row.hasAttribute("data-nsmax-meta-ordered")) continue;
@@ -3422,6 +3438,11 @@
 				else if (list.contains("info-last-commenter")) last ||= child;
 				else if (list.contains("post-category")) category ||= child;
 				else if (child.localName === "a" && list.contains("info-item") && (child.getAttribute("href") || "").includes("/categories/")) siteCategory ||= child;
+			}
+			// 名字长到 14em 可能放不下的才裁、加省略号（见 design.css「元信息」）。最宽的字母也就 1em 出头，13 个字以内一定放得下
+			for (const el of [author, last]) {
+				const name = el?.localName === "a" ? el : el?.querySelector("a");
+				if (name && name.textContent.trim().length > 13) name.setAttribute("data-nsmax-long", "");
 			}
 			// 手机版（服务器按手机 UA 输出）没有 .post-category：版块是 .post-info 里链到 /categories/ 的那个 a.info-item，直接当行内版块用
 			const inline = category?.cloneNode(true) || siteCategory;
@@ -3763,10 +3784,45 @@
 			nsmaxTidiedPagers.set(pager, pagerSig(pager, current));
 		}
 	}
-	// 帖子页每层的操作（点赞、回复……）和楼号放进同一行
+	// 帖子页每层的操作（点赞、回复……）和楼号放进同一行。items：只整理这几层（站点刚把操作菜单放进来的那几层，见 nsmaxWatchPostMenus）
 	var nsmaxGroupedFloors = new WeakMap();
-	function nsmaxGroupFloorActions(parsed) {
-		for (const item of document.querySelectorAll("ul.comments li.content-item")) {
+	// 站点脚本还没把操作菜单放进来时，每层只有一个空占位（.comment-menu-mount）。先照这一层会有的按钮排一份看不见的：类名、文字、数字都和
+	// 站点挂上来的一样，主题照样给它算宽高、放位置；站点挂真菜单时把占位整个换掉，页面不动（2026-12-27）。以前楼中楼挂上菜单后正文要重新折行，
+	// 那一条高出 20px、时间左移 170px；手机上主帖那一排先多占 14.5px。页面配置还没解析到时先按登录后别人的楼层算，读到了再照着换
+	var nsmaxReservedMenus = new WeakMap();
+	function nsmaxReserveMenus(parsed) {
+		const slots = Array.from(document.getElementsByClassName("comment-menu-mount"));
+		if (!slots.length) return;
+		const config = unsafeWindow$1.__config__, data = config?.postData, known = Array.isArray(data?.comments);
+		for (const slot of slots) {
+			const item = slot.closest("#nsk-body-left .content-item");
+			if (!item || parsed && !parsed(item) || nsmaxReservedMenus.get(slot) === known) continue;
+			const main = !!item.closest(".nsk-post"), row = known ? data.comments.find((one) => String(one.floorIndex) === (main ? "0" : item.id)) : null;
+			const signed = !known || !!config.user, actions = [["点赞", row?.upvoteCount, row?.upvoted], ["加鸡腿", row?.likeCount, row?.liked], ["反对", row?.dislikeCount, row?.disliked]];
+			if (main) actions.push(["收藏", data?.collectionCount, data?.collected]);
+			else if (known && signed && config.user.member_id === data.op?.uid) actions.push(["置顶", "置顶", row?.pined]);
+			if (signed) actions.push(["引用", "引用"], row?.poster?.isMe ? ["编辑", "编辑"] : ["回复", "回复"]);
+			slot.replaceChildren(...actions.map(([title, text, on]) => {
+				const action = document.createElement("div");
+				action.className = on ? "menu-item clicked" : "menu-item";
+				action.title = title;
+				action.append(document.createElement("span"));
+				action.firstChild.textContent = String(text ?? 0);
+				return action;
+			}));
+			slot.classList.add("comment-menu");
+			if (main) slot.classList.add("topic-actions");
+			slot.setAttribute("aria-hidden", "true");
+			slot.style.setProperty("visibility", "hidden", "important");
+			nsmaxReservedMenus.set(slot, known);
+			// 重填的按钮和上一次字面一样时，下面会当成整理过了跳过，数字 0 就露出来占地方
+			nsmaxCleanedMenus.delete(slot);
+			nsmaxCleanPostActions(slot);
+		}
+	}
+	function nsmaxGroupFloorActions(parsed, items) {
+		if (!items) nsmaxReserveMenus(parsed);
+		for (const item of items || document.querySelectorAll("ul.comments li.content-item")) {
 			if (parsed && !parsed(item)) continue;
 			const menu = item.querySelector(":scope > .comment-menu");
 			const floor = item.querySelector(":scope > .nsk-content-meta-info > .floor-link-wrapper");
@@ -3779,7 +3835,10 @@
 			nsmaxFlag(item, "data-nsmax-long-time", /^\d{4}-\d/.test(stampText));
 			if (!actions && menu && floor) {
 				actions = document.createElement("div"); actions.className = "nsmax-floor-actions";
-				item.append(actions); actions.append(menu, floor);
+				// 放在楼中楼的框前面：站点按「这一层里第一个占位」挂菜单，自己的占位要排在楼中楼里那些的前面
+				const box = item.querySelector(":scope > .nsmax-floor-box");
+				if (box) box.before(actions); else item.append(actions);
+				actions.append(menu, floor);
 			}
 			if (!actions) continue;
 			// 热评标记放到名字后面（和楼主、等级标签一排）：留在右侧操作区里，有 / 没有热评的楼层操作图标就对不齐
@@ -3802,9 +3861,101 @@
 		}
 	}
 	// 正文图片：一出现就排成最终样子（sb.sb .post-image-link：左对齐、单独一块、小圆角），不等图片下载完。以前要下载完、量过尺寸才换，
-	// 图片先按站点自带的「上下 1rem、左右缩进 2.5%」放着，下好后突然往左上跳一截。表情、和文字在同一行的图片不动；
-	// 下载完发现其实很小（宽高都不超过 96px，多半是小图标）再退回行内。页面解析阶段就会跑一遍（nsmaxEarlyVisuals）
+	// 图片先按站点自带的「上下 1rem、左右缩进 2.5%」放着，下好后突然往左上跳一截。表情不动；下载完发现其实很小（见 nsmaxInlineImage）
+	// 再退回行内。页面解析阶段就会跑一遍（nsmaxEarlyVisuals）
+	// 2026-12-27：同一段里有字的图也单独成块。以前不管：楼中楼里跟在「@某某 #楼号」后面的图只有 25px 高，一级楼层里那几个字落在图的左下角
 	var nsmaxClassifiedImages = new WeakSet();
+	// 留在字里的小图：图标（宽高都不超过 96px）、徽章（不超过 40px 高的横条）
+	function nsmaxInlineImage(width, height) {
+		return height <= 40 || width <= 96 && height <= 96;
+	}
+	function nsmaxSetPostImage(image, on) {
+		const parent = image.parentElement, paragraph = image.closest("p"), link = parent?.tagName === "A" && !parent.textContent.trim() ? parent : null;
+		image.classList.toggle("nsmax-post-image", on);
+		if (link) {
+			const block = !!link.querySelector(".nsmax-post-image");
+			link.classList.toggle("post-image-link", block);
+			link.classList.toggle("post-image-break", block);
+		}
+		paragraph?.classList.toggle("nsmax-image-paragraph", !!paragraph.querySelector(".nsmax-post-image") && !paragraph.textContent.trim());
+		// 同一段里图的前面、后面还有东西（字、另一张图）：那一边留 6px，段落头尾不多留
+		const box = link || image, beside = (node, side) => {
+			do node = node[side]; while (node && node.nodeType !== 1 && !node.data.trim());
+			return node;
+		};
+		let next = beside(box, "nextSibling");
+		// 紧跟在图后面的换行收起：图自己就占一行，留着会多空出一行
+		if (next?.nodeName === "BR") {
+			next.toggleAttribute("data-nsmax-image-br", on);
+			next = beside(next, "nextSibling");
+		}
+		box.toggleAttribute("data-nsmax-gap-above", on && !!beside(box, "previousSibling"));
+		box.toggleAttribute("data-nsmax-gap-below", on && !!next);
+	}
+	// 图片没加载出来（2026-12-27）：以前什么也不留，只贴了一张图的楼层看着是空的。原来的位置换成一行小字：写明没加载出来、是哪个图床，
+	// 可以重试，也可以单独打开原图。图外面包着链接时放在链接后面（链接里不能再放按钮和链接），链接也给一个入口
+	var nsmaxBrokenImages = new WeakMap();
+	function nsmaxShowBrokenImage(image) {
+		const shown = nsmaxBrokenImages.get(image);
+		if (shown) return shown.failed();
+		let host = "";
+		try { host = new URL(image.src, location.href).hostname; } catch {}
+		const link = image.closest("a[href]"), note = document.createElement("span");
+		note.className = "nsmax-image-broken";
+		note.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.05-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9"/></svg><span class="nsmax-image-broken-text">图片没加载出来</span><span class="nsmax-image-broken-host"></span><button type="button">重试</button><a target="_blank" rel="noopener noreferrer">原图</a>';
+		const [text, from] = note.querySelectorAll("span"), retry = note.querySelector("button"), open = note.querySelector("a");
+		from.textContent = host;
+		open.href = open.title = image.src;
+		if (link && link.href !== image.src) {
+			const go = open.cloneNode();
+			go.href = go.title = link.href;
+			go.textContent = "链接";
+			note.append(go);
+		}
+		let since = 0;
+		const busy = (on) => {
+			note.toggleAttribute("data-nsmax-busy", on);
+			if (on) since = performance.now();
+		};
+		retry.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			if (note.hasAttribute("data-nsmax-busy")) return;
+			busy(true);
+			// 藏着的图不算进了屏幕：还写着 lazy 就一直不会去取。Safari 里把同一个地址再写一遍不会重新去取，先拿掉再写
+			const src = image.getAttribute("src");
+			image.loading = "eager";
+			image.removeAttribute("src");
+			image.src = src;
+		});
+		const loaded = () => {
+			nsmaxBrokenImages.delete(image);
+			note.remove();
+			image.removeAttribute("data-nsmax-broken");
+			image.classList.remove("img-error", "img-loading", "skeleton");
+			// 说明拿掉以后再排一遍：刚加载好那一下排的时候，说明还夹在图和后面的字中间，图下会多空出一行（2026-12-28）
+			if (image.naturalWidth && image.naturalHeight && image.parentElement?.matches("p, a, li")) nsmaxSetPostImage(image, !nsmaxInlineImage(image.naturalWidth, image.naturalHeight));
+		};
+		image.addEventListener("load", loaded, { once: true });
+		nsmaxBrokenImages.set(image, {
+			// 重试又没成：至少转 0.4 秒再说，不然点了像没反应。没在重试时不算：头一次失败有时报两遍（脚本自己查出来一遍、排着队的错误事件又一遍）
+			failed: () => note.hasAttribute("data-nsmax-busy") && setTimeout(() => {
+				if (!note.isConnected) return;
+				busy(false);
+				text.textContent = "还是没加载出来";
+			}, Math.max(0, 400 - (performance.now() - since)))
+		});
+		nsmaxSetPostImage(image, false);
+		image.setAttribute("data-nsmax-broken", "");
+		(link || image).after(note);
+	}
+	function nsmaxWatchBrokenImage(image) {
+		// 只管正常的网址：data: 没有原图可看，javascript: 这类更不能做成「原图」链接
+		if (!image.getAttribute("src") || !/^https?:/i.test(image.src)) return;
+		image.addEventListener("error", () => nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)));
+		// 轮到这里时已经失败了，不会再报错；没写尺寸的 SVG 下好了宽也是 0，所以再让浏览器解码一次确认
+		if (image.complete && !image.naturalWidth) image.decode().catch(() => { if (image.complete && !image.naturalWidth) nsmaxTry("nsmaxShowBrokenImage", () => nsmaxShowBrokenImage(image)); });
+	}
 	// 正文配图的尺寸记在本机（2026-11-23）：图片没下好之前浏览器不知道多高，先按 0 排，下好后整段正文往下一推（测试页一张 1200×800
 	// 的首图推下去 480px，进帖子后第 0.7 秒整屏一跳）。下好过一次就记下宽高（图片地址 → 宽×高，最多 500 张），再看到同一张图
 	// （回到这一帖、翻回这一页、列表悬停预览预热过的首图）时，没下完也先按记下的尺寸占好位置（design.css 末尾「进页面不跳」，data-nsmax-sized）。
@@ -3835,7 +3986,7 @@
 	}
 	function nsmaxClassifyPostImages(parsed) {
 		for (const image of document.querySelectorAll(".nsk-post article.post-content img, ul.comments article.post-content img")) {
-			if (nsmaxClassifiedImages.has(image) || parsed && !parsed(image)) continue;
+			if (nsmaxClassifiedImages.has(image) || parsed && !parsed(image.closest("p, li") || image)) continue;
 			nsmaxClassifiedImages.add(image);
 			// 图片在后台线程解码（2026-10-20）：几 MB 的截图滚进屏幕时不再占着主线程解码、把滚动卡一下
 			if (!image.hasAttribute("decoding")) image.decoding = "async";
@@ -3843,30 +3994,19 @@
 			const emoji = /emoji|smoji|sticker|expression|emoticon|yct\d|xhj\d|表情/i.test(image.className + " " + image.alt + " " + image.src);
 			// 投票里的投票人头像、指向个人主页的小头像不是正文配图（以前被当成大图，每个头像单独占一行，一个投票拉得两三千像素高）
 			if (emoji || image.closest(".vote-panel") || parent?.matches('a[href*="/space/"]')) continue;
-			if (!parent?.matches("p, a") || parent.textContent.trim()) continue;
-			const paragraph = image.closest("p");
-			const mark = (on) => {
-				image.classList.toggle("nsmax-post-image", on);
-				if (parent.tagName === "A") {
-					parent.classList.toggle("post-image-link", on);
-					parent.classList.toggle("post-image-break", on);
-				}
-				paragraph?.classList.toggle("nsmax-image-paragraph", on);
-			};
-			mark(true);
-			const src = image.src;
-			if (!image.complete && !image.hasAttribute("width") && !image.hasAttribute("height")) {
-				const size = nsmaxImageSizes().get(src)?.split("x");
-				if (size) {
-					image.style.setProperty("--nsmax-img-w", size[0] + "px");
-					image.style.setProperty("--nsmax-img-ar", size[0] + " / " + size[1]);
-					image.setAttribute("data-nsmax-sized", "");
-				}
+			nsmaxWatchBrokenImage(image);
+			if (!parent?.matches("p, a, li")) continue;
+			const src = image.src, size = image.complete ? null : nsmaxImageSizes().get(src)?.split("x").map(Number);
+			nsmaxSetPostImage(image, !(size && nsmaxInlineImage(...size)));
+			if (size && !image.hasAttribute("width") && !image.hasAttribute("height")) {
+				image.style.setProperty("--nsmax-img-w", size[0] + "px");
+				image.style.setProperty("--nsmax-img-ar", size[0] + " / " + size[1]);
+				image.setAttribute("data-nsmax-sized", "");
 			}
 			const check = () => {
 				const width = image.naturalWidth, height = image.naturalHeight;
-				if (width && width <= 96 && height <= 96) mark(false);
 				if (!width || !height) return;
+				nsmaxSetPostImage(image, !nsmaxInlineImage(width, height));
 				if (image.hasAttribute("data-nsmax-sized") && image.style.getPropertyValue("--nsmax-img-ar") !== width + " / " + height) {
 					image.removeAttribute("data-nsmax-sized");
 					image.style.removeProperty("--nsmax-img-w");
@@ -3874,7 +4014,7 @@
 				}
 				if (image.src === src) nsmaxRememberImageSize(src, width, height);
 			};
-			if (image.complete) check();
+			if (image.complete && image.naturalWidth) check();
 			else image.addEventListener("load", check, { once: true });
 		}
 	}
@@ -4322,11 +4462,19 @@
 	// 每一层第一次出现时在页面上的先后（站点把热评排在最前面）：简洁模式下把楼中楼摊平回去时按这个顺序排（见 nsmaxFlattenNestedReplies）
 	var nsmaxFloorOrder = new WeakMap();
 	var nsmaxFloorSeq = 0;
+	var nsmaxMenusSeen = false;
 	function nsmaxGroupNestedReplies(parsed) {
 		if (!/^\/post-\d+/.test(location.pathname)) return;
 		const list = document.querySelector("#nsk-body-left ul.comments");
 		if (!list) return;
 		for (const item of list.children) if (!nsmaxFloorOrder.has(item) && item.matches("li.content-item[id]")) nsmaxFloorOrder.set(item, nsmaxFloorSeq++);
+		// 站点还没给楼层配操作菜单就挪动楼层，配完要按楼号重新对上（见 nsmaxPageFloorMenus）；够不到页面里的菜单、上次有菜单对不上时，等站点配完再收
+		if (list.querySelector(".comment-menu-mount") ? nsmaxMenusWait() || !nsmaxFloorMenus().available : nsmaxMenusWait() && !list.querySelector(".comment-menu") && document.readyState !== "complete") return;
+		// 挪动之前先记下现成的菜单配的是哪一层：脚本到得晚时，站点早就配好了
+		if (!nsmaxMenusSeen && list.querySelector(".comment-menu:not(.comment-menu-mount)")) {
+			nsmaxMenusSeen = true;
+			nsmaxTry("menus:rebind", nsmaxRebindFloorMenus);
+		}
 		// 简洁模式照 sb.sb：没有楼中楼，一层一层按顺序排（2026-10-24；以前简洁模式里楼中楼照样收在框里）
 		if (document.documentElement.dataset.nsmaxPostLayout === "simple") {
 			nsmaxFlattenNestedReplies(list);
@@ -4526,14 +4674,17 @@
 	// 回复某一层时回复框挪到那一层下面（sb.sb floorComposer，图六）：点楼层或楼中楼的「回复」「引用」、楼中楼的「我也说一句」时，
 	// 先把整个编辑器（站点的 #editor）挪到那一层（楼中楼就是它所在的外层）的末尾，站点自己的 reply() 接着填「@某某 #楼号」并滚到编辑器；
 	// 提交按钮写「回复层主」，旁边「取消回复」把编辑器放回页面底部（只有「@某某 #楼号」没写别的时一起清掉）。
-	// 编辑自己的楼层、主帖的回复 / 直达底部之前也先放回去。手机上有悬浮回复框（floating-reply），这里不挪
+	// 编辑自己的楼层、主帖的回复 / 直达底部之前也先放回去。手机上也这样挪（2026-12-27）：以前留给早就去掉的悬浮回复框，手机上点「回复」
+	// 是一路滑到页面底部去找回复框，路上自动接上来的下一页又把它顶出屏幕，人停在半路
 	var NSMAX_MENTION_ONLY = /^\s*(?:@\S+(?:\s+(?:#\d+|\[#\d+\]\([^)\s]*\)))?\s*)+$/;
+	// 每个都带楼号的：点「回复」自动填的都是这样
+	var NSMAX_FLOOR_ONLY = /^\s*(?:@\S+\s+(?:#\d+|\[#\d+\]\([^)\s]*\))\s*)+$/;
 	var NSMAX_FLOOR_MENTION = /(?:^|\s)@\S+\s+(?:#\d+(?!\d)|\[#\d+\]\()/;
 	var nsmaxComposer = null;
 	// 提交按钮上的字（2026-10-18 第七批）：没 @ 人是「回复楼主」；回复框挂在某一层下面时，@ 的是层主写「回复层主」，
 	// @ 的是楼中楼里别的人写「回复 某某」（以前一律写「回复层主」，回复楼中楼里的人也这么写）
-	function nsmaxReplyLabel(editor) {
-		const match = nsmaxEditorValue(editor).match(/(?:^|\s)@(\S+)\s+(?:#\d+(?!\d)|\[#\d+\]\()/);
+	function nsmaxReplyLabel(editor, value) {
+		const match = value.match(/(?:^|\s)@(\S+)\s+(?:#\d+(?!\d)|\[#\d+\]\()/);
 		if (!match) return "回复楼主";
 		const floor = editor.closest("li.content-item");
 		const host = floor?.querySelector(".author-name")?.textContent.trim();
@@ -4577,6 +4728,32 @@
 		Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	}
+	// 编辑到一半的记录（2026-12-29）。站点一个帖子只存一份草稿，编辑时存的就是改到一半的字：点页码、刷新、关掉再开，这些字都回到「发表回复」的框里，
+	// 发出去变成一条新回复，编辑之前写到一半的回复也没了。所以按帖子另记一份：
+	//   reply 编辑之前写到一半的回复；floor 正在改哪一层；edits 每一层没保存的修改（base 原文、text 改到的字、more 主帖的标题和阅读限制）；
+	//   near 站点的草稿里现在会是什么：它落盘要一会儿，还会漏掉几次（见 put），所以最后 30 次改动的样子都算，只记指纹；
+	//   state：editing 正在改，saving 点了保存，dropped 不改了，left 回复已经放回去、只剩没保存的修改
+	// 最多记 10 篇，留 7 天
+	var NSMAX_EDITS_KEY = "nsmax:edits";
+	function nsmaxReadEdits() {
+		try {
+			return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(NSMAX_EDITS_KEY) || "{}")).filter(([, record]) => Date.now() - record.at < 6048e5));
+		} catch {
+			return {};
+		}
+	}
+	function nsmaxWriteEdits(topic, record) {
+		const { [topic]: old, ...others } = nsmaxReadEdits(), at = Date.now();
+		const all = Object.entries(record ? { ...others, [topic]: { ...record, at } } : others).sort((a, b) => a[1].at - b[1].at).slice(-10);
+		nsmaxLocalWrite(NSMAX_EDITS_KEY, all.length ? Object.fromEntries(all) : void 0);
+		return at;
+	}
+	// 一段字的指纹：字数加散列
+	function nsmaxTextKey(text) {
+		let hash = 0;
+		for (let i = 0; i < text.length; i++) hash = hash * 31 + text.charCodeAt(i) | 0;
+		return text.length + ":" + hash;
+	}
 	function nsmaxSetupComposer(ctx) {
 		if (nsmaxComposer?.host.isConnected || !/^\/post-\d+/.test(location.pathname)) return nsmaxComposer;
 		const md = document.querySelector("#nsk-body-left .md-editor");
@@ -4592,19 +4769,90 @@
 		// 站点的 reply() / quote() 填好「@某某 #楼号」后调用不带参数的 rootEl.scrollIntoView()：默认把编辑器顶端对齐到窗口顶端，
 		// 编辑器明明就在眼前，整页也会突然往下滑一截（2026-10-18 图四）。不带参数的这一下改成：整个看得见就不滚，
 		// 看不全再平滑滚到刚好看全。带参数的调用（脚本自己的「直达底部」等）照常
+		// 回复框还在页面底部时（编辑自己的楼层）不只滚一次：正在接的下一页会把它再往下顶（见 reveal）。
+		// 刚挪进楼层、正往那里滚的时候不用再滚：同一段平滑滚动从头再来，看着顿一下
 		md.scrollIntoView = function (...args) {
 			if (args.length) return Element.prototype.scrollIntoView.apply(this, args);
-			const rect = this.getBoundingClientRect();
+			if (!host.hasAttribute("data-nsmax-inline")) reveal();
+			else if (!stopReveal) show();
+		};
+		// 离得超过一屏时（编辑自己的楼层、点主帖的「回复」，编辑框在页面最底下）和点 #楼号 一样一步到位，返回 true，后面一会儿跟着它：
+		// 一路滑过去要一秒多，路上的楼层排好以后变高、正在接的下一页也往上加，滑到的是出发时算的旧位置，人停在半路（2026-12-28）。
+		// center：放到正中，页面底下不够长时到底为止；不然看得全就不动
+		const show = (follow, center) => {
+			const rect = md.getBoundingClientRect();
 			const viewport = nsmaxTouchLayout() ? window.visualViewport : null;
 			const offset = viewport?.offsetTop || 0, bottom = offset + (viewport?.height || innerHeight);
 			const top = offset + (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0);
-			if (rect.top >= top && rect.bottom <= bottom) return;
-			Element.prototype.scrollIntoView.call(this, { block: rect.height > bottom - top ? "start" : "nearest", behavior: nsmaxTouchLayout() || nsmaxReducedMotion() ? "auto" : "smooth" });
+			const gap = center && rect.height <= bottom - top ? Math.min((rect.top + rect.bottom - top - bottom) / 2, document.documentElement.scrollHeight - innerHeight - scrollY)
+				: rect.top < top || rect.height > bottom - top ? rect.top - top : Math.max(0, rect.bottom - bottom);
+			const inline = host.hasAttribute("data-nsmax-inline"), far = follow || !inline && Math.abs(gap) > innerHeight;
+			// 已经整个看得见也要停住：正在取的下一页接上来会把它顶出屏幕（2026-12-28）
+			if (!inline) holdPages();
+			if (Math.abs(gap) < 1) return follow;
+			window.scrollBy({ top: gap, behavior: far || nsmaxReducedMotion() ? "instant" : "smooth" });
+			return far;
 		};
 		// 隔离世界（油猴 @sandbox DOM、Userscripts）里上面这一句只管得到脚本自己的调用：站点的 reply() 在页面里调，看到的还是原来的方法，
 		// 回复框明明在眼前也整页往下滑一截。经页面桥在页面那边也换上（2026-11-22）
 		if (nsmaxUserscriptsBridge) nsmaxUserscriptsBridge.calmScroll(md, () => md.scrollIntoView());
-		const floating = window.matchMedia("(max-width: 700px), (hover: none)");
+		// 站点要把页面底部的回复框亮出来（编辑自己的楼层）：一路滚下去，离「加载下一页」够近时下一页就自动接上来，把回复框又顶出屏幕，
+		// 人停在半路（2026-12-27）。滚过去之前先停住自动翻页；到了以后人把回复框滑出屏幕、或者 1.5 秒还没到，就接着翻
+		let held = null, inView = false;
+		const releasePages = () => {
+			if (!held) return;
+			held.disconnect();
+			held = null;
+			document.documentElement.removeAttribute("data-nsmax-hold-pages");
+			document.dispatchEvent(new Event("nspp:reply-state"));
+		};
+		const holdPages = () => {
+			if (held) return;
+			let seen = inView = false;
+			const own = held = new IntersectionObserver((entries) => {
+				inView = entries[entries.length - 1].isIntersecting;
+				if (inView) seen = true;
+				// 还在往那里滚的时候不算：是正在接的那几层把它顶出去的，马上会再滚过去
+				else if (seen && !stopReveal) releasePages();
+			});
+			held.observe(md);
+			// 只停自动翻页。以前借用了悬浮回复框（早就去掉了）的标记，它还带着「锁住整页」的样式，手机上点完「编辑」整页滑不动（2026-12-28）
+			document.documentElement.setAttribute("data-nsmax-hold-pages", "");
+			document.dispatchEvent(new Event("nspp:reply-state"));
+			setTimeout(() => { if (held === own && !seen) releasePages(); }, 1500);
+		};
+		// 回复框挪进楼层以后滚到看得全。这一会儿楼层里的图片、刚接上来的楼层还在排版，滚动的终点会过时：停下来还看不全就再滚一次，
+		// 最多盯 1.5 秒；人一滑、一点就不管了。0.12 秒里（至少 4 帧）总共挪了不到 1px 才算停下来：以前数「连着 5 帧几乎没动」，刷新率高的
+		// 屏幕上平滑滚动刚起步的 5 帧还不到 1px，被当成停住、从头再滚（2026-12-28）
+		let stopReveal = null;
+		const reveal = (center, jump) => {
+			stopReveal?.();
+			const inputs = ["touchstart", "wheel", "pointerdown", "keydown"], until = performance.now() + 1500;
+			let frame = 0, follow = show(jump, center), rest = scrollY, since = performance.now(), still = 0;
+			stopReveal = () => {
+				cancelAnimationFrame(frame);
+				for (const type of inputs) window.removeEventListener(type, stopReveal, true);
+				stopReveal = null;
+				if (!inView) releasePages();
+			};
+			for (const type of inputs) window.addEventListener(type, stopReveal, { capture: true, passive: true });
+			const tick = () => {
+				const now = performance.now();
+				if (!host.isConnected || now > until) return stopReveal?.();
+				if (follow) show(true, center);
+				else if (Math.abs(scrollY - rest) >= 1) {
+					rest = scrollY;
+					since = now;
+					still = 0;
+				} else if (++still > 3 && now - since > 120) {
+					since = now;
+					still = 0;
+					follow = show(false, center);
+				}
+				frame = requestAnimationFrame(tick);
+			};
+			frame = requestAnimationFrame(tick);
+		};
 		let cancel = null;
 		const ensureCancel = () => {
 			if (cancel?.isConnected) return cancel;
@@ -4619,15 +4867,23 @@
 			submit.after(cancel);
 			return cancel;
 		};
-		const clearMentions = () => {
-			if (NSMAX_MENTION_ONLY.test(nsmaxEditorValue(md))) nsmaxSetEditorValue(md, "");
+		// 点「回复」自动填、后面还没写字的「@某某 #楼号」去掉。before：点「回复」之前已经写了的字
+		// （2026-12-29：以前框里先写了字的，取消回复、换一层回复以后，前面那个「@某某」还留着，发出去会提醒他）。
+		// quoting：要引用，不带楼号的「@admin 」（刚点过「举报」）、自己打的「@某某」留着，引用的内容接在后面
+		let before = "";
+		const clearMentions = (quoting = false) => {
+			const now = nsmaxEditorValue(md);
+			const text = before && now.startsWith(before) && NSMAX_FLOOR_ONLY.test(now.slice(before.length)) ? before : now;
+			const left = (quoting ? NSMAX_FLOOR_ONLY : NSMAX_MENTION_ONLY).test(text) ? "" : text;
+			if (left !== now) put(left);
 		};
 		const refresh = () => {
 			md.querySelector(".CodeMirror")?.CodeMirror?.refresh();
 			nsmaxSyncEditorMode();
 		};
-		const restore = (clear) => {
-			if (clear) clearMentions();
+		const restore = (clear, quoting) => {
+			releasePages();
+			if (clear) clearMentions(quoting);
 			for (const floor of document.querySelectorAll("li.content-item[data-nsmax-replying]")) floor.removeAttribute("data-nsmax-replying");
 			if (!host.hasAttribute("data-nsmax-inline")) return;
 			if (home.isConnected) home.after(host);
@@ -4640,7 +4896,9 @@
 		// 以前挪过去之后焦点留在 body 上（2026-11-20 在真站实测），得再点一下输入框才能打字
 		const focusEnd = () => {
 			if (!host.isConnected || md.closest("[hidden]")) return;
-			md.scrollIntoView();
+			reveal();
+			// 手机上不替人聚焦：iOS 只有手指点到输入框才弹键盘，先聚焦了反而看着能打字、键盘却没出来
+			if (nsmaxTouchLayout()) return;
 			const cm = md.querySelector(".CodeMirror")?.CodeMirror;
 			if (cm) {
 				try {
@@ -4654,10 +4912,189 @@
 			input.focus({ preventScroll: true });
 			try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
 		};
+		// 正在编辑自己写过的楼层（或主帖）时去回复别人（2026-12-28）：站点的「回复」「引用」只往输入框里添字，发出去仍然是「保存编辑」，
+		// 自己原来写的那一条就被盖掉了。去回复之前先换回「发布评论」，输入框里换回编辑之前写到一半的回复；改过还没保存的，先问一句
+		let drafted = "", opened = null, switched = false, edited = null;
+		const editing = () => {
+			// 刚换回来：站点下一个微任务才改按钮上的字
+			if (switched) return false;
+			nsmaxSyncEditorMode();
+			return (md.getAttribute("data-nsmax-editor-mode") || "").startsWith("edit");
+		};
+		// 编辑主帖时还有标题和阅读限制
+		const extras = () => Array.from(md.querySelectorAll("#mde-title, #rank"));
+		const written = () => [nsmaxEditorValue(md), ...extras().map((el) => el.value)].join("\n");
+		// 改到一半的内容随时记下来（见 NSMAX_EDITS_KEY）。recording：这一页最后一次读写记录的时间，别的标签页后来又改过的不去动它
+		const topic = location.pathname.match(/\d+/)[0];
+		let recent = [], noted = null, recording = 0, settling = 0, recovering = null, placed = "", fresh = 0, storing = 0;
+		const keepEdit = (state) => {
+			if (!edited) return;
+			const edits = { ...nsmaxReadEdits()[topic]?.edits };
+			if (state === "dropped" || written() === opened) delete edits[edited.id];
+			else edits[edited.id] = { base: opened, text: nsmaxEditorValue(md), more: extras().map((el) => el.value) };
+			recording = nsmaxWriteEdits(topic, { state, floor: edited.id, reply: drafted, near: recent, edits });
+		};
+		// 站点的草稿已经是框里的字了：只留没保存的修改
+		const settle = (saved) => {
+			clearTimeout(settling);
+			settling = 0;
+			recovering = null;
+			const record = nsmaxReadEdits()[topic];
+			if (record?.at !== recording) return;
+			if (saved === true) delete record.edits[record.floor];
+			nsmaxWriteEdits(topic, Object.keys(record.edits).length ? { state: "left", edits: record.edits } : null);
+		};
+		// 换掉框里的字，正在写的话光标还在最后。站点存草稿时，一次改动马上存，之后 10 毫秒里的丢掉、不补存。
+		// 它用定时器数这 10 毫秒，页面忙的时候会晚到；这里也用定时器，排在它后面（fresh：还在这一段里）
+		const put = (text) => {
+			placed = text;
+			clearTimeout(fresh);
+			fresh = setTimeout(() => { fresh = 0; }, 15);
+			nsmaxSetEditorValue(md, text);
+			if (md.contains(document.activeElement)) md.querySelector(".CodeMirror")?.CodeMirror?.setCursor(1e6, 0, { scroll: false });
+		};
+		const wanted = () => {
+			const now = nsmaxEditorValue(md);
+			return recovering ? recovering(now) : now;
+		};
+		// 框里的字变了（人写的、站点放进来的都算）
+		const typed = () => {
+			const now = nsmaxEditorValue(md);
+			// 脚本刚换过字，站点接着又添了（「@某某」、放回来的草稿），或者放回来的是改到一半的字：隔 20 毫秒照该有的样子再放一遍，草稿里才是它
+			if (wanted() !== now || fresh && now !== placed) {
+				clearTimeout(storing);
+				storing = setTimeout(() => put(wanted()), 20);
+			}
+			if (recovering) return;
+			if (opened === null) {
+				// 刚从「编辑」换回来，记录还在：里面写到一半的回复跟着改
+				const record = settling && nsmaxReadEdits()[topic];
+				if (record?.at === recording) recording = nsmaxWriteEdits(topic, { ...record, reply: now });
+				return;
+			}
+			if (noted === written()) return;
+			noted = written();
+			const key = nsmaxTextKey(now);
+			if (now) recent = [...recent.filter((one) => one !== key), key].slice(-30);
+			keepEdit("editing");
+		};
+		md.addEventListener("input", (event) => {
+			if (event.target instanceof Element && event.target.matches("#mde-title, #rank")) typed();
+		}, { signal: ctx.signal });
+		// 保存还在路上（站点只有这时候才把按钮灰掉）：换了状态，它按新回复去处理保存的回话，跳到不存在的 /NaN，写到一半的回复也没了
+		const busy = () => {
+			if (!md.querySelector("button.submit")?.disabled) return false;
+			nsmaxToast(editing() ? "正在保存，等保存好了再点" : "正在发送，等发出去了再点");
+			return true;
+		};
+		// 有没保存的修改时返回 false，问过、答应放弃了再做 then
+		const mayDrop = (then) => {
+			if (!editing() || opened !== null && written() === opened) return true;
+			const drop = () => {
+				opened = written();
+				then();
+			};
+			const options = { title: "修改还没保存，要放弃吗？", subtitle: "正在编辑的内容会换掉，原来写的那一条不变。", okText: "放弃修改", cancelText: "继续编辑", onOk: drop, dismissOverlay: true, closeOnEscape: true };
+			const confirm = unsafeWindow$1.mscConfirm;
+			if (typeof confirm === "function") confirm(options);
+			else if (window.confirm(options.title + options.subtitle)) drop();
+			return false;
+		};
+		// 点了「编辑」：记下编辑之前写到一半的回复（只有自动填的「@某某 #楼号」不算）。站点把原来写的填进来以后再记一份，看后来改没改过；
+		// 这一层上次改到一半没保存、原文没变，就接着上次的
+		const startEdit = (floor) => {
+			if (editing()) keepEdit("dropped");
+			else {
+				clearMentions();
+				drafted = wanted();
+				settle();
+			}
+			edited = floor;
+			opened = noted = null;
+			setTimeout(() => {
+				const last = nsmaxReadEdits()[topic]?.edits[floor.id];
+				opened = written();
+				typed();
+				if (last?.base === opened) {
+					extras().forEach((el, i) => {
+						el.value = last.more[i];
+						el.dispatchEvent(new Event(el.localName === "select" ? "change" : "input", { bubbles: true }));
+					});
+					put(last.text);
+					nsmaxToast("接着上次没保存的修改；不要的话点「取消编辑」");
+				}
+				nsmaxSyncEditorMode();
+			}, 0);
+		};
+		// 点了「发送」「保存」：记下来，刷新回来停在新的那一层、刚改的那一层上（见 first-paint.js 的 nsmaxJustPosted）。发出去的回复不用再放回来
+		md.addEventListener("click", (event) => {
+			if (!(event.target instanceof Element) || !event.target.closest("button.submit, button[type='submit']")) return;
+			const edit = editing();
+			try {
+				sessionStorage.setItem("nsmax:posted", JSON.stringify({ path: location.pathname, hash: location.hash, floor: edit ? edited?.id : null, at: Date.now() }));
+			} catch {}
+			if (edit) keepEdit("saving");
+			else settle();
+		}, { capture: true, signal: ctx.signal });
+		// 上次编辑到一半就离开了，或者刚保存完：框空着就把写到一半的回复放回去；站点随后（3 秒内）放回来的草稿要是改到一半的字，也换成它
+		const recover = (record) => {
+			const stale = new Set(record.near), arriving = nsmaxReplyArrival;
+			let mine = record.reply, saved = record.state === "saving";
+			recording = record.at;
+			const tell = () => {
+				const half = !saved && record.edits[record.floor];
+				if (half) nsmaxToast((record.floor === "0" ? "主帖" : `第 ${record.floor} 楼`) + "改到一半没保存，到那里点「编辑」接着改");
+				else if (mine.trim() && !arriving) nsmaxToast("已恢复未发出的草稿");
+			};
+			const note = (change) => { recording = nsmaxWriteEdits(topic, record = { ...record, ...change }); };
+			// 框里现在是 now，该是什么
+			recovering = (now) => {
+				if (now === mine) return mine;
+				// 人接着写的、清掉的：照样记着，这一会儿又刷新的话放回来的是最后的样子
+				if (!stale.has(nsmaxTextKey(now))) note({ reply: mine = now });
+				// 草稿还在，就是没保存成
+				else if (saved) {
+					saved = false;
+					note({ state: "editing" });
+					tell();
+				}
+				return mine;
+			};
+			if (mine && !nsmaxEditorValue(md).trim()) put(mine);
+			else typed();
+			setTimeout(tell, 0);
+			settling = setTimeout(() => settle(saved), 3000);
+		};
+		// 能接着写回复了返回 true；要先问一句的返回 false，答应了再做 then
+		const asReply = (then) => {
+			if (!editing()) return true;
+			if (busy()) return false;
+			// 换不了状态（站点改版）就直说，不先问放不放弃（2026-12-28）：以前答应放弃了才说换不了，后面再改的字也不问了
+			if (!nsmaxSetEditorState()) {
+				nsmaxToast("正在编辑，换不回「回复」：先保存修改，或者刷新页面", { error: true });
+				return false;
+			}
+			if (!mayDrop(then)) return false;
+			nsmaxSetEditorState("new-comment");
+			// 站点的草稿要过一会儿才换过来。这时候就离开的话，下一页按记录再换；1 秒以后用不着了
+			keepEdit("dropped");
+			settling = setTimeout(settle, 1000);
+			opened = null;
+			put(drafted);
+			drafted = "";
+			switched = true;
+			setTimeout(() => {
+				switched = false;
+				nsmaxSyncEditorMode();
+			}, 0);
+			return true;
+		};
 		let focusTimer = 0;
-		const moveTo = (floor) => {
-			if (floating.matches || !floor) return;
-			clearMentions();
+		const moveTo = (floor, quoting) => {
+			if (!floor) return;
+			releasePages();
+			clearMentions(quoting);
+			before = nsmaxEditorValue(md);
 			if (floor.lastElementChild !== host) floor.append(host);
 			host.setAttribute("data-nsmax-inline", "");
 			for (const other of document.querySelectorAll("li.content-item[data-nsmax-replying]")) if (other !== floor) other.removeAttribute("data-nsmax-replying");
@@ -4669,27 +5106,43 @@
 			cancelAnimationFrame(focusTimer);
 			focusTimer = requestAnimationFrame(() => { focusTimer = requestAnimationFrame(() => { refresh(); focusEnd(); }); });
 		};
-		// 取消回复 / Esc：放回页面底部。楼层留在原地（回复框在它下面，收起不影响上面）；楼层不在窗口里时才平滑滚回去
-		const leave = () => {
-			const floor = host.closest("li.content-item");
+		// 取消回复 / Esc：放回页面底部。楼层留在原地（回复框在它下面，收起不影响上面）；楼层不在窗口里时才滚回去，离得超过一屏时一步到位
+		const leave = (floor = host.closest("li.content-item")) => {
 			const focused = md.contains(document.activeElement);
 			restore(true);
 			if (focused) document.activeElement?.blur?.();
 			if (!floor) return;
 			const rect = floor.getBoundingClientRect();
 			const top = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
-			if (rect.bottom < top + 40 || rect.top > innerHeight - 40) floor.scrollIntoView({ block: "nearest", behavior: nsmaxReducedMotion() ? "auto" : "smooth" });
+			const away = Math.max(top + 40 - rect.bottom, rect.top - innerHeight + 40);
+			if (away > 0) floor.scrollIntoView({ block: "nearest", behavior: away > innerHeight || nsmaxReducedMotion() ? "instant" : "smooth" });
 		};
+		// 取消编辑（2026-12-28）：换回「发布评论」和编辑之前写到一半的回复，回到刚才编辑的那一层。以前点了「编辑」就退不出来：
+		// 「清空草稿」清掉以后还是编辑状态，接着写的新回复发出去，照样盖掉原来那一条
+		const cancelEdit = () => { if (asReply(cancelEdit)) leave(edited); };
 		document.addEventListener("click", (event) => {
 			const target = event.target instanceof Element ? event.target : null;
 			if (!target) return;
 			const action = target.closest(".comment-menu .menu-item[title='回复'], .comment-menu .menu-item[title='引用']");
+			const stop = () => {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+			};
 			if (action) {
+				// 接不上菜单的楼层是链接（见 attachActions），去那一页回复，改到一半的字也不能跟过去；开新标签页的不管
+				const link = action.matches("a[href]");
+				if (link && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
+				if (!asReply(() => action.click())) return stop();
 				const floor = action.closest("#nsk-body-left ul.comments > li.content-item");
-				if (floor) moveTo(floor);
+				if (floor) moveTo(floor, action.title === "引用");
 				return;
 			}
-			if (target.closest(".menu-item[data-nsmax-action='edit'], .nsmax-floor-edit, .nsmax-op-edit")) restore(false);
+			// 主帖那个「编辑」胶囊点了就是点站点自己的「编辑」，只认后面这一下，不然问两遍
+			const edit = target.closest(".menu-item[data-nsmax-action='edit']");
+			if (!edit) return;
+			if (busy() || !mayDrop(() => edit.click())) return stop();
+			startEdit(edit.closest(".content-item"));
+			restore(false);
 		}, { capture: true, signal: ctx.signal });
 		// 回复框挂在某一层下面时按 Esc：和「取消回复」一样放回页面底部（只有「@某某 #楼号」时一起清掉，写了别的内容照样留着）
 		// 表情面板开着时 Esc 先收起表情面板，再按一次才取消回复
@@ -4702,13 +5155,49 @@
 			}
 			leave();
 		}, { signal: ctx.signal });
-		const composer = nsmaxComposer = { host, md, moveTo, restore, dispose: () => lifetime.abort() };
+		const composer = nsmaxComposer = { host, md, moveTo, restore, reveal, editing, asReply, cancelEdit, typed, recovering: () => !!recovering, dispose: () => lifetime.abort() };
+		const record = nsmaxReadEdits()[topic];
+		if (record && record.state !== "left" && !editing()) recover(record);
 		ctx.signal.addEventListener("abort", () => {
+			clearTimeout(settling);
+			clearTimeout(storing);
+			recovering = null;
 			if (host.isConnected) restore(false);
 			home.remove();
+			stopReveal?.();
+			releasePages();
 			if (nsmaxComposer === composer) nsmaxComposer = null;
 		}, { once: true });
 		return nsmaxComposer;
+	}
+	// 站点编辑器的状态：new-comment / edit-comment / edit-discussion。改状态的 window.editor 只有页面自己的世界里有，隔离世界里经页面桥去改
+	// （那边的 window.editor 是 id="editor" 的那个元素）。不给 mode 只看能不能改
+	function nsmaxSetEditorState(mode) {
+		if (nsmaxUserscriptsBridge) return nsmaxUserscriptsBridge.editorState(mode);
+		const editor = unsafeWindow$1.editor;
+		if (typeof editor?.setMode !== "function") return false;
+		if (mode) editor.setMode(mode);
+		return true;
+	}
+	// 主帖的「回复」「引用」「举报」：正在编辑的先换回「回复」（见 asReply）
+	function nsmaxAsReply(run) {
+		const go = () => { if (!nsmaxComposer || nsmaxComposer.asReply(go)) run(); };
+		return go;
+	}
+	// 地址里的 #楼号 不在这一页（2026-12-28）：编辑自动接上来的楼层，站点提交后把地址改成「#楼号」再刷新，刷新的是没有这一层的第 1 页，
+	// 人就回不到那一层了，去它那一页。站点自己拼的「#楼号」链接总按每页 10 楼写页码，改过每页楼数的人点了也会到没有这一层的页。
+	// 热评排在第 1 页最前面，页面上已经有的不动；返回来的也不动
+	function nsmaxFollowFloorHash() {
+		const id = /^#(\d+)$/.exec(location.hash)?.[1], post = /^\/post-(\d+)-(\d+)$/.exec(location.pathname);
+		if (!id || !post || document.getElementById(id) || !document.querySelector("#nsk-body-left ul.comments")) return;
+		if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
+		const page = Math.max(1, Math.ceil(Number(id) / nsmaxCommentsPerPage()));
+		if (page !== Number(post[2]) && page <= nsmaxPostPages().pages) location.replace(`/post-${post[1]}-${page}${location.search}#${id}`);
+	}
+	if (/^#\d+$/.test(location.hash)) {
+		const follow = () => nsmaxTry("nsmaxFollowFloorHash", nsmaxFollowFloorHash);
+		if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", follow, { once: true });
+		else follow();
 	}
 	// 「直达底部」和主帖的「回复」「引用」：回复框在最后一页最下面（sb.sb 的 #reply）。评论自动翻页时，在前面的页上直接滚到底，
 	// 下一页接上来又把回复框往下顶，怎么也到不了底。还没到最后一页时直接打开最后一页、定位到回复框（编辑器里已写的内容带过去）；
@@ -4720,7 +5209,9 @@
 		return Math.max(1, Number.isFinite(total) ? total : 0, pager);
 	}
 	function nsmaxLoadedPage() {
-		const current = Number(document.querySelector("#nsk-body-left .post-bottom-pager :is(.pager-cur, [aria-current='page'], [data-nsmax-pg-cur])")?.textContent.trim());
+		// 站点给每个页码链接都写了 aria-current="page"（2026-12-29），当前页那一格不是链接。以前取到的总是第一个页码「1」：
+		// 打开的就是最后一页时以为后面还有，去打开同一个地址，点了没反应
+		const current = Number(document.querySelector("#nsk-body-left .post-bottom-pager :is(.pager-cur, [aria-current='page']:not(a), [data-nsmax-pg-cur])")?.textContent.trim());
 		return current || Number(location.pathname.match(/^\/post-\d+-(\d+)/)?.[1]) || 1;
 	}
 	function nsmaxFocusReplyBox(smooth = true) {
@@ -4731,7 +5222,8 @@
 			return;
 		}
 		// 不要动画时写 instant：auto 是「照 CSS」，主题给 html 设了 smooth，结果还是慢慢滑
-		md.scrollIntoView({ behavior: useSmooth ? "smooth" : "instant", block: "center" });
+		if (nsmaxComposer?.md === md) nsmaxComposer.reveal(true, !useSmooth);
+		else md.scrollIntoView({ behavior: useSmooth ? "smooth" : "instant", block: "center" });
 		const cm = md.querySelector(".CodeMirror")?.CodeMirror;
 		const input = md.querySelector("textarea:not(.CodeMirror textarea)");
 		setTimeout(() => {
@@ -4742,6 +5234,8 @@
 		}, useSmooth ? 320 : 0);
 	}
 	function nsmaxGoReplyEnd() {
+		// 正在编辑自己写过的（2026-12-28）：回到编辑框那里。以前照样打开最后一页，改到一半的内容跟过去变成一条新回复
+		if (nsmaxComposer?.editing()) return nsmaxFocusReplyBox();
 		nsmaxComposer?.restore(false);
 		const id = location.pathname.match(/^\/post-(\d+)/)?.[1];
 		const last = nsmaxLastPage();
@@ -4779,7 +5273,14 @@
 		try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
 		const go = () => requestAnimationFrame(() => nsmaxFocusReplyBox(false));
 		go();
-		if (document.readyState !== "complete") window.addEventListener("load", go, { once: true });
+		if (document.readyState === "complete") return;
+		// 整页下完再对一次；人先滑过、点过就不拽回来了（2026-12-28）
+		const waiting = new AbortController();
+		for (const type of ["touchstart", "wheel", "pointerdown", "keydown"]) window.addEventListener(type, () => waiting.abort(), { capture: true, passive: true, signal: waiting.signal });
+		window.addEventListener("load", () => {
+			waiting.abort();
+			go();
+		}, { signal: waiting.signal });
 	}
 	// 结构标记：代替主题 CSS 里的 :has()。:has() 会让页面任何一处增删节点都去重新匹配祖先元素——帖子里有 NodeSeek
 	// 渲染的 xterm 终端（测评帖的 ANSI 输出）时，终端每画一批字符就触发一次整页样式重算，页面直接卡死。
@@ -5033,6 +5534,10 @@ function nsmaxTagStructure() {
 		}
 		// 右栏：原站发帖按钮外层、带按钮的面板、原生资料卡、资料卡后紧跟发帖入口
 		const side = document.querySelector("#nsk-right-panel-container");
+		// 只在有右栏的页面为它留出页脚空位。是否够宽交给媒体查询，滚动和缩放时都无需量尺寸。
+		nsmaxFlag(document.querySelector("body > footer"), "data-nsmax-with-side",
+			!!side?.matches("#nsk-body:not([data-nsmax-noside]) > *, #nsk-frame[data-nsmax-side-page] > *") &&
+			!document.documentElement.matches('[data-nsmax-page="auth"], [data-nsmax-page="fans"]'));
 		if (side) {
 			for (const box of side.querySelectorAll(":scope > div")) nsmaxFlag(box, "data-nsmax-newpost-box", !!box.querySelector(":scope > a.new-discussion"));
 			for (const row of side.querySelectorAll(":scope > .nsk-panel > .small-margin")) {
@@ -5589,32 +6094,52 @@ function nsmaxTagStructure() {
 	function nsmaxPrerenderTargets() {
 		return NSMAX_PRERENDER_ROWS + ", " + NSMAX_PRERENDER_FLOORS + ", " + NSMAX_PRERENDER_FOOTER;
 	}
-	function nsmaxPrerenderRows(ctx) {
-		const root = document.documentElement;
-		if (!root.hasAttribute("data-nsmax-cv") || nsmaxPrerenderKick) return;
+	// 趁空闲一批批做，返回「开始」（正在做时再叫没有用）；work(几个) 做这一批、返回做了几个，0 就是没有了。
+	// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，空闲回调的 timeRemaining 管不到。
+	// 2026-12-22 重调：每多一帧，整页的预绘制、绘制、分层就要多走一遍，这笔固定开销（4 倍降速约 25ms）和这一批排几行没关系。以前「超过 10ms 就减半」，
+	// 稍慢的机器上固定开销就超了，每批都减到 1 行：手机首页 95 行要 90 多帧，打开 1.5 秒以后主线程接着忙 2 秒多，这时点什么都要等，
+	// 紧跟着往下滑的时候大半的行也还没排好。现在一批至少 12 行（帖子 4 层），一帧不到 20ms 就加倍（最多 24），超过 48ms 再减回来
+	function nsmaxIdleBatches(signal, least, work) {
 		const idle = (fn) => typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 200);
-		let running = false;
-		// 一批排几行按上一批实际花的时间调（2026-11-01）：打上标记很快，真正的活（算样式、排版、重画）在下一帧里做，空闲回调的 timeRemaining 管不到。
-		// 2026-12-22 重调：每多一帧，整页的预绘制、绘制、分层就要多走一遍，这笔固定开销（4 倍降速约 25ms）和这一批排几行没关系。以前「超过 10ms 就减半」，
-		// 稍慢的机器上固定开销就超了，每批都减到 1 行：手机首页 95 行要 90 多帧，打开 1.5 秒以后主线程接着忙 2 秒多，这时点什么都要等，
-		// 紧跟着往下滑的时候大半的行也还没排好。现在一批至少 12 行（帖子 4 层），一帧不到 20ms 就加倍（最多 24），超过 48ms 再减回来；
-		// 总共只要几分之一秒，也不用再等 1.5 秒才开始，0.8 秒起（打开就往下滑的人赶得上）
-		const post = /^\/post-\d+/.test(location.pathname);
-		const touch = () => root.hasAttribute("data-nsmax-touch");
-		const least = post ? 4 : 12;
-		let batch = least;
+		let running = false, batch = least;
 		nsmaxTrackScrollTime();
 		const step = () => {
-			if (ctx.signal.aborted || !root.hasAttribute("data-nsmax-cv")) {
-				running = false;
-				return;
-			}
 			// 正在滚动时先不排（电脑端和手机端列表 / 帖子页统一等滚动停稳 0.25 秒再继续，避免惯性滑动中插入大块排版）
-			const wait = nsmaxLastScrollAt + 250 - performance.now();
+			const wait = signal?.aborted ? 0 : nsmaxLastScrollAt + 250 - performance.now();
 			if (wait > 0) {
 				setTimeout(() => idle(step), wait);
 				return;
 			}
+			const from = performance.now();
+			if (signal?.aborted || !work(batch)) {
+				running = false;
+				return;
+			}
+			const spent = performance.now() - from;
+			// 下一帧的 requestAnimationFrame 回调紧挨着算样式、排版；从那里到这一帧之后的第一个任务，加上 work 自己花的，就是这一批的开销
+			requestAnimationFrame(() => {
+				const start = performance.now();
+				setTimeout(() => {
+					const cost = spent + performance.now() - start;
+					if (cost > 48) batch = Math.max(least, batch >> 1);
+					else if (cost < 20) batch = Math.min(24, batch * 2);
+					idle(step);
+				}, 0);
+			});
+		};
+		return () => {
+			if (running || signal?.aborted) return;
+			running = true;
+			idle(step);
+		};
+	}
+	function nsmaxPrerenderRows(ctx) {
+		const root = document.documentElement;
+		if (!root.hasAttribute("data-nsmax-cv") || nsmaxPrerenderKick) return;
+		const post = /^\/post-\d+/.test(location.pathname);
+		const touch = () => root.hasAttribute("data-nsmax-touch");
+		const kick = nsmaxIdleBatches(ctx.signal, post ? 4 : 12, (batch) => {
+			if (!root.hasAttribute("data-nsmax-cv")) return 0;
 			let done = 0, below = !post && !touch();
 			for (const row of document.querySelectorAll(nsmaxPrerenderTargets())) {
 				// 跳过整个在屏幕上面的楼层（电脑与手机帖子页均不主动预排视口上方未画楼层，避免上方增高影响阅读锚点）。
@@ -5626,28 +6151,12 @@ function nsmaxTagStructure() {
 				row.setAttribute("data-nsmax-cv-done", "");
 				if (++done >= batch) break;
 			}
-			if (!done) {
-				running = false;
-				return;
-			}
-			// 下一帧的 requestAnimationFrame 回调紧挨着算样式、排版；从那里到这一帧之后的第一个任务，就是这一批的开销
-			requestAnimationFrame(() => {
-				const start = performance.now();
-				setTimeout(() => {
-					const cost = performance.now() - start;
-					if (cost > 48) batch = Math.max(least, batch >> 1);
-					else if (cost < 20) batch = Math.min(24, batch * 2);
-					idle(step);
-				}, 0);
-			});
-		};
+			return done;
+		});
+		// 总共只要几分之一秒，不用等 1.5 秒才开始，0.8 秒起（打开就往下滑的人赶得上）
 		const timer = setTimeout(() => {
-			nsmaxPrerenderKick = () => {
-				if (running || ctx.signal.aborted) return;
-				running = true;
-				idle(step);
-			};
-			nsmaxPrerenderKick();
+			nsmaxPrerenderKick = kick;
+			kick();
 		}, 800);
 		ctx.signal.addEventListener("abort", () => {
 			clearTimeout(timer);
@@ -5656,7 +6165,7 @@ function nsmaxTagStructure() {
 	}
 	// 楼号悬停预览（照 sb.sb .quote-hover）：帖子正文里指向这一帖某一层的链接——「#12」、引用卡片头上的「#0」、楼中楼里的「回复 某某」——
 	// 鼠标停 0.14 秒弹出一张小卡片：头上「#楼号 作者」，下面那一层的正文（纯文字，最高 260px，长了可以滚）。这一页上有那一层就直接用；
-	// 不在这一页的按楼号算出在第几页（一页 10 楼），取那一页（同一页只取一次）；找不到写「这一层不存在或已被删除」。
+	// 不在这一页的按楼号算出在第几页（链接里写的页码不算数：站点总按每页 10 楼拼），取那一页（同一页只取一次）；找不到写「这一层不存在或已被删除」。
 	// 移开 0.18 秒收起（移进卡片里不收），Esc、滚动页面收起；键盘移到链接上也会弹出。2026-10-24
 	var nsmaxFloorHoverBound = false;
 	function nsmaxFloorHover(ctx) {
@@ -5673,14 +6182,14 @@ function nsmaxTagStructure() {
 			if (url.origin !== location.origin || !/^#\d+$/.test(url.hash)) return null;
 			const path = url.pathname.match(/^\/post-(\d+)(?:-(\d+))?/);
 			if (path ? path[1] !== postId : url.pathname !== location.pathname) return null;
-			return { a, no: Number(url.hash.slice(1)), page: path?.[2] ? Number(path[2]) : 0 };
+			return { a, no: Number(url.hash.slice(1)) };
 		};
 		const pick = (doc, no) => {
 			const item = no === 0 ? doc.querySelector(".nsk-post > .content-item, .nsk-post .content-item") : doc.querySelector(`ul.comments li.content-item[id="${no}"]`);
 			const body = item?.querySelector(":scope > article.post-content");
 			if (!body) return null;
 			const copy = body.cloneNode(true);
-			for (const extra of copy.querySelectorAll(".nsmax-fb-who, [data-nsmax-fb-lead], .nsmax-quote-head, .nsmax-lottery, script, style")) extra.remove();
+			for (const extra of copy.querySelectorAll(".nsmax-fb-who, [data-nsmax-fb-lead], .nsmax-quote-head, .nsmax-lottery, .nsmax-image-broken, script, style")) extra.remove();
 			for (const br of copy.querySelectorAll("br")) br.replaceWith("\n");
 			for (const block of copy.querySelectorAll("p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr")) block.append("\n");
 			for (const image of copy.querySelectorAll("img:not(.sticker, [class*=emoji])")) image.replaceWith("[图片]");
@@ -5732,7 +6241,7 @@ function nsmaxTagStructure() {
 			loadingTimer = 0;
 			let data = pick(document, hit.no);
 			if (!data) {
-				const page = hit.page || (hit.no === 0 ? 1 : Math.ceil(hit.no / NSMAX_FLOORS_PER_PAGE));
+				const page = Math.max(1, Math.ceil(hit.no / nsmaxCommentsPerPage()));
 				const href = `/post-${postId}-${page}`;
 				if (!pages.has(href)) pages.set(href, ctx.request(href, { responseType: "text", signal: ctx.signal }).then((html) => ({ ok: true, doc: new DOMParser().parseFromString(html, "text/html") })).catch((err) => ({ ok: /\bHTTP\s*404\b/.test(String(err?.message || "")), doc: null })));
 				loadingTimer = setTimeout(() => {
@@ -5906,6 +6415,8 @@ function nsmaxTagStructure() {
 		button.className = "nspp-action";
 		button.setAttribute("data-nsmax-early", "");
 		button.textContent = "加载下一页";
+		// 翻页模块还没启动就点了：先记下，启动以后接着加载（2026-12-28，以前这一下没反应）
+		button.addEventListener("click", () => button.setAttribute("data-nsmax-wanted", ""), { once: true });
 		list.after(button);
 	}
 	// 正文、编辑器预览与个人主页介绍里的代码块包进 .nsmax-code（对应 sb.sb 的 .code-block）：「内容增强」的复制按钮放在外层右上角，
@@ -6177,12 +6688,19 @@ function nsmaxTagStructure() {
 	var nsmaxReplyFetching = new Set();
 	// 取最后一页失败的次数（按帖子）：失败后过一会儿再试，最多三次（2026-11-07：以前失败一次就记成「正在取」，整页都不再试，标题栏一直是「—」）
 	var nsmaxReplyFetchFailures = new Map();
+	// 这一帖有几页、现在是第几页。站点的 __config__ 写在页面最底下，画第一帧时还没读到；回复上面的页码条已经在了，最后一页的页码一定
+	// 写在上面，先从那里认（2026-12-27：以前先当成只有一页，评论区标题先写「10 条回复」，读到 __config__ 再换成「共 5 页」）
+	function nsmaxPostPages() {
+		const data = unsafeWindow$1.__config__?.postData || {};
+		let pages = Number(data.postPageCount) || 0;
+		if (!pages) for (const item of document.querySelectorAll("#nsk-body-left .comment-container .nsk-pager .pager-pos")) pages = Math.max(pages, Number(item.textContent.match(/(\d+)\s*$/)?.[1]) || 0);
+		return { pages: Math.max(1, pages), page: Number(data.postPage) || Number(location.pathname.match(/^\/post-\d+-(\d+)/)?.[1]) || 1 };
+	}
 	function nsmaxPostReplyCount() {
 		const data = unsafeWindow$1.__config__?.postData || {};
 		const id = String(data.postId || location.pathname.match(/^\/post-(\d+)/)?.[1] || "");
 		if (!id) return null;
-		const pages = Math.max(1, Number(data.postPageCount) || 1);
-		const page = Number(data.postPage) || Number(location.pathname.match(/^\/post-\d+-(\d+)/)?.[1]) || 1;
+		const { pages, page } = nsmaxPostPages();
 		const floors = Array.from(document.querySelectorAll("#nsk-body-left ul.comments li.content-item[id]"), (li) => Number(li.id)).filter(Number.isFinite);
 		const here = floors.length ? Math.max(...floors) : 0;
 		if (page >= pages && (document.readyState !== "loading" || Boolean(unsafeWindow$1.__config__?.postData))) {
@@ -6192,7 +6710,7 @@ function nsmaxTagStructure() {
 		const cached = nsmaxReplyCounts().get(id);
 		const failures = nsmaxReplyFetchFailures.get(id) || 0;
 		// 不看「后台暂停」（2026-11-27）：这是正在看的帖子自己的回复数（只取一页），后台扫描被限流时也照取，没取到按上面的间隔再试
-		if ((!cached || Date.now() - cached[1] > 10 * 60e3) && !nsmaxReplyFetching.has(id) && failures < 3 && pages > 1) {
+		if ((!cached || Date.now() - cached[1] > 10 * 60e3) && !nsmaxReplyFetching.has(id) && failures < 3 && page < pages) {
 			nsmaxReplyFetching.add(id);
 			let ok = false;
 			// 等页面自己加载完再取（2026-10-24：不和正文图片抢网速）
@@ -6223,13 +6741,26 @@ function nsmaxTagStructure() {
 		}
 		return cached ? Math.max(cached[0], here) : null;
 	}
-	// 还不知道准确的回复数时的下限：前面每页都是满的，最后一页至少一层（显示成「151+」，比「—」有用）
+	// 还不知道准确的回复数时的下限：前面每页都是满的，最后一页至少一层（显示成「151+」，比「—」有用）。
+	// 最后一页还在解析时楼层一层层往上加，这时不写，解析完就有准确数
 	function nsmaxPostReplyFloor() {
-		const data = unsafeWindow$1.__config__?.postData || {};
-		const pages = Math.max(1, Number(data.postPageCount) || 1);
+		const { pages, page } = nsmaxPostPages();
+		if (page >= pages && document.readyState === "loading") return null;
 		const floors = Array.from(document.querySelectorAll("#nsk-body-left ul.comments li.content-item[id]"), (li) => Number(li.id)).filter(Number.isFinite);
 		const lower = Math.max(floors.length ? Math.max(...floors) : 0, pages > 1 ? (pages - 1) * nsmaxCommentsPerPage() + 1 : 0);
 		return lower > 0 ? lower : null;
+	}
+	// 写标题栏的回复数。还不准时写下限（「41+」），多出来的「+」不占地方、伸到右边的留白里（design.css .nsmax-stat-more）：
+	// 换成准确数（「43」）时左边的浏览数不挪，数字也一直和标题栏右边对齐（2026-12-27）
+	function nsmaxSetReplyStat(stat, text) {
+		if (!stat || stat.textContent.trim() === text) return;
+		const more = text.endsWith("+");
+		stat.textContent = more ? text.slice(0, -1) : text;
+		if (!more) return;
+		const plus = document.createElement("span");
+		plus.className = "nsmax-stat-more";
+		plus.textContent = "+";
+		stat.append(plus);
 	}
 	// 把回复总数写到标题栏、评论区标题上（拿到最后一页的数以后也调一次）
 	function nsmaxShowPostReplyCount() {
@@ -6245,10 +6776,10 @@ function nsmaxTagStructure() {
 		if (count === null) {
 			// 准确数还没拿到：标题栏先显示下限（「151+」），评论区标题和抽奖卡片只写准确数
 			const lower = nsmaxPostReplyFloor();
-			if (lower !== null && stat && /^(—|\d+\+)$/.test(stat.textContent) && stat.textContent !== `${lower}+`) stat.textContent = `${lower}+`;
+			if (lower !== null && stat && /^(—|\d+\+)$/.test(stat.textContent)) nsmaxSetReplyStat(stat, `${lower}+`);
 			return;
 		}
-		if (stat && stat.textContent !== String(count)) stat.textContent = String(count);
+		nsmaxSetReplyStat(stat, String(count));
 		if (heading && heading.textContent !== `${count} 条回复`) heading.textContent = `${count} 条回复`;
 	}
 	function nsmaxDecoratePostDetail() {
@@ -6344,12 +6875,14 @@ function nsmaxTagStructure() {
 				return { editor, cm, input, submit };
 			};
 
-			actions.querySelector(".nsmax-op-quote").addEventListener("click", () => {
+			// 三个都先把前面点别的楼层「回复」留下、还没写字的「@某某 #楼号」去掉：这次对的是楼主
+			actions.querySelector(".nsmax-op-quote").addEventListener("click", nsmaxAsReply(() => {
+				nsmaxComposer?.restore(true, true);
 				const nativeQuote = opPost.querySelector(".comment-menu [title='引用'], .comment-menu [data-nsmax-compact-action][title='引用']");
 				if (nativeQuote) {
 					nativeQuote.click();
 				} else {
-					const postBody = opPost.querySelector("article.post-content, .post-content")?.textContent?.trim() || "";
+					const postBody = nsmaxPostText(opPost.querySelector("article.post-content, .post-content")).trim();
 					const quoteText = postBody ? `> ${postBody.slice(0, 300).split("\n").join("\n> ")}\n\n` : "";
 					const { editor, cm, input } = getEditor();
 					if (cm) {
@@ -6364,20 +6897,24 @@ function nsmaxTagStructure() {
 				}
 				// 引用的内容已经在编辑器里：去最后一页最下面的回复框（还不在最后一页时打开最后一页，内容带过去）
 				nsmaxGoReplyEnd();
-			});
+			}));
 
-			actions.querySelector(".nsmax-op-reply").addEventListener("click", () => nsmaxGoReplyEnd());
+			actions.querySelector(".nsmax-op-reply").addEventListener("click", nsmaxAsReply(() => {
+				nsmaxComposer?.restore(true);
+				nsmaxGoReplyEnd();
+			}));
 
 			// 「举报」：在这一页的回复框里写上「@admin 」、光标放在后面，别的都不做（不自动发出去、不跳到别的页，2026-10-18）。
 			// 已经写了别的内容时加在最前面
-			actions.querySelector(".nsmax-op-report").addEventListener("click", () => {
+			actions.querySelector(".nsmax-op-report").addEventListener("click", nsmaxAsReply(() => {
 				const md = getEditor().editor;
 				if (!md) return;
-				nsmaxComposer?.restore(false);
+				nsmaxComposer?.restore(true);
 				const value = nsmaxEditorValue(md);
-				if (!/(^|\s)@admin\b/.test(value)) nsmaxSetEditorValue(md, value.trim() ? `@admin ${value}` : "@admin ");
+				// 开头是引用、列表、标题这些的另起一段：接在「@admin」后面它们就不成格式了（2026-12-29）
+				if (!/(^|\s)@admin\b/.test(value)) nsmaxSetEditorValue(md, value.trim() ? `@admin ${/^\s*(?:[>#*+|\`-]|\d+[.)])/.test(value) ? "\n\n" : ""}${value}` : "@admin ");
 				nsmaxFocusReplyBox();
-			});
+			}));
 
 			metaInfo.append(actions);
 		}
@@ -6402,7 +6939,7 @@ function nsmaxTagStructure() {
 			if (nativeEdit) nsmaxSetAttr(nativeEdit, "data-nsmax-op-moved");
 			// 站点在楼主信息行里还留了一个纯文字「编辑」链接（和上面补的胶囊重复）：收起来，只保留胶囊里的那个
 			if (editLink) for (const link of opPost.querySelectorAll(".content-info a, .nsk-content-meta-info a")) {
-				if (link === editLink || link.classList.contains("nsmax-op-edit") || link.classList.contains("nsmax-floor-edit")) continue;
+				if (link === editLink || link.classList.contains("nsmax-op-edit")) continue;
 				if (/^编辑$/.test(link.textContent.trim())) nsmaxSetAttr(link, "data-nsmax-op-moved");
 			}
 			// 楼主那一行在真站上常比测试页长（「管理」这类头衔、「编辑于 N天前」、自己帖子多一个「编辑」胶囊）：手机经典布局下
@@ -6419,6 +6956,17 @@ function nsmaxTagStructure() {
 				if (/引用|回复/.test(text)) item.remove();
 			}
 		}
+	}
+	// 一层楼自己写的字。脚本放进正文里的不算（2026-12-27）：图片没加载出来的说明（「重试」「原图」「链接」）、楼中楼的「回复 某某」、引用的标题栏、
+	// 抽奖卡、代码块的「复制」。按关键词屏蔽、引用主帖时用
+	function nsmaxPostText(content) {
+		if (!content) return "";
+		const added = ".nsmax-image-broken, .nsmax-fb-who, .nsmax-quote-head, .nsmax-lottery, [data-nspp-copy]";
+		if (!content.querySelector(added)) return content.textContent;
+		const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: (node) => node.nodeType === 1 ? node.matches(added) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT });
+		let text = "";
+		while (walker.nextNode()) text += walker.currentNode.data;
+		return text;
 	}
 	function nsmaxSetupMarkdownTabs() {
 		// 分开查再去重（article.post-content 两段都命中，以前同一块正文要翻两遍）
@@ -6866,29 +7414,6 @@ function nsmaxTagStructure() {
 			if (changed) nsmaxBuildAccountCard();
 		}).catch(() => {});
 	}
-	// 右栏固定在顶栏下面、可以单独滚动（样式见主题第 33 节）：只认用户自己在右栏上的滚动（滚轮、触摸、键盘）；
-	// 页面别处的操作（切换 Markdown 编辑器、聚焦输入框……）让浏览器顺带滚了右栏的，滚回原位，资料卡不会被卷走半截
-	function nsmaxGuardSidebarScroll() {
-		const side = document.getElementById("nsk-right-panel-container");
-		if (!side || side._nsmaxScrollGuard) return;
-		side._nsmaxScrollGuard = true;
-		let userUntil = 0;
-		// 起始位置等第一帧画完再读（2026-12-01）：这里是启动时整页整理的一步，当场读 scrollTop 会逼浏览器把整页先排一遍版，
-		// 列表页 50 帖时光这一下排版约 35ms、样式 16ms，排完脚本接着改页面又得重排。画完以后布局是现成的，读一下不花什么
-		let last = null;
-		nsmaxNextPaint().then(() => { if (last === null) last = side.scrollTop; });
-		const intent = () => {
-			userUntil = performance.now() + 900;
-		};
-		for (const type of ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"]) side.addEventListener(type, intent, { passive: true });
-		side.addEventListener("scroll", () => {
-			if (last === null || performance.now() <= userUntil) {
-				last = side.scrollTop;
-				return;
-			}
-			if (Math.abs(side.scrollTop - last) > 1) side.scrollTop = last;
-		}, { passive: true });
-	}
 	function nsmaxPrepareSetting() {
 		if (!/^\/setting(?:\/|$)/.test(location.pathname)) return;
 		const right = document.querySelector("#user-setting-panel .selector-right-side");
@@ -7262,7 +7787,15 @@ function nsmaxTagStructure() {
 				if (cm) requestAnimationFrame(() => cm.refresh());
 			}
 			if (heading) nsmaxSetText(heading, mode === "edit-discussion" ? "编辑帖子" : mode === "edit-comment" ? "编辑回复" : "发表回复");
-			if (button && replyText) nsmaxSetText(button, nsmaxReplyLabel(editor));
+			const value = mode === "reply" ? nsmaxEditorValue(editor) : "";
+			if (button && replyText) nsmaxSetText(button, nsmaxReplyLabel(editor, value));
+			// 编辑时「清空草稿」换成「取消编辑」（见 cancelEdit），框里删空了也留着
+			const clear = editor.querySelector(".nsmax-draft-clear");
+			if (clear) {
+				nsmaxSetText(clear, mode === "reply" ? "清空草稿" : "取消编辑");
+				const empty = mode === "reply" && !value.trim();
+				if (clear.hidden !== empty) clear.hidden = empty;
+			}
 			const title = editor.querySelector(":scope > .title-input");
 			const body = editor.querySelector(":scope > #editor-body");
 			if (head && title) {
@@ -7764,7 +8297,92 @@ function nsmaxTagStructure() {
 			if (box) hold(box);
 		}, { signal: ctx.signal });
 	}
-	// Userscripts 的 content world 不能直接读页面 expando。桥只访问论坛配置和编辑器；不暴露任何 GM API 或存储。
+	// 每层的操作菜单（点赞、加鸡腿、引用、回复……）是站点的 Vue 实例，挂在元素的 __vue__ 上，只有页面自己的世界读得到。
+	// 这个函数不引用外面的任何东西：脚本在隔离世界里时随页面桥放进页面跑，脚本本来就在页面里时直接调（见 nsmaxFloorMenus）
+	function nsmaxPageFloorMenus(getConfig) {
+		// 站点还没换掉的占位（.comment-menu-mount，见 nsmaxReserveMenus）不算菜单
+		const all = () => document.querySelectorAll("#nsk-body-left .content-item .comment-menu:not(.comment-menu-mount)");
+		const native = (menu) => typeof menu.__vue__?.setIndex === "function" ? menu.__vue__ : null;
+		const seen = new WeakSet();
+		let sample = null;
+		return {
+			available: true,
+			// 站点按楼层在页面上的先后配数据：排第几就取 comments 的第几条。脚本在那之前已经把楼中楼收进框里、先后变了的话，
+			// 菜单就配到别的楼层上，点赞、投鸡腿、回复都落错地方（2026-12-27）。站点一挂完就按楼号重新对上。
+			// 站点改了菜单里的名字、读不到配的是哪一层时，刚挂上那一刻排第几就是第几条；对不上、又改不过来的打上记号，点了不算（2026-12-28）
+			rebind() {
+				const rows = getConfig()?.postData?.comments, result = { moved: 0, lost: 0 };
+				if (!Array.isArray(rows)) return result;
+				const order = new Map(Array.from(document.querySelectorAll("#nsk-body-left .content-item"), (floor, at) => [floor, at]));
+				for (const menu of all()) {
+					const floor = menu.closest(".content-item"), id = floor.id || "0", vm = native(menu), readable = vm?.floorIndex != null, fresh = !seen.has(menu);
+					seen.add(menu);
+					if (readable ? String(vm.floorIndex) === id : !fresh || String(rows[order.get(floor)]?.floorIndex) === id) continue;
+					const index = rows.findIndex((row) => String(row.floorIndex) === id);
+					if (index < 0) continue;
+					try { vm.setIndex(index); } catch {}
+					if (readable && String(vm.floorIndex) === id) result.moved++;
+					else {
+						menu.setAttribute("data-nsmax-menu-lost", "");
+						result.lost++;
+					}
+				}
+				return result;
+			},
+			// 自动接上来的楼层照站点的菜单建一份，在原地就能点。真站帖子页每层菜单是 new Vue({ 菜单选项 }) 直接建的（2026-12-21 查到），
+			// 构造器就是空的 Vue，要把菜单选项一起传；构造器自己带菜单方法时（组件写法）不用
+			mount(item, record) {
+				const rows = getConfig()?.postData?.comments;
+				if (!sample?.$el?.isConnected) {
+					sample = null;
+					for (const menu of all()) if ((sample = native(menu))) break;
+				}
+				if (!sample || !Array.isArray(rows)) return false;
+				let index = rows.findIndex((row) => row.commentId === record.commentId);
+				const added = index < 0;
+				if (added) index = rows.push(record) - 1;
+				const slot = item.querySelector(".comment-menu-mount, .comment-menu") || item.appendChild(document.createElement("div"));
+				const Menu = sample.constructor;
+				const vm = new Menu(Menu.options?.methods?.setIndex ? { parent: sample.$parent } : { ...sample.$options, el: undefined, parent: sample.$parent });
+				try {
+					vm.setIndex(index);
+					vm.$mount(slot);
+					seen.add(vm.$el);
+				} catch (error) {
+					if (added) rows.splice(index, 1);
+					vm.$destroy();
+					throw error;
+				}
+				return true;
+			}
+		};
+	}
+	var nsmaxFloorMenuApi = null;
+	function nsmaxFloorMenus() {
+		return nsmaxFloorMenuApi ||= nsmaxUserscriptsBridge ? nsmaxUserscriptsBridge.menus : nsmaxPageFloorMenus(() => unsafeWindow$1.__config__);
+	}
+	// 有认不出楼层的菜单：点了拦下、说一声；记一个星期，这段时间打开帖子先等站点按原来的先后配完菜单，再收楼中楼，每一层就都是对的
+	var nsmaxMenusWaiting;
+	function nsmaxMenusWait() {
+		if (nsmaxMenusWaiting === undefined) try { nsmaxMenusWaiting = Date.now() - Number(localStorage.getItem("nsmax:menus-wait") || 0) < 7 * 864e5; } catch { nsmaxMenusWaiting = false; }
+		return nsmaxMenusWaiting;
+	}
+	function nsmaxRebindFloorMenus() {
+		const { moved = 0, lost = 0 } = nsmaxFloorMenus().rebind() || {};
+		if (lost && !nsmaxMenusWait()) {
+			nsmaxMenusWaiting = true;
+			try { localStorage.setItem("nsmax:menus-wait", String(Date.now())); } catch {}
+		}
+		if (lost) window.addEventListener("click", nsmaxStopLostMenu, true);
+		return moved > 0;
+	}
+	function nsmaxStopLostMenu(event) {
+		if (!(event.target instanceof Element) || !event.target.closest("[data-nsmax-menu-lost] .menu-item")) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		nsmaxToast("站点改版了，这一层的按钮和楼层对不上，刷新页面以后再点", { error: true });
+	}
+	// Userscripts 的 content world 不能直接读页面 expando。桥只访问论坛配置、编辑器（包括它的状态）和楼层的操作菜单；不暴露任何 GM API 或存储。
 	function nsmaxCreateUserscriptsBridge() {
 		const token = "nsmax-us-" + Math.random().toString(36).slice(2), requestEvent = token + "-request", changeEvent = token + "-change", confirmEvent = token + "-confirm", scrollEvent = token + "-scroll";
 		let node = null, config = null, configAt = 0, parsedText = "", parsedConfig = null, sequence = 0;
@@ -7814,10 +8432,11 @@ function nsmaxTagStructure() {
 			node=document.createElement("script");node.id=token;
 			const nonce=document.querySelector("script[nonce]")?.nonce;if(nonce)node.nonce=nonce;
 			node.addEventListener(confirmEvent,event=>{try{const data=JSON.parse(event.detail),options=confirms.get(data.id);if(!options)return;confirms.delete(data.id);(data.type==="ok"?options.onOk:options.onCancel)?.();}catch{}});
-			try { node.textContent="("+function(node,requestEvent,changeEvent,confirmEvent,scrollEvent){
+			try { node.textContent="("+function(node,requestEvent,changeEvent,confirmEvent,scrollEvent,floorMenus){
 				const methods=new Set(["getValue","setValue","getSelection","getCursor","setCursor","setSelection","replaceSelection","replaceRange","lineCount","getLine","getRange","indexFromPos","posFromIndex","getOption","setOption","refresh","focus","somethingSelected","getScrollInfo"]);
 				const bound=new WeakSet();
 				const config=()=>typeof __config__!=="undefined"?__config__:window.__config__;
+				const menus=floorMenus(config);
 				node.addEventListener(requestEvent,()=>{try{
 					const p=JSON.parse(node.getAttribute("data-request")||"{}"),element=[...document.querySelectorAll(".CodeMirror")].find(e=>e.getAttribute("data-nsmax-cm-id")===p.id),cm=element?.CodeMirror;
 					let value;
@@ -7832,6 +8451,9 @@ function nsmaxTagStructure() {
 						const target=document.querySelector("[data-nsmax-calm-scroll=\""+p.id+"\"]");value=!!target;
 						if(target&&!Object.prototype.hasOwnProperty.call(target,"scrollIntoView")){const base=Element.prototype.scrollIntoView;target.scrollIntoView=function(...args){if(args.length||this.dispatchEvent(new CustomEvent(scrollEvent,{cancelable:true})))return base.apply(this,args);};}
 					}
+					else if(p.op==="editor-state"){value=typeof window.editor?.setMode==="function";if(value&&p.mode)window.editor.setMode(p.mode);}
+					else if(p.op==="menus-rebind")value=menus.rebind();
+					else if(p.op==="menus-mount"){const item=document.querySelector("[data-nsmax-menu-slot=\""+p.id+"\"]");value=!!item&&menus.mount(item,p.record);}
 					else if(p.op==="probe"){
 						value=!!cm;
 						if(cm&&typeof cm.on==="function"&&!bound.has(cm)){bound.add(cm);for(const type of ["change","focus","blur","cursorActivity"])cm.on(type,(_,change)=>element.dispatchEvent(new CustomEvent(changeEvent,{detail:JSON.stringify({type,change:change?{from:change.from,to:change.to,text:change.text,removed:change.removed,origin:change.origin}:undefined})})));}
@@ -7839,13 +8461,24 @@ function nsmaxTagStructure() {
 					node.setAttribute("data-result",JSON.stringify({ok:true,value}));
 				}catch(error){node.setAttribute("data-result",JSON.stringify({ok:false,error:String(error?.message||error)}));}});
 				node.setAttribute("data-ready","1");
-			}.toString()+")(document.currentScript,"+JSON.stringify(requestEvent)+","+JSON.stringify(changeEvent)+","+JSON.stringify(confirmEvent)+","+JSON.stringify(scrollEvent)+");";
+			}.toString()+")(document.currentScript,"+JSON.stringify(requestEvent)+","+JSON.stringify(changeEvent)+","+JSON.stringify(confirmEvent)+","+JSON.stringify(scrollEvent)+","+nsmaxPageFloorMenus.toString()+");";
 			(document.head||root).append(node); } catch {}
 			bindEditors();
 			new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.(".CodeMirror")||n.querySelector?.(".CodeMirror")))||r.target.closest?.(".CodeMirror")&&!r.target.closest(".CodeMirror").CodeMirror))bindEditors();}).observe(root,{childList:true,subtree:true});
 		});
 		document.addEventListener("DOMContentLoaded",bindEditors,{once:true});window.addEventListener("load",bindEditors,{once:true});
 		return {get available(){return node?.getAttribute("data-ready")==="1";},get confirm(){return this.available?confirm:undefined;},
+		// 楼层的操作菜单（见 nsmaxPageFloorMenus）：同样两个方法，活在页面那边干。要接菜单的楼层用一个属性认，干完就去掉
+		menus:{
+			get available(){return node?.getAttribute("data-ready")==="1";},
+			rebind(){return call({op:"menus-rebind"});},
+			mount(item,record){
+				const id=token+"-m"+(++sequence);item.setAttribute("data-nsmax-menu-slot",id);
+				try{return call({op:"menus-mount",id,record})===true;}finally{item.removeAttribute("data-nsmax-menu-slot");}
+			}
+		},
+		// 站点编辑器换状态（见 nsmaxSetEditorState）
+		editorState(mode){try{return call({op:"editor-state",mode})===true;}catch{return false;}},
 		// 站点（页面世界）对 element 调不带参数的 scrollIntoView() 时改由 handler 处理；页面桥不可用时返回 false，站点照原样滚
 		calmScroll(element,handler){
 			let id=element.getAttribute("data-nsmax-calm-scroll");
@@ -7923,13 +8556,20 @@ function nsmaxTagStructure() {
 			window.scrollTo(Number(previous.x) || 0, y);
 			if (old) root.style.setProperty("scroll-behavior", old, priority); else root.style.removeProperty("scroll-behavior");
 		};
-		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒
-		let pinFrame = 0, pinUntil = 0;
+		// 对齐以后钉住那一层：页面加载完以后再钉 1 秒（晚到的图片、楼层排好变高时跟着补），人一动就撒手，最多 10 秒。
+		// 点 iPhone 的状态栏回到顶上、页内查找、读屏滚页面都不给网页发输入事件（2026-12-27）：那一层在页面里没挪、页面却滚开了，就是它们滚的，
+		// 也撒手，以前会一帧一帧拽回来。浏览器自己恢复位置也是这样滚一下，所以钉住后先等 0.3 秒再认
+		let pinFrame = 0, pinUntil = 0, pinSince = 0, pinY = 0, pinTop = 0;
 		const pin = () => {
 			cancelAnimationFrame(pinFrame);
-			if (cancelled || !anchored() || performance.now() > pinUntil) return;
+			const el = cancelled || performance.now() > pinUntil ? null : anchored();
+			if (!el) return;
+			const top = el.getBoundingClientRect().top + scrollY;
+			if (performance.now() - pinSince > 300 && Math.abs(scrollY - pinY) >= 1 && Math.abs(top - pinTop) < 1) return;
 			const y = targetY();
 			if (Math.abs(y - scrollY) >= 1) jump(y);
+			pinY = scrollY;
+			pinTop = top;
 			pinFrame = requestAnimationFrame(pin);
 		};
 		const restore = () => {
@@ -7937,7 +8577,7 @@ function nsmaxTagStructure() {
 			jump(targetY());
 			if (document.readyState === "complete") {
 				restoring = false; observer.disconnect(); save();
-				if (anchored()) { pinUntil = Math.min(performance.now() + 1000, pinStarted + 1e4); pin(); }
+				if (anchored()) { pinSince = performance.now(); pinUntil = Math.min(pinSince + 1000, pinStarted + 1e4); pin(); }
 			}
 		};
 		const pinStarted = performance.now();
@@ -8189,7 +8829,7 @@ function nsmaxTagStructure() {
 	// 滚动时鼠标下面的东西先不算悬停（2026-11-10，用户：「滑动的时候卡卡的，鼠标不跟手」）。鼠标停着不动、滚轮一滚，内容从鼠标下面
 	// 一行行划过，每划过一行浏览器都要给那一行换一次悬停样式、重画一次：列表页 4 倍降速下滚 30 下，鼠标在列表上是样式 165ms、
 	// 重画 160ms、分层 215ms，鼠标挪到页面外是 9 / 25 / 45ms——滚动时的开销几乎全在这里。
-	// 做法：滚动期间在内容上面盖一层看不见的固定挡板（顶栏、回到顶部、弹出的卡片都在它上面，照常能用），鼠标落在挡板上，
+	// 做法：滚动期间在内容上面盖一层看不见的固定挡板（顶栏、右栏、回到顶部、弹出的卡片都在它上面，照常能用），鼠标落在挡板上，
 	// 下面的内容就不再一行行换悬停；停下 0.1 秒撤掉，那时鼠标下面是哪一行就悬停哪一行。只动挡板这一个元素的 display，
 	// 不碰 body 的 pointer-events（试过：Chrome 会把整页重画一遍，更慢）。
 	// 鼠标真的动了、按下了就马上撤掉；正好按在挡板上的那一下（滚完 0.1 秒内、鼠标没动就点）转给下面的元素，不会点了没反应。
@@ -8285,6 +8925,13 @@ function nsmaxTagStructure() {
 		addEventListener("blur", () => { pressed = false; hide(); }, options);
 		ctx.signal.addEventListener("abort", () => { hide(); shield?.remove(); shield = null; }, { once: true });
 	}
+	// 不支持 overscroll-behavior 的浏览器只在右栏边界拦住向外的滚轮。
+	// 正常滚动、反向滚动和缩放仍交给浏览器，不写 scrollTop。
+	function nsmaxSideWheelBoundary(event) {
+		if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey || !event.cancelable || !matchMedia("(min-width: 801px)").matches) return;
+		const side = event.currentTarget;
+		if (event.deltaY < 0 ? side.scrollTop <= 0 : side.scrollTop + side.clientHeight >= side.scrollHeight - 0.5) event.preventDefault();
+	}
 	function mountLeanUi(ctx) {
 		const editors = new Map();
 		const stopTouchUi = nsmaxMountTouchUi(ctx);
@@ -8297,6 +8944,8 @@ function nsmaxTagStructure() {
 		nsmaxFloorHover(ctx);
 		nsmaxCalmScrollHover(ctx);
 		nsmaxPrerenderRows(ctx);
+		const nativeSideScroll = CSS.supports("overscroll-behavior-y: contain");
+		let wheelSide = null;
 		const scan = () => {
 			const currentPage = nsmaxPageKind();
 			if (document.documentElement.dataset.nsmaxPage !== currentPage) {
@@ -8334,11 +8983,18 @@ function nsmaxTagStructure() {
 			nsmaxTry("nsmaxPrepareCredit", nsmaxPrepareCredit);
 			if (/^\/setting(?:\/|$)/.test(path)) nsmaxTry("nsmaxPrepareSetting", nsmaxPrepareSetting);
 			nsmaxTry("nsmaxPrepareSidePage", nsmaxPrepareSidePage);
+			if (!nativeSideScroll) {
+				const side = document.getElementById("nsk-right-panel-container");
+				if (side !== wheelSide) {
+					wheelSide?.removeEventListener("wheel", nsmaxSideWheelBoundary);
+					side?.addEventListener("wheel", nsmaxSideWheelBoundary, { passive: false, signal: ctx.signal });
+					wheelSide = side;
+				}
+			}
 			nsmaxTry("nsmaxTidySiteErrors", nsmaxTidySiteErrors);
 			nsmaxTry("nsmaxErrorPage", nsmaxErrorPage);
 			if (!unsafeWindow$1.__config__?.user) nsmaxTry("nsmaxGuestPlaceholder", nsmaxGuestPlaceholder);
 			nsmaxTry("nsmaxPrepareFriends", nsmaxPrepareFriends);
-			nsmaxTry("nsmaxGuardSidebarScroll", nsmaxGuardSidebarScroll);
 			if (NSMAX_AUTH_PAGES[path]) nsmaxTry("nsmaxPrepareAuth", nsmaxPrepareAuth);
 			if (/^\/notifications?(?:\/|$)/.test(path)) nsmaxTry("nsmaxCleanNotifications", nsmaxCleanNotifications);
 			nsmaxTry("nsmaxCleanBadgesAndNotifications", nsmaxCleanBadgesAndNotifications);
@@ -8782,15 +9438,15 @@ function nsmaxTagStructure() {
 				if (isPost) { const button = editor.querySelector("button.submit,button[type=submit]"); if (button && button.textContent.trim() === "发布评论") button.textContent="回复楼主"; }
 				if (!submit) { const footer = document.createElement("div"); footer.className = "submit-row"; editor.append(footer); }
 				const submitBtn = editor.querySelector("button.submit,button[type=submit]");
-				let draftClear = null;
 				if (isPost && submitBtn && !editor.querySelector(".nsmax-draft-clear")) {
-					draftClear = document.createElement("button");
+					const draftClear = document.createElement("button");
 					draftClear.type = "button";
 					draftClear.className = "nsmax-draft-clear";
 					draftClear.textContent = "清空草稿";
 					draftClear.hidden = true;
 					// 照 sb.sb：先问一句「确定清空草稿？」（站点的确认框，主题按 sb.sb 弹窗排），确定了再清空，下方提示「已清空草稿」
 					draftClear.addEventListener("click", () => {
+						if (nsmaxComposer?.editing()) return nsmaxComposer.cancelEdit();
 						const clear = () => {
 							setEditorValue("");
 							syncDraft();
@@ -8825,8 +9481,8 @@ function nsmaxTagStructure() {
 				// 写了字时状态字换成「已写 N 字」（2026-10-23），清空回到「说两句」；提交中、已回复照旧。
 				// 回复某一层时开头站点填的「@某某 [#楼号](链接)」不算字（以前一点回复就显示「已写 57 字」），状态字写「回复 #楼号」
 				const syncDraft = () => {
+					if (isPost) nsmaxComposer?.typed();
 					const value = (cm ? cm.getValue() : input?.value || "").trim();
-					if (draftClear) draftClear.hidden = !value;
 					const mention = isPost ? nsmaxReplyMention(value) : null;
 					const typed = mention ? mention.rest : value;
 					const idle = (mention ? `回复 #${mention.floor}` : "") + (mention && typed ? " · " : "") + (typed ? `已写 ${[...typed].length} 字` : mention ? "" : "说两句");
@@ -8846,7 +9502,7 @@ function nsmaxTagStructure() {
 					};
 					let announced = false;
 					const announce = () => {
-						if (announced || touched || nsmaxReplyArrival || carried() || !(cm ? cm.getValue() : input?.value || "").trim()) return;
+						if (announced || touched || nsmaxReplyArrival || carried() || nsmaxComposer?.recovering() || !(cm ? cm.getValue() : input?.value || "").trim()) return;
 						announced = true;
 						nsmaxToast("已恢复未发出的草稿");
 					};
@@ -9423,15 +10079,18 @@ function nsmaxTagStructure() {
 	// 记录只读一次（几千篇帖子的记录，每解析一段就读一遍太费）
 	var nsmaxMyRepliesEarly;
 	var nsmaxMyJoinedEarly;
+	// 还不知道是谁（第一次打开，站点配置在页面最后才有）先不记结论，读到配置再来；还没有记录时按空的算，这一页里自己的楼层照样先标上
+	// （2026-12-27：以前这两种情况都等模块启动，手机上标题前补「已回复」、评论区补「我的回复」，整页往下掉 57px）
 	function nsmaxLoadEarlyMyReplies() {
 		if (nsmaxMyRepliesEarly !== undefined) return;
+		const uid = nsmaxMyRepliesUid();
+		if (!uid) return;
 		nsmaxMyRepliesEarly = null;
 		try {
-			const uid = nsmaxMyRepliesUid();
-			if (uid && typeof myRepliesFeature === "object" && featureEnabled(myRepliesFeature).enabled) {
+			if (typeof myRepliesFeature === "object" && featureEnabled(myRepliesFeature).enabled) {
 				const state = featureState("sb-my-replies");
 				const posts = state["posts:" + uid];
-				if (posts && typeof posts === "object" && !Array.isArray(posts)) nsmaxMyRepliesEarly = posts;
+				nsmaxMyRepliesEarly = posts && typeof posts === "object" && !Array.isArray(posts) ? posts : {};
 				const joined = state["joined:" + uid];
 				nsmaxMyJoinedEarly = joined && typeof joined === "object" && !Array.isArray(joined) ? joined : {};
 			}
@@ -9699,7 +10358,7 @@ function nsmaxTagStructure() {
 			const postId = Number(row.post_id), floor = Number(row.floor_index);
 			if (postId > 0) {
 				const target = make("a", "", floor > 0 ? `帖子 #${floor}` : "帖子");
-				target.href = `/post-${postId}-${Math.max(1, Math.ceil(floor / 10))}${floor > 0 ? "#" + floor : ""}`;
+				target.href = floor > 0 ? footprintHref(postId, floor) : `/post-${postId}-1`;
 				target.target = "_blank";
 				target.rel = "noopener";
 				meta.append(target);
@@ -10137,7 +10796,8 @@ function nsmaxTagStructure() {
 			opening=setTimeout(rest,60);
 		};
 		document.addEventListener("pointerout",event => { const link=matches(event.target); if (link && !link.contains(event.relatedTarget) && !pop?.contains(event.relatedTarget)) closeSoon(); }, { signal:ctx.signal });
-		document.addEventListener("click",event => { if (pop && !pop.contains(event.target)) hide(); }, { signal:ctx.signal });
+		// 捕获阶段听：点头像的那一下在 document 这里就截住了（见 nsmaxFreeAvatars），冒泡上来的听不到，卡片会留在要离开的那一页上
+		document.addEventListener("click",event => { if (pop && !pop.contains(event.target)) hide(); }, { capture:true, signal:ctx.signal });
 		// 输入法候选词开着时的 Esc（资料卡里写备注时）只收起候选词，不关卡片
 		document.addEventListener("keydown",event => { if (event.key==="Escape" && !event.isComposing && event.keyCode !== 229) hide(); }, { signal:ctx.signal });
 		// 往返缓存会连同 DOM 和计时器一起保留；离开时收起卡片、取消尚未完成的弹出，返回后保留原页但不留浮层。

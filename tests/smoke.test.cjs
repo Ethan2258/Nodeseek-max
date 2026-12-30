@@ -637,9 +637,13 @@ test("评论追加：默认按需加载、去重、安全清理、楼中楼、�
 });
 
 test("回复预览与粘贴图片：保留草稿、返回输入和本地上传绑定",async()=>{
-	const {context,page,errors}=await open(browser,'https://www.nodeseek.com/post-1000-1',{html:postPage()});
+	const {context,page,errors}=await open(browser,'https://www.nodeseek.com/post-1000-1',{html:postPage(),viewport:{width:1280,height:640}});
 	try{
 		await page.waitForSelector('.nsmax-editor-controls');
+		const side=page.locator("#nsk-right-panel-container");
+		await side.evaluate(e=>e.scrollTop=100);
+		const sideTop=await side.evaluate(e=>e.scrollTop);
+		assert.ok(sideTop>0,"测试前侧栏已离开顶部");
 		assert.equal(await page.locator('.md-editor .tab-select').isVisible(),false);
 		assert.equal(await page.locator('.md-editor .mde-toolbar').isVisible(),false);
 		await page.locator('.nsmax-editor-controls').getByRole('button',{name:'Markdown',exact:true}).click();
@@ -647,6 +651,7 @@ test("回复预览与粘贴图片：保留草稿、返回输入和本地上传�
 		assert.equal(await page.locator('.md-editor .nsmax-custom-mde-toolbar').isVisible(),true);
 		assert.equal(await page.locator('.md-editor .mde-toolbar').isVisible(),false);
 		await page.locator('.nsmax-editor-controls').getByRole('button',{name:'切换到纯文本',exact:true}).click();
+		assert.equal(await side.evaluate(e=>e.scrollTop),sideTop,"切换编辑器不卷走侧栏");
 		await page.locator('.md-editor textarea').fill('**草稿测试**');
 		await page.locator('.nsmax-editor-controls').getByRole('button',{name:'预览',exact:true}).click();
 		assert.equal(await page.locator('.nsmax-editor-preview strong').innerText(),'草稿测试');
@@ -962,7 +967,7 @@ test("关键词弹窗：输入、说明和复选项不重叠且添加删除能�
 	}finally{await context.close();}
 });
 
-test("搜索侧栏：热榜最近浏览恢复、随页面滚动与统计链接正确",async()=>{
+test("搜索侧栏：热榜最近浏览恢复、固定在顶栏下方与统计链接正确",async()=>{
 	const records=[{path:'/post-1100-1',title:'以前浏览的帖子'}];
 	const {context,page,errors}=await open(browser,'https://www.nodeseek.com/search?q=css',{html:listPage({count:50}),viewport:{width:1440,height:900},init:`if(window.top===window)localStorage.setItem('nsmax:recent:1',${JSON.stringify(JSON.stringify(records))});`});
 	try{
@@ -970,7 +975,7 @@ test("搜索侧栏：热榜最近浏览恢复、随页面滚动与统计链接�
 		const side=page.locator('#nsk-right-panel-container'),main=page.locator('#nsk-body-left');
 		assert.ok(Math.abs((await side.boundingBox()).y-(await main.boundingBox()).y)<=1);
 		await page.evaluate(()=>window.scrollTo(0,800));await page.waitForTimeout(50);
-		assert.equal(await side.evaluate(e=>getComputedStyle(e).position),'sticky','右栏固定在顶栏下面，不随页面滚动（2026-10-14 按用户要求）');
+		assert.equal(await side.evaluate(e=>getComputedStyle(e).position),'fixed','右栏固定在顶栏下面，不随页面滚动');
 		assert.equal(await side.evaluate(e=>getComputedStyle(e).overflowY),'auto','右栏内容比屏幕高时可以单独滚动');
 		assert.ok(Math.abs((await side.boundingBox()).y-77)<=1,'右栏顶端停在顶栏下方 20px');
 		for(const [label,href]of[['鸡腿','/credit'],['星辰','/stardust/list'],['主题帖','/space/1#/discussions'],['评论数','/space/1#/comments']])assert.equal(await page.locator('.nsmax-account-stat').filter({has:page.locator('dt').filter({hasText:label})}).getAttribute('href'),href);
@@ -1012,8 +1017,8 @@ test("列表图标与抽奖：五项单图标、SB 悬停色、抽奖标签唯�
 		await page.waitForSelector('.nsmax-prize-badge');
 		const row=page.locator('ul.post-list>li').first();
 		assert.equal(await row.locator('.nsmax-prize-badge').innerText(),'抽奖');
-		// 2026-10-23 起五项的图标由主题 CSS 画（::before 遮罩），不再插 svg；站点原来的图标都藏着
-		assert.equal(await row.locator('.post-info').evaluate(info=>Array.from(info.children).filter(el=>{const b=getComputedStyle(el,'::before');return b.content==='""'&&b.display!=='none'&&(b.maskImage||b.webkitMaskImage||'none')!=='none';}).length),5);
+		// 2026-10-23 起五项的图标由主题 CSS 画（::before），不再插 svg；站点原来的图标都藏着。2026-12-27 起是画好颜色的背景图，不再用遮罩（见 tests/settle.test.cjs）
+		assert.equal(await row.locator('.post-info').evaluate(info=>Array.from(info.children).filter(el=>{const b=getComputedStyle(el,'::before');return b.content==='""'&&b.display!=='none'&&b.backgroundImage.startsWith('url(');}).length),5);
 		assert.equal(await row.locator('.post-info svg:visible').count(),0);
 		await row.hover();
 		await page.waitForFunction(()=>getComputedStyle(document.querySelector('ul.post-list>li')).backgroundColor==='rgb(242, 244, 247)');
@@ -1110,8 +1115,7 @@ test("用户需求还原：图一抽奖同行不换行、图二管理记录、�
 		assert.equal(await checkinLink.getAttribute('href'), '/board');
 
 		const side = pageCard.locator('#nsk-right-panel-container');
-		// 2026-10-14 起按用户要求：右栏固定、可单独滚动；程序顺带滚动右栏（切换编辑器等）由 nsmaxGuardSidebarScroll 挡回去
-		assert.equal(await side.evaluate(e => getComputedStyle(e).position), 'sticky');
+		assert.equal(await side.evaluate(e => getComputedStyle(e).position), 'fixed');
 		assert.equal(await side.evaluate(e => getComputedStyle(e).overflowY), 'auto');
 		assert.deepEqual(errorsCard, []);
 	} finally { await ctxCard.close(); }
@@ -2250,7 +2254,7 @@ test("v1.8.1 自己的帖子：主帖「编辑」挪到楼主信息右侧小字�
 			return {
 				links: [...op.querySelectorAll(".nsmax-op-action")].map((a) => a.textContent.trim()),
 				nativeHidden: !!nativeEdit && getComputedStyle(nativeEdit).display === "none",
-				floorEdit: (document.querySelector("ul.comments .nsmax-floor-edit")?.textContent || (before ? before.content.replace(/"/g, "") : "missing")).trim(),
+				floorEdit: (before ? before.content.replace(/"/g, "") : "missing").trim(),
 				opacity: lines.map((p) => getComputedStyle(p).opacity),
 				margins: lines.map((p) => getComputedStyle(p).marginTop),
 				lastInside: lines.at(-1).getBoundingClientRect().bottom <= box.bottom + 0.5,
@@ -2676,7 +2680,7 @@ test("签到排行、管理记录：补上右栏（资料卡 + 今日热门）�
 	}
 });
 
-test("右栏固定在顶栏下面、可单独滚动；页面别处的操作顺带滚动右栏时滚回原位", async () => {
+test("左右独立滚动：侧栏到头不带动正文，反向立即生效，正文到底也不顶走侧栏", async () => {
 	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", { html: listPage({ count: 40 }), viewport: { width: 1440, height: 500 } });
 	try {
 		await page.waitForSelector(".nsmax-hot-text");
@@ -2691,17 +2695,34 @@ test("右栏固定在顶栏下面、可单独滚动；页面别处的操作顺�
 		await wait(page, 100);
 		assert.ok(Math.abs(await page.evaluate(() => scrollY) - 1200) <= 1, "页面滚到 1200");
 		assert.ok(Math.abs((await side.boundingBox()).y - 77) <= 1, "滚动页面后右栏还停在顶栏下面");
-		// 程序顺带滚动右栏（没有滚轮 / 触摸 / 键盘）：滚回原位
-		const restored = await side.evaluate(async (e) => { e.scrollTop = 120; await new Promise((r) => setTimeout(r, 80)); return e.scrollTop; });
-		assert.equal(restored, 0, "不是用户自己滚的，右栏滚回原位");
-		// 鼠标放在右栏上滚轮：右栏自己滚，页面不动
+		// 焦点移到右栏最下面的链接时，浏览器会把它滚到可视区。旧的 900ms 守卫会把它强行滚回去。
+		await side.evaluate(e => [...e.querySelectorAll("a")].filter(a => a.offsetHeight).at(-1).focus());
+		await wait(page, 120);
+		assert.ok(await side.evaluate(e => e.scrollTop > 0 && document.activeElement.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1), "焦点留在可见区域");
 		const before = await page.evaluate(() => scrollY);
 		const box = await side.boundingBox();
 		await page.mouse.move(box.x + 100, box.y + 200);
+		for (const dir of [1, -1]) {
+			await page.mouse.wheel(0, dir * 2000);
+			await page.waitForFunction(d => {
+				const s = document.querySelector("#nsk-right-panel-container");
+				return (d > 0 ? s.scrollHeight - s.clientHeight - s.scrollTop : s.scrollTop) <= 1;
+			}, dir, { timeout: 3000 });
+			await page.mouse.wheel(0, dir * 180);
+			await page.mouse.wheel(0, -dir * 80);
+			await wait(page, 180);
+			assert.equal(await page.evaluate(() => scrollY), before, "侧栏到达边界后正文不动");
+			assert.ok(await side.evaluate(s => s.scrollTop > 1 && s.scrollTop < s.scrollHeight - s.clientHeight - 1), "向回滚一下就能离开边界");
+		}
+		const saved = await side.evaluate(e => e.scrollTop);
+		await page.mouse.move(320, 250);
 		await page.mouse.wheel(0, 200);
-		await wait(page, 300);
-		assert.ok(await side.evaluate((e) => e.scrollTop) > 0, "右栏自己滚动了");
-		assert.equal(await page.evaluate(() => scrollY), before, "页面没有跟着滚");
+		await page.waitForFunction(y => scrollY > y, before, { timeout: 3000 });
+		await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: "instant" }));
+		await wait(page, 150);
+		assert.equal(await side.evaluate(e => e.scrollTop), saved, "正文滚动不改变侧栏位置");
+		assert.ok(Math.abs((await side.boundingBox()).y - 77) <= 1, "页脚没有顶走侧栏");
+		assert.ok(await side.evaluate(s => [...document.querySelectorAll("body > footer a")].every(a => a.getBoundingClientRect().right <= s.getBoundingClientRect().left)), "右栏不挡住页脚链接");
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
 });
@@ -3414,10 +3435,13 @@ test("滚动不卡（2026-11-10）：电脑上滚动时鼠标下面的行不换�
 		for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 40); await wait(page, 30); }
 		const during = await page.evaluate(() => {
 			const shield = document.querySelector(".nsmax-scroll-shield");
-			return { y: scrollY, shield: !!shield && getComputedStyle(shield).display, hovered: document.querySelectorAll(".post-list-item:hover").length, paints: shield ? getComputedStyle(shield).backgroundImage + getComputedStyle(shield).backgroundColor : "" };
+			const side = document.querySelector("#nsk-right-panel-container"), rect = side.getBoundingClientRect();
+			const sideHit = side.contains(document.elementFromPoint(rect.left + 100, rect.top + 100));
+			return { y: scrollY, sideHit, shield: !!shield && getComputedStyle(shield).display, hovered: document.querySelectorAll(".post-list-item:hover").length, paints: shield ? getComputedStyle(shield).backgroundImage + getComputedStyle(shield).backgroundColor : "" };
 		});
 		assert.ok(during.y > 100, "滚轮确实把页面滚下去了：" + during.y);
 		assert.equal(during.shield, "block", "滚动时挡板盖着");
+		assert.equal(during.sideHit, true, "正文滚动期间挡板不拦截右栏的滚轮与点击");
 		assert.equal(during.hovered, 0, "滚动时鼠标下面的行不算悬停");
 		assert.equal(during.paints, "nonergba(0, 0, 0, 0)", "挡板是透明的");
 		// 停下 0.1 秒后撤掉，鼠标下面的行恢复悬停
@@ -4004,15 +4028,17 @@ test("页面更顺滑（2026-10-18）：主题里没有最右边是多参数 :is
 			} };
 			walk(sheet.cssRules);
 			const deep = document.querySelector(".post-list-item .post-title a");
-			return { slow, selection, deepBg: getComputedStyle(deep, "::selection").backgroundColor, rootBg: getComputedStyle(document.documentElement, "::selection").backgroundColor };
+			return { slow, selection, deepBg: getComputedStyle(deep, "::selection").backgroundColor, bodyBg: getComputedStyle(document.body, "::selection").backgroundColor };
 		}, css);
 		assert.deepEqual(state.slow, [], "最右边的多参数 :is() 都拆成了能分桶的选择器");
 		// 慢的是「任意后代 ::selection」（html ::selection：每次整页重算样式给每个元素算一份）；按标签名、类名挂的
 		// （textarea::selection、楼中楼「楼主」小标签的反色，2026-10-24）只算那几种元素，不算
 		const bare = state.selection.map((sel) => sel.replace(/\([^)]*\)/g, ""));
 		assert.deepEqual(bare.filter((sel) => /(^|[\s>+~])::selection$/.test(sel)), [], "没有任意后代的 ::selection 规则：" + bare.join(" | "));
-		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\][^ ]*::selection$/.test(sel)), `html 本身上挂了一条：${bare.join(" | ")}`);
-		assert.equal(state.deepBg, state.rootBg, "页面深处的文字选中颜色和 html 上的一样（高亮继承）");
+		// 2026-12-27：从 html 挪到 body 上——根元素自己带着 ::selection 时，它的样式每重算一次，整页元素都要跟着重算（见 tests/settle.test.cjs）
+		assert.deepEqual(bare.filter((sel) => /^html[^ ]*::selection$/.test(sel)), [], "html 本身上不挂：" + bare.join(" | "));
+		assert.ok(bare.some((sel) => /^html\[data-nsmax-theme\][^ ]* body[^ ]*::selection$/.test(sel)), `body 上挂了一条：${bare.join(" | ")}`);
+		assert.equal(state.deepBg, state.bodyBg, "页面深处的文字选中颜色和 body 上的一样（高亮继承）");
 		assert.notEqual(state.deepBg, "rgba(0, 0, 0, 0)");
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
@@ -4125,7 +4151,8 @@ test("第五批（2026-10-18）：侧栏卡片之间一样宽；回复框间距�
 		assert.equal(state.toSubmit, 22, "输入框和发送按钮之间 22px");
 		assert.ok(Math.abs(state.bottom - 16) <= 1, "发送按钮下面 16px：" + state.bottom);
 		assert.ok(!state.colors.includes("rgb(13, 188, 121)") && !state.colors.includes("rgb(46, 164, 79)"), `不再是站点的绿色：${state.colors}`);
-		assert.equal(state.reserved, 52, "站点的空占位按「点赞」那一排画好后的高度先撑开");
+		// 2026-12-27 起占位里先排一份看不见的按钮，高度就是画好后的 52.5px（和真按钮逐块对过，见 tests/settle.test.cjs）
+		assert.ok(state.reserved === 52 || state.reserved === 53, "站点的空占位按「点赞」那一排画好后的高度先撑开：" + state.reserved);
 		assert.deepEqual(post.errors, []);
 	} finally { await post.context.close(); }
 });
@@ -4521,8 +4548,9 @@ test("第七批（2026-10-18）：管理记录在资料卡里点开就查——�
 	const page1 = [...filler(100, 19), row(1, 10, "user0", { target: { uid: 10 }, coin: { coin_diff: -10, reason: "引战" }, suspend: { status: true, value: 3 } })];
 	const page2 = [...filler(200, 19), row(2, 10, "user0", { target: {}, hideComment: { status: true } }, { post_id: 1000, floor_index: 12 })];
 	const page3 = filler(300, 5);
+	// 每页楼数改成 5：第 12 楼在第 3 页（2026-12-28，以前总按每页 10 楼算）
 	const { context, page, errors } = await open(browser, "https://www.nodeseek.com/", {
-		html: listPage(), viewport: { width: 1440, height: 900 },
+		html: listPage().replace("window.__config__ = {", "window.__config__ = { commmentPerPage: 5,"), viewport: { width: 1440, height: 900 },
 		api: {
 			"/api/admin/ruling/page-1": [{ status: 200, body: { success: true, data: page1, total: 45 } }],
 			"/api/admin/ruling/page-2": [{ status: 200, body: { success: true, data: page2, total: 45 } }],
@@ -4549,7 +4577,7 @@ test("第七批（2026-10-18）：管理记录在资料卡里点开就查——�
 		assert.equal(state.title, "user0 的管理记录");
 		assert.deepEqual(state.items, [
 			{ action: ["因“引战”被-10鸡腿", "用户被禁言3天"], link: "" },
-			{ action: ["隐藏内容"], link: "/post-1000-2#12" }
+			{ action: ["隐藏内容"], link: "/post-1000-3#12" }
 		]);
 		assert.match(state.status, /已查完最近 45 条.*找到 2 条/);
 		assert.equal(state.moreHidden, true, "翻到头了不再显示「再往前查」");

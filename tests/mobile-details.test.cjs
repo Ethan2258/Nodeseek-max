@@ -391,7 +391,8 @@ for(const engine of engines){
   const guest=await open(browser,"https://www.nodeseek.com/notification",{...phone(),html:P.notificationGuestPage({mobile:true})});
   try{
    await ready(guest.page);
-   await guest.page.locator("#toggle-left-panel>a").click();await guest.page.waitForTimeout(300);
+   // 等抽屉滑到头再量：机器忙的时候 0.3 秒还差零点几像素（v1.9.116 也会偶尔失败）
+   await guest.page.locator("#toggle-left-panel>a").click();await guest.page.waitForFunction(()=>{const p=document.querySelector("#left-slide-panel"),r=p.getBoundingClientRect();return r.width>0&&r.left===0&&!p.getAnimations().length;});
    const btns=await guest.page.evaluate(()=>[...document.querySelectorAll("#left-slide-panel .welcome-new a.btn")].map(a=>{const r=a.getBoundingClientRect(),s=getComputedStyle(a);return{top:r.top,left:r.left,width:r.width,height:r.height,bg:s.backgroundColor};}));
    assert.equal(btns.length,2);assert.equal(Math.round(btns[0].top),Math.round(btns[1].top),"登录、注册并排");assert.equal(btns[0].left,16);
    assert.ok(btns.every(b=>b.height>=44&&b.width>=100),JSON.stringify(btns));assert.notEqual(btns[0].bg,"rgba(0, 0, 0, 0)","登录是实心按钮");

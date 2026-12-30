@@ -1,22 +1,82 @@
 	// 有自己 shadow root 的界面（设置面板）登记在这里：换颜色时和页面同一下换，它里面的过渡也跳到终点
 	var nsmaxColorRoots = new Map();
+	// 各处带过渡的颜色直接跳到终点（mine 挑哪些要收）。文字颜色是继承的：外层跳到终点，里层才跟着开始自己的过渡，要多收几遍（实测两三遍就没有了）
+	function nsmaxFinishTransitions(scopes, mine = () => true) {
+		for (let pass = 0; pass < 6; pass++) {
+			const running = scopes.flatMap((scope) => scope.getAnimations?.() || []).filter((animation) => "transitionProperty" in animation && mine(animation.effect?.target));
+			if (!running.length) return;
+			for (const animation of running) nsmaxTry("finishTransition", () => animation.finish());
+		}
+	}
+	// 换深浅色时屏幕外的行、楼层、页脚先不算（2026-12-28）：颜色变量挂在 <html> 上，一换整页每个元素都要重算样式，95 行的首页 4000 多个，
+	// 画面停 0.1 秒（4 倍降速 1.7 秒）才开始淡，往下多接几页还要翻倍。现在换之前先把它们的内容藏住、按原来的高度占着，页面不变长变短；
+	// 淡完再趁空闲从近到远一批批放开。放完以前人滚了、点了、按了键、改了窗口大小，剩下的改成 content-visibility:auto，滚到的、「#楼号」跳到的
+	// 由浏览器当场画出来。
+	// 回复框挂着的那一层、焦点在里面的那一行不藏（焦点会丢）；手机浏览器的工具栏后面透得出内容，边上多留一截
+	var NSMAX_FAR_BLOCKS = "#nsk-body-left ul.post-list:not(.topic-carousel-panel) > li.post-list-item, #nsk-body-left ul.comments > li.content-item:not([data-nsmax-replying]), body > footer";
+	var nsmaxFarBlocks = new Set();
+	var nsmaxFarTurn = 0;
+	var nsmaxFarBusy = false;
+	var nsmaxFarKick = null;
+	var nsmaxFarWatch = null;
+	function nsmaxHoldFarBlocks() {
+		const turn = ++nsmaxFarTurn, margin = nsmaxTouchLayout() ? 200 : 64, found = new Map();
+		nsmaxFarBusy = true;
+		// 先全部量完再写，免得写一个、排一次
+		if (window.CSS?.supports?.("content-visibility", "auto") && CSS.supports("contain-intrinsic-height", "auto 1px")) for (const block of document.querySelectorAll(NSMAX_FAR_BLOCKS)) {
+			const box = block.getBoundingClientRect();
+			if (!box.height || box.bottom > -margin && box.top < innerHeight + margin || block.contains(document.activeElement)) continue;
+			const style = getComputedStyle(block);
+			const edges = ["padding-top", "padding-bottom", "border-top-width", "border-bottom-width"].reduce((sum, name) => sum + (parseFloat(style.getPropertyValue(name)) || 0), 0);
+			found.set(block, { height: box.height - edges, away: Math.max(box.top - innerHeight, -box.bottom) });
+		}
+		// 上一次换还没放完、这时已经滚到眼前的，先放开
+		for (const block of nsmaxFarBlocks) if (!found.has(block)) nsmaxFreeFarBlock(block);
+		for (const [block, { height }] of [...found].sort((a, b) => a[1].away - b[1].away)) {
+			// 带上 auto：浏览器记着的这一行的高度不会因此丢掉（没画过、只占着位置的楼层，放开以后还按它占）
+			block.style.setProperty("contain-intrinsic-height", `auto ${height}px`, "important");
+			block.style.setProperty("content-visibility", "hidden", "important");
+			nsmaxFarBlocks.add(block);
+		}
+		nsmaxFarWatch?.abort();
+		const watch = nsmaxFarWatch = new AbortController();
+		for (const type of ["scroll", "wheel", "touchstart", "click", "keydown", "resize"]) addEventListener(type, () => {
+			watch.abort();
+			for (const block of nsmaxFarBlocks) block.style.setProperty("content-visibility", "auto", "important");
+		}, { capture: true, passive: true, signal: watch.signal });
+		return () => {
+			if (turn !== nsmaxFarTurn) return;
+			nsmaxFarBusy = false;
+			nsmaxFarKick ||= nsmaxIdleBatches(null, location.pathname.startsWith("/post-") ? 2 : 4, nsmaxFreeFarBlocks);
+			nsmaxFarKick();
+		};
+	}
+	function nsmaxFreeFarBlock(block) {
+		nsmaxFarBlocks.delete(block);
+		for (const name of ["content-visibility", "contain-intrinsic-height"]) block.style.removeProperty(name);
+		if (!block.getAttribute("style")) block.removeAttribute("style");
+	}
+	function nsmaxFreeFarBlocks(count) {
+		// 还没放完又换了一次：等那一次淡完再放
+		if (nsmaxFarBusy) return 0;
+		const batch = [...nsmaxFarBlocks].slice(0, count);
+		batch.forEach(nsmaxFreeFarBlock);
+		// 这几行到这时才换颜色，过渡同样直接到终点；页面上别的过渡（正在收起的面板）不碰
+		if (batch.length) nsmaxFinishTransitions([document], (target) => batch.some((block) => block.contains(target)));
+		else nsmaxFarWatch?.abort();
+		return batch.length;
+	}
 	// 换深浅色（2026-12-24）：以前底色当场就换，标题、链接、按钮的文字颜色却各自带着 0.12 秒的过渡慢慢变，中间那一下深底配深字、浅底配浅字，
 	// 整页闪一下。现在各处的过渡直接跳到终点，新旧两张画面整页一起淡过去（浏览器的视图过渡）；不支持的浏览器、没开动效时整页一下子换好
 	function nsmaxFadeColors(apply) {
-		const root = document.documentElement;
+		const root = document.documentElement, free = nsmaxHoldFarBlocks();
 		const change = () => {
 			apply();
 			for (const sync of nsmaxColorRoots.values()) sync();
-			if (typeof document.getAnimations !== "function") return;
-			// 文字颜色是继承的：外层的过渡跳到终点，里层才跟着开始自己的过渡，要多收几遍（实测两三遍就没有了）
-			for (let pass = 0; pass < 6; pass++) {
-				const running = [document, ...nsmaxColorRoots.keys()].flatMap((scope) => scope.getAnimations()).filter((animation) => "transitionProperty" in animation);
-				if (!running.length) break;
-				for (const animation of running) nsmaxTry("finishTransition", () => animation.finish());
-			}
+			nsmaxFinishTransitions([document, ...nsmaxColorRoots.keys()]);
 		};
 		if (nsmaxCalmMotion() || typeof document.startViewTransition !== "function") {
-			change();
+			try { change(); } finally { free(); }
 			return;
 		}
 		// 顶栏、侧栏在换页时各是单独一层（view-transition-name，见 first-paint.js）；这里要整页一起淡，换色期间合回一层
@@ -24,7 +84,10 @@
 		root.setAttribute("data-nsmax-color-switch", mark);
 		const fade = document.startViewTransition(change);
 		fade.ready.catch(() => {});
-		fade.finished.catch(() => {}).then(() => { if (root.getAttribute("data-nsmax-color-switch") === mark) root.removeAttribute("data-nsmax-color-switch"); });
+		fade.finished.catch(() => {}).then(() => {
+			if (root.getAttribute("data-nsmax-color-switch") === mark) root.removeAttribute("data-nsmax-color-switch");
+			free();
+		});
 	}
 	var modernTheme = {
 		id: "modern-theme",
@@ -363,7 +426,7 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 					structured.add(element);
 				};
 				const markEditors = () => {
-					for (const editor of document.querySelectorAll(".md-editor:not(.nspp-floating-reply)")) {
+					for (const editor of document.querySelectorAll(".md-editor")) {
 						if (editor.closest(".nspp-compose, .nspp-message-editor")) continue;
 						const top = (node) => {
 							while (node && node.parentElement !== editor) node = node.parentElement;
@@ -763,17 +826,11 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		card.classList.add("nsmax-sb-account-host");
 	}
 	function mountSbMobileNav(ctx) {
+		// 手机版顶栏自带 ≡（打开站点的侧滑菜单，里面有资料卡和所有版块），不再加一个重复的版块按钮。
+		// 按钮在页面解析阶段就已放进顶栏（见 nsmaxPlaceMenuButton），这里只接上点击行为
+		const button = nsmaxPlaceMenuButton();
+		if (!button) return () => {};
 		const head = document.getElementById("nsk-head");
-		// 手机版顶栏自带 ≡（打开站点的侧滑菜单，里面有资料卡和所有版块），不再加一个重复的版块按钮
-		if (!head || document.getElementById("toggle-left-panel")) return () => {};
-		const button = document.createElement("button");
-		button.type = "button";
-		button.className = "nsmax-header-action nsmax-mobile-menu";
-		button.dataset.nsmaxOwnHeader = "menu";
-		button.title = "所有版块";
-		button.setAttribute("aria-label", "所有版块");
-		button.setAttribute("aria-expanded", "false");
-		button.append(toolIcon("unordered"));
 		const dialog = document.createElement("dialog");
 		dialog.className = "nsmax-mobile-nav";
 		dialog.setAttribute("aria-label", "所有版块");
@@ -804,10 +861,8 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		}, { signal: ctx.signal });
 		dialog.addEventListener("close", () => button.setAttribute("aria-expanded", "false"), { signal: ctx.signal });
 		dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); }, { signal: ctx.signal });
-		head.append(button);
 		document.body.append(dialog);
-		// 版块一行放不下时（窗口 1000px 上下；登录后右边按钮多，更早），放不下的整个排到看不见的第二行（design.css 第 58 节），
-		// 这时在 #nsk-head 上标 data-nsmax-nav-overflow 亮出 ≡：藏起来的版块和 NQ 都在 ≡ 菜单里
+		// 版块放不放得下，第一帧已经量过一次（见 nsmaxSyncNavOverflow），之后有变化再改。
 		// 排到第二行的版块只是挪了位置、尺寸没变，ResizeObserver 收不到；用以版块条为根的 IntersectionObserver 看每一项还在不在可见的那一行里
 		// （样式晚到、字体换了、窗口变宽变窄、NQ 后加进来，都会重新报）
 		const nav = head.querySelector(":scope > ul.nav-menu");
@@ -830,8 +885,17 @@ html:not([data-nsmax-theme]) :is(.nsmax-tool-icon,.nsmax-icon){display:none}`);
 		const changes = seen ? new MutationObserver(watchItems) : null;
 		changes?.observe(nav, { childList: true });
 		watchItems();
+		// ≡ 自己也占地方：亮着时版块条窄了一截，本来放得下的 NQ 就排不回来（2026-12-27：同一个宽度，把窗口从窄拖宽和从宽拖窄，顶栏不一样）。
+		// 窗口变了宽，先当它不亮量一次，真放不下再亮；都在画出来之前，看不到闪
+		const resized = seen ? new ResizeObserver(() => {
+			if (!head.hasAttribute("data-nsmax-nav-overflow")) return;
+			head.removeAttribute("data-nsmax-nav-overflow");
+			nsmaxSyncNavOverflow(head);
+		}) : null;
+		resized?.observe(head);
 		return () => {
 			seen?.disconnect();
+			resized?.disconnect();
 			changes?.disconnect();
 			head.removeAttribute("data-nsmax-nav-overflow");
 			button.remove();

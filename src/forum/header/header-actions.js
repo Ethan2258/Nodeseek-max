@@ -18,6 +18,24 @@
 		const current = nsmaxCurrentCategoryPath();
 		return !!current && (current === path || current.startsWith(`${path}/`));
 	}
+	// 站点的版块清单记在本机（2026-12-27）：__config__ 写在页面最底下，消息中心、论坛设置、个人主页这些页又没有左侧版块栏，
+	// 顶栏要补的「曝光」等页面读完才知道，第一帧以后才插进去，排在它后面的 NQ 往右跳 57px。先用上一页记下的，读到这一页的再核对
+	var NSMAX_HEADER_CATS_KEY = "nsmax:header-cats";
+	var nsmaxHeaderCatsSaved;
+	function nsmaxSavedHeaderCats() {
+		if (nsmaxHeaderCatsSaved === undefined) try { nsmaxHeaderCatsSaved = localStorage.getItem(NSMAX_HEADER_CATS_KEY) || ""; } catch { nsmaxHeaderCatsSaved = ""; }
+		try {
+			const list = JSON.parse(nsmaxHeaderCatsSaved || "[]");
+			return Array.isArray(list) ? list.filter((item) => typeof item?.label === "string" && typeof item.text === "string" && /^\/categories\/[\w-]+$/.test(item.href)) : [];
+		} catch { return []; }
+	}
+	function nsmaxRememberHeaderCats(sources) {
+		const value = JSON.stringify(sources);
+		nsmaxSavedHeaderCats();
+		if (!sources.length || value === nsmaxHeaderCatsSaved) return;
+		nsmaxHeaderCatsSaved = value;
+		try { localStorage.setItem(NSMAX_HEADER_CATS_KEY, value); } catch {}
+	}
 	function nsmaxHeaderExtras() {
 		const searchInput = document.getElementById("search-site2");
 		if (searchInput && searchInput.placeholder !== "搜索关键词") searchInput.placeholder = "搜索关键词";
@@ -42,10 +60,18 @@
 			const all = unsafeWindow$1.__config__?.allCategory;
 			if (Array.isArray(all)) for (const category of all) if (category && typeof category.key === "string" && typeof category.cn_text === "string" && !category.adminOnly) sources.push({ label: category.cn_text.replace(/\s+/g, " ").trim().toLocaleLowerCase(), href: `/categories/${category.key}`, text: category.cn_text.replace(/\s+/g, "") });
 		}
+		nsmaxRememberHeaderCats(sources);
+		// 先按记下的清单补过、这一页的清单里却没有了（站点撤掉的版块）：拿走；地址变了就改
+		if (sources.length) for (const [key, link] of nsmaxHeaderExtraCache) if (key.startsWith("cat:") && link.isConnected) {
+			const now = sources.find((item) => `cat:${item.label}` === key);
+			if (!now) (link.closest("li[data-nsmax-own-header-item]") || link).remove();
+			else if (link.getAttribute("href") !== now.href) link.href = now.href;
+		}
 		if (!sources.length && panel) for (const item of panel.querySelectorAll("a[href], [data-to]")) {
 			if (item.closest(".nsmax-shortcuts") || item.matches("[data-to]") && item.querySelector("a[href]")) continue;
 			sources.push({ label: navLabel(item), href: item.getAttribute("href") || item.getAttribute("data-to"), text: (item.textContent || "").replace(/\s+/g, "") });
 		}
+		if (!sources.length) sources.push(...nsmaxSavedHeaderCats());
 		if (cats.length) for (const { label, href, text } of sources) {
 			if (!href || href.includes("/categories/promotion") || !NSMAX_CATEGORY_NAMES.includes(label) || hidden.has(label) || present.has(label)) continue;
 			present.add(label);
@@ -152,11 +178,40 @@
 		settings.classList.add("nsmax-settings-button");
 		settings.removeAttribute("aria-expanded");
 		settings.append(toolIcon("gear"));
+		// ≡「所有版块」：窗口窄、顶栏放不下版块时出现（见 nsmaxPlaceMenuButton、mountSbMobileNav）
+		const menu = make("menu", "所有版块", "dialog");
+		menu.classList.add("nsmax-mobile-menu");
+		menu.append(toolIcon("unordered"));
 		return nsmaxHeaderButtonCache = {
 			keywords,
 			colors,
-			settings
+			settings,
+			menu
 		};
+	}
+	// 电脑版顶栏的 ≡（手机版顶栏自带一个，不加）。2026-12-27 起和上面几个按钮一样，页面解析到顶栏就放好：以前等主题模块启动才加，
+	// 窗口窄于 1000px 时每次打开页面都先画出一排版块，约 0.3 秒后版块收走、站标往右挪 40px
+	function nsmaxPlaceMenuButton() {
+		const head = document.getElementById("nsk-head");
+		if (!head || document.getElementById("toggle-left-panel")) return null;
+		const { menu } = nsmaxHeaderButtons();
+		if (!menu.isConnected) {
+			head.append(menu);
+			// 版块放不放得下要量，放到第一帧自己的回调里：那时反正要排版，画出来之前就定好
+			requestAnimationFrame(() => nsmaxTry("nsmaxSyncNavOverflow", () => nsmaxSyncNavOverflow(head)));
+		}
+		nsmaxFlag(head, "data-nsmax-has-mobile-menu", true);
+		return menu;
+	}
+	// 版块一行放不下时（窗口 1000px 上下；登录后右边按钮多，更早），放不下的整个排到看不见的第二行（design.css 第 58 节），
+	// 这时在 #nsk-head 上标 data-nsmax-nav-overflow 亮出 ≡：藏起来的版块和 NQ 都在 ≡ 菜单里
+	function nsmaxSyncNavOverflow(head) {
+		const nav = head.querySelector(":scope > ul.nav-menu");
+		const box = nav?.getClientRects()[0];
+		if (!box) return;
+		// display:none 的项（藏掉的推广等）没有框，不算
+		const hidden = Array.from(nav.children).some((li) => { const rect = li.getClientRects()[0]; return !!rect && rect.top + rect.height / 2 > box.bottom; });
+		if (head.hasAttribute("data-nsmax-nav-overflow") !== hidden) head.toggleAttribute("data-nsmax-nav-overflow", hidden);
 	}
 	// 放在站点切换按钮原来的位置；识别不到切换按钮时放在搜索框后面，再不行放在顶栏末尾。已经放好时不动 DOM。
 	function nsmaxPlaceHeaderButtons(withKeywords) {
