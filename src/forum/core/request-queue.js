@@ -312,13 +312,24 @@
 		};
 		// handle：给了就挂上 promote()——还在排队的后台请求（滚动停下时预取的帖子、后台查抽奖）
 		// 被鼠标停上去的预览卡等着时提到最前面，不再排在后台请求的间隔后面（2026-11-01）
-		const push = (task, priority = 0, handle, paced = false) => new Promise((resolve, reject) => {
+		const push = (task, priority = 0, handle, paced = false, signal) => new Promise((resolve, reject) => {
+			// 还没轮到的翻页、预览等被取消时，当场离队。否则会一直挂到配额恢复，还会占掉下一次的发送间隔。
+			if (signal?.aborted) return reject(signal.reason);
+			const cancel = () => {
+				const index = pending.indexOf(item);
+				if (index < 0) return;
+				pending.splice(index, 1);
+				reject(signal.reason);
+				if (index === 0) queueMicrotask(drain);
+			};
+			const detach = () => signal?.removeEventListener("abort", cancel);
 			const item = {
 				priority,
 				paced,
 				started: false,
-				fail: reject,
+				fail: (error) => { detach(); reject(error); },
 				run: async () => {
+					detach();
 					try {
 						resolve(await task());
 						return true;
@@ -341,6 +352,7 @@
 			};
 			pending.push(item);
 			drain();
+			if (!item.started) signal?.addEventListener("abort", cancel, { once: true });
 		});
 		push.resetBg = () => {
 			scanProbed = false;
@@ -511,5 +523,5 @@
 			// 没有冷却时直接发起：无意义的 await 会把首个 fetch 推迟到整轮 UI 初始化之后，缩短实际请求间隔。
 			if (cooldown) await cooldown;
 			return execute();
-		}, lane === "low" ? 1 : lane === "scan" ? 0.5 : (profile || isPreview) ? -1 : 0, queue, !target.pathname.startsWith("/api/"));
+		}, lane === "low" ? 1 : lane === "scan" ? 0.5 : (profile || isPreview) ? -1 : 0, queue, !target.pathname.startsWith("/api/"), init.signal);
 	}

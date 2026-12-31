@@ -163,6 +163,28 @@ for(const engine of engines) {
    try {await ready(page);const fonts=await page.locator(".md-editor :is(input,textarea,select)").evaluateAll(es=>es.filter(e=>e.getClientRects().length).map(e=>parseFloat(getComputedStyle(e).fontSize)));assert.ok(fonts.every(n=>n>=16),JSON.stringify(fonts));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);assert.deepEqual(errors,[]);}finally{await context.close();}
   }
  });
+ test(`${engine} iPhone 横竖屏切换后发帖、主页和签到页不被右栏遮挡，页脚不超出屏幕`,async()=>{
+  for(const [url,render] of [["/new-discussion",P.newPostPage],["/space/10",P.spaceTopicsPage],["/board",P.boardRealPage]]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...mobile(),html:render({mobile:true})});
+   try{
+    await ready(page);
+    await page.waitForSelector("body>footer .nsmax-footer-brand",{state:"attached"});
+    for(const [width,height] of [[844,390],[390,844],[932,430]]){
+     await page.setViewportSize({width,height});
+     // WebKit 切换方向后，视口先更新，屏幕外的主页页脚在下一帧重新排版。
+     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+     const s=await page.evaluate(()=>{const root=document.documentElement,f=document.querySelector("body>footer").getBoundingClientRect(),side=document.querySelector("#nsk-right-panel-container");
+      return {touch:root.hasAttribute("data-nsmax-touch"),screen:root.clientWidth,scroll:root.scrollWidth,footer:[f.left,f.right],side:side?.offsetWidth||0};
+     });
+     const label=JSON.stringify({url,width,s});
+     assert.ok(s.touch&&s.screen===width&&s.scroll<=width+1,label);
+     assert.equal(s.side,0,label);
+     assert.ok(Math.abs(s.footer[0])<=1&&Math.abs(s.footer[1]-width)<=1,label);
+    }
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
  test(`${engine} iPhone：可视区被键盘缩小时回复框不会误判为已经完整可见`,async()=>{
   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...mobile(),html:P.postPage({mobile:true})});
   try {

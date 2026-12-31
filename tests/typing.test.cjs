@@ -21,6 +21,84 @@ for(const engine of engines){
  let browser;
  test.before(async()=>{browser=engine==="webkit"?await webkit.launch():await launch();});
  test.after(async()=>{await browser?.close();});
+ test(`${engine} 输入法确认候选、其他控件用过的回车和标题栏快捷键都不会误提交正文`,async()=>{
+  for(const [url,html] of [["/post-1000-1",P.postPage()],["/new-discussion",P.newPostPage()]]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{html,seed});
+   try{
+    await ready(page);
+    const input=page.locator(".md-editor textarea:not(.CodeMirror textarea)").first();
+    await input.fill("还没写完的正文");
+    const result=await input.evaluate(ta=>{
+     const host=ta.closest(".md-editor"),submit=host.querySelector("button.submit, .submit-row button[type=submit]");
+     let clicks=0;
+     submit.addEventListener("click",e=>{e.preventDefault();clicks++});
+     const send=(target,options={},consumed=false)=>{
+      const e=new KeyboardEvent("keydown",{bubbles:true,cancelable:true,key:"Enter",ctrlKey:true,...options});
+      if(options.keyCode===229&&e.keyCode!==229)Object.defineProperty(e,"keyCode",{value:229});
+      if(consumed)e.preventDefault();
+      target.dispatchEvent(e);
+     };
+     send(ta,{isComposing:true});send(ta,{keyCode:229});send(ta,{repeat:true});send(ta,{},true);
+     // 有的输入法组字期间发来的键盘事件没有标出 isComposing。
+     ta.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true}));
+     send(ta);
+     ta.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true}));
+     const other=host.querySelector("#mde-title")||host.querySelector('.nsmax-editor-controls button[aria-label="预览"]');
+     send(other);
+     const accidental=clicks;
+     send(ta,location.pathname==="/new-discussion"?{ctrlKey:false,metaKey:true}:{});
+     return {accidental,clicks,value:ta.value};
+    });
+    assert.deepEqual(result,{accidental:0,clicks:1,value:"还没写完的正文"},url);
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
+ test(`${engine} @ 提示在输入法组字时让位，光标移开、全选或更换草稿后旧候选不覆盖正文`,async()=>{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html:P.postPage(),seed});
+  try{
+   await ready(page);
+   const input=page.locator(".md-editor textarea").first();
+   await input.click();
+   const result=await input.evaluate(ta=>{
+    const box=document.querySelector(".nsmax-mention");
+    // 在同一轮里输入并开始组字，避免点击输入框产生的滚动先把候选框收起来。
+    const type=()=>{
+     ta.value="谢谢 @bu";ta.setSelectionRange(ta.value.length,ta.value.length);
+     ta.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    type();
+    const before=box.hidden;
+    ta.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true}));
+    ta.dispatchEvent(new Event("input",{bubbles:true}));
+    const during=box.hidden;
+    ta.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true}));
+    const after=box.hidden;
+    const states=[];
+    for(const change of [()=>ta.select(),()=>ta.setSelectionRange(0,0),()=>{ta.value="换了 @pa"}]){
+     type();
+     if(box.hidden)throw new Error("未出现候选");
+     change();
+     const event=new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true});
+     ta.dispatchEvent(event);
+     states.push([ta.value,box.hidden,event.defaultPrevented]);
+    }
+    type();
+    const option=box.querySelector("button");
+    option.dispatchEvent(new PointerEvent("pointerdown",{button:2,bubbles:true,cancelable:true}));
+    const rightClick=ta.value;
+    ta.select();
+    option.dispatchEvent(new PointerEvent("pointerdown",{button:0,bubbles:true,cancelable:true}));
+    const staleClick=ta.value;
+    type();
+    box.querySelector("button").dispatchEvent(new PointerEvent("pointerdown",{button:0,bubbles:true,cancelable:true}));
+    return {before,during,after,states,rightClick,staleClick,validClick:ta.value};
+   });
+   assert.deepEqual(result,{before:false,during:true,after:false,states:[["谢谢 @bu",true,false],["谢谢 @bu",true,false],["换了 @pa",true,false]],
+    rightClick:"谢谢 @bu",staleClick:"谢谢 @bu",validClick:"谢谢 @buyer "});
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ });
  test(`${engine} 回复框打字：标题栏「已写 N 字」照常跟着变，但不再每按一个键引起一轮整页整理`,async()=>{
   for(const [label,options] of layouts){
    const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...options,html:P.postPage({mobile:label==="手机"})});

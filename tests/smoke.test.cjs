@@ -5197,7 +5197,9 @@ test("第十一批（2026-10-19）：页脚各列不再被站点的 width:33% / 
 			const state = await page.evaluate(() => {
 				const contain = document.querySelector("body > footer .contain");
 				const cols = [...contain.querySelectorAll(":scope > .col")].filter((col) => col.getClientRects().length);
-				const cell = (contain.clientWidth - 32) / getComputedStyle(contain).gridTemplateColumns.split(" ").length;
+				const grid = getComputedStyle(contain), count = grid.gridTemplateColumns.split(" ").length;
+				// 量真实可用的列宽，排除页脚卡片的左右内边距和列间距。
+				const cell = (contain.clientWidth - parseFloat(grid.paddingLeft) - parseFloat(grid.paddingRight) - (count - 1) * parseFloat(grid.columnGap)) / count;
 				const head = cols[0].querySelector(".group-head-link");
 				return {
 					count: cols.length,

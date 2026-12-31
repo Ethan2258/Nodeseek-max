@@ -7222,30 +7222,48 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
     width: 0 !important;
     height: 0 !important;
   }
-  /* 页脚链接留在主栏内，右栏一直可以操作。 */
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
-    max-width: var(--container) !important;
-    padding-right: calc(16px + var(--sidebar-w) + var(--gap)) !important;
+  /* 双栏页的整个页脚和正文同宽。右侧要露出页面底色，不能只把链接挪开、让分隔线和页脚底色穿过右栏。 */
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] {
+    box-sizing: border-box !important;
+    width: calc(min(100%, var(--container)) - 32px - var(--sidebar-w) - var(--gap)) !important;
+    min-width: 0 !important;
+    margin-left: calc(max(0px, (100% - var(--container)) / 2) + 16px) !important;
+    background: transparent !important;
+    border: 0 !important;
+    overflow: hidden !important;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
+    max-width: none !important;
+    background: var(--panel) !important;
+    border: 1px solid var(--line) !important;
+    border-radius: var(--r) !important;
+    /* 两条边框、内边距和底部留白合计与原页脚相同，屏幕外预留高度不变。 */
+    padding: 32px 20px 31px !important;
+    margin-bottom: 20px !important;
     grid-template-columns: minmax(240px, 340px) repeat(5, minmax(min-content, 1fr)) !important;
   }
 }
 /* 1200px 起五组链接和站标排得下一行。1280×900 翻到底时给最后一条回复留出位置。 */
 @media (min-width: 1200px) and (max-width: 1360px) {
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
     column-gap: 16px !important;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-brand {
     margin-right: 20px !important;
   }
 }
 @media (min-width: 801px) and (max-width: 1199px) {
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-about {
+    text-wrap: balance;
+  }
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-brand {
     grid-column: 1 / -1 !important;
     margin-right: 0 !important;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
+    padding-inline: 14px !important;
     grid-template-columns: repeat(5, minmax(min-content, 1fr)) !important;
-    column-gap: clamp(4px, 10vw - 84px, 24px) !important;
+    column-gap: clamp(8px, 10vw - 84px, 24px) !important;
   }
 }
 /* 右栏比屏幕高、下面还有内容时，底边渐隐（2026-12-23）：以前正好切在屏幕底边，900px 高的窗口里「最近浏览」只露出一条上边框，
@@ -11493,6 +11511,8 @@ html[data-nsmax-theme][data-nsmax-post-layout="classic"] #nsk-body-left :is(.nsk
   height: 16px !important;
 }
 html[data-nsmax-theme][data-nsmax-post-layout="classic"] #nsk-body-left .content-item > .nsmax-author-col:is(#nsmax-lv, *):is(#nsmax-b, *) {
+  /* 这列从楼顶一直伸到楼底。浏览器用它定位时，看不出旁边正文里的图片加载后把段落往下推了。 */
+  overflow-anchor: none !important;
   grid-column: 1 !important;
   grid-row: 1 / -1 !important;
   align-self: stretch !important;
@@ -16673,7 +16693,7 @@ html[data-nsmax-theme][data-nsmax-cv] body > footer:is(#nsmax-lv, *):is(#nsmax-b
   contain-intrinsic-size: auto 317.3px !important;
 }
 @media (min-width: 801px) and (max-width: 1199px) {
-  html[data-nsmax-theme][data-nsmax-cv] body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  html[data-nsmax-theme][data-nsmax-cv]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     contain-intrinsic-size: auto 460.6px !important;
   }
 }
@@ -19120,7 +19140,7 @@ html[data-nsmax-theme] .md-editor .nsmax-editor-head > h2.nsmax-editor-heading:i
    7. 签到排行榜（.board-container）前三名红 / 橙 / 黄字配同色浅底，浅色下黄字「3」对比度只有 1.8:1、橙字 2.5:1、红字 3.2:1，
       12px 小字看不清。颜色不变、浅色下字加深到 4.5:1 以上；深色下橙、黄本来就清楚，红字 4.3:1 提亮一点。 */
 @media (min-width: 801px) {
-  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-page="setting"]):not([data-nsmax-page="notification"]) body > footer:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
+  html[data-nsmax-theme]:not([data-nsmax-touch]):not([data-nsmax-page="setting"]):not([data-nsmax-page="notification"]) body > footer:not([data-nsmax-with-side]):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {
     box-shadow: 0 100vh 0 100vh var(--panel) !important;
   }
   html[data-nsmax-theme]:not([data-nsmax-touch]) .nsmax-person-pop .nsmax-person-actions > :is(a, button):is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *):is(#nsmax-d, *) {

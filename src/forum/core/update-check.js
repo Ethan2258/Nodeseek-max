@@ -173,7 +173,7 @@
 		}
 		// 自动检查：打开设置面板时查一次，之后这个页面 6 小时内不再查（以前每次切回这个标签页都去 GitHub 读一次、写一次油猴存储）
 		let checkedAt = 0;
-		async function run(manual) {
+		async function run(checking) {
 			try {
 				checkedAt = Date.now();
 				const version = await requestVersion(signal);
@@ -183,20 +183,25 @@
 					version
 				});
 				if (version && isNewerVersion(version, NSMAX_VERSION)) {
-					if (manual) await prompt(true);
+					if (checking.manual) await prompt(true);
 					else prompt(false).catch(() => {});
-				} else if (manual) notify(`当前已是最新版本（v${NSMAX_VERSION}）`);
+				} else if (checking.manual) notify(`当前已是最新版本（v${NSMAX_VERSION}）`);
 			} catch (error) {
-				if (manual && !signal.aborted) notify(error instanceof Error ? error.message : "检查更新失败，请稍后重试");
+				if (checking.manual && !signal.aborted) notify(error instanceof Error ? error.message : "检查更新失败，请稍后重试");
 			}
 		}
 		const check = (manual = true) => {
 			if (signal.aborted) return Promise.resolve();
-			if (pending) return manual ? pending.then(() => check(true)) : pending;
-			pending = run(manual).finally(() => {
+			// 面板刚打开时可能已在查。用户此时点击就展示这次的结果，无需再排一次网络请求。
+			if (pending) {
+				if (manual) pending.manual = true;
+				return pending.promise;
+			}
+			pending = { manual };
+			pending.promise = run(pending).finally(() => {
 				pending = void 0;
 			});
-			return pending;
+			return pending.promise;
 		};
 		const due = () => hasStorage() && Date.now() - checkedAt > CHECK_INTERVAL - 6e4;
 		const background = () => {

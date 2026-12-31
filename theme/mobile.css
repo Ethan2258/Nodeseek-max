@@ -60,6 +60,9 @@ html[data-nsmax-theme][data-nsmax-touch] body>header>ul.mobile-nav>li>a:is([aria
 html[data-nsmax-theme][data-nsmax-touch] body>header>ul.mobile-nav>li>a:is([aria-current=page],[data-nsmax-header-cat-on])::before{background:var(--action)!important;border-color:var(--action-border)!important}
 html[data-nsmax-theme][data-nsmax-touch] section#nsk-frame{box-sizing:border-box!important;width:100%!important;max-width:none!important;margin:0!important;padding:10px max(12px,env(safe-area-inset-right)) 24px max(12px,env(safe-area-inset-left))!important}
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body{display:block!important;width:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:0!important}
+/* 横屏手机会超过桌面双栏的 800px 分界。发帖、个人主页、签到页补的右栏不能盖住正文，入口仍在抽屉里。 */
+html[data-nsmax-theme][data-nsmax-touch] section#nsk-frame[data-nsmax-side-page]{display:block!important}
+html[data-nsmax-theme][data-nsmax-touch] :is(#nsk-body,section#nsk-frame[data-nsmax-side-page])>#nsk-right-panel-container{display:none!important}
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left{box-sizing:border-box!important;width:100%!important;min-width:0!important;margin:0!important;padding:0!important}
 html[data-nsmax-theme][data-nsmax-touch][data-nsmax-lottery-view][data-nsmax-lottery-pending] #nsk-body-left{min-height:max(420px,calc(100vh - 160px))!important}
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .post-list-controler{gap:10px!important;min-height:44px!important;height:auto!important;margin:0!important;padding:0 12px!important;border-radius:var(--r) var(--r) 0 0!important;box-shadow:none!important}
@@ -508,8 +511,8 @@ html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-content-meta-info :
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .content-item .floor-link{font-size:12px!important}
 /* UID 小胶囊用浅一档的底色（参照站 .post-user-uid 是 panel-alt） */
 html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsmax-author-uid{display:inline-flex!important;align-items:center!important;box-sizing:border-box!important;height:18px!important;padding:0 7px!important;background:var(--panel-alt)!important;line-height:16px!important}
-/* 主楼「点赞 加鸡腿 反对 收藏」字和图标用更淡的灰（参照站 .topic-actions 是 text-disabled），点过的仍按原来的高亮色 */
-html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-post .comment-menu.topic-actions>.menu-item:not(.active,.selected,.clicked,[aria-pressed=true]){color:var(--text-disabled)!important}
+/* 手机主楼的操作和计数用次要文字色。保留已点亮、不可用两种状态。 */
+html[data-nsmax-theme][data-nsmax-touch] #nsk-body-left .nsk-post .comment-menu.topic-actions>.menu-item:not(.active,.selected,.clicked,[aria-pressed=true],:disabled,[aria-disabled=true],.disabled){color:var(--text-subtle)!important}
 /* 列表标题：参照站 420px 以下是 14.5px；标准字号的手机以前被手机层盖回 15px。选了「大 / 特大」仍是 17 / 18px，和设置里写的一致 */
 @media (max-width:420px){html[data-nsmax-theme][data-nsmax-touch]:not([data-nsmax-size=large],[data-nsmax-size=xlarge]) #nsk-body-left .post-list-item .post-title{--nsmax-tlh:21.75px;font-size:14.5px!important}}
 /* 签到排行榜：名字链接以前只有字那么高（约 17px），手机上很难点中。整格变成 44px 高的点击区，上下借用行内边距，每行只高 4px */

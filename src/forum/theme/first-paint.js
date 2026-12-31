@@ -1106,6 +1106,35 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			return false;
 		}
 	}
+	// 桌面 Chrome 从 #楼号 进来时跳过的楼层只占估计高度。返回、刷新会排好全部楼层，原来的 scrollY 可能已相差几百像素。
+	// 按浏览器历史条目标记，仅离开时量一次正在看的楼层。导航 API 缺失、页面宽度变化或楼层已隐藏时沿用浏览器的恢复结果。
+	function nsmaxDesktopReadingPoint(navigationType) {
+		if (!window.navigation?.currentEntry?.key || !/^\/post-/.test(location.pathname) || !matchMedia("(pointer: fine)").matches) return;
+		const storage = "nsmax:desktop-floors";
+		const records = () => JSON.parse(sessionStorage.getItem(storage) || "[]");
+		window.addEventListener("pagehide", () => {
+			try {
+				const key = window.navigation.currentEntry?.key;
+				if (!key || !/^#\d+$/.test(location.hash)) return;
+				const anchor = nsmaxTouchScrollAnchor();
+				const rest = records().filter(item => item.key !== key).slice(-31);
+				if (anchor) rest.push({ key, hash: location.hash, width: innerWidth, anchor });
+				sessionStorage.setItem(storage, JSON.stringify(rest));
+			} catch {}
+		});
+		if (navigationType === "navigate" || !/^#\d+$/.test(location.hash)) return;
+		try {
+			const saved = records().find(item => item.key === window.navigation.currentEntry.key);
+			if (saved?.width !== innerWidth || saved.hash !== location.hash || !Number.isFinite(saved.anchor?.top)) return;
+			return () => {
+				if (saved.hash !== location.hash || saved.width !== innerWidth) return;
+				const el = document.getElementById(saved.anchor.id);
+				if (!el?.matches("#nsk-body-left .content-item") || !el.getClientRects().length) return;
+				const delta = el.getBoundingClientRect().top - saved.anchor.top;
+				if (Math.abs(delta) >= 1) window.scrollBy({ top: delta, behavior: "instant" });
+			};
+		} catch {}
+	}
 	// 进页面、跳楼层时一步到位，落地后钉住（2026-11-23）。主题给 html 设了 scroll-behavior: smooth（sb.sb 的手感），浏览器带着 #楼号
 	// 打开帖子、点本页的 #楼号 链接时也跟着「平滑」滚：从顶上慢慢滚过几千像素，路上的楼层（第 9 层以后先不排，见第 55 节）和图片一层层
 	// 变高，目标早挪走了，动画还停在出发时算好的位置——测试页（30 层、带图）落点差出 1600 多像素，要找的那一层根本不在屏幕里。
@@ -1147,7 +1176,14 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			for (const type of inputs) window.removeEventListener(type, enter, true);
 		};
 		for (const type of inputs) window.addEventListener(type, enter, { capture: true, passive: true });
-		const afterLoad = () => requestAnimationFrame(() => requestAnimationFrame(enter));
+		const restore = !safari && nsmaxDesktopReadingPoint(navigationType);
+		const afterLoad = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+			if (!entered) {
+				if (keeper) keeper.finish?.();
+				else if (restore) restore();
+			}
+			enter();
+		}));
 		if (loaded()) afterLoad();
 		else window.addEventListener("load", afterLoad, { once: true });
 		setTimeout(enter, 2e4);
@@ -1224,6 +1260,9 @@ html[data-nsmax-theme] .nsmax-sb-account .nsmax-account-menu>a[data-nsmax-nav-pe
 			};
 			const observer = new ResizeObserver(check);
 			self.stop = stop;
+			// WebKit 预排完楼层时有时先按之前的高度补了滚动距离，留出额外 16px。
+			// 只在脚本主动定位、用户还没动时，等首次排版完成再对齐一次。
+			if (safari && go) self.finish = () => { armed = false; check(); };
 			keeper = self;
 			observer.observe(root);
 			if (document.body) observer.observe(document.body);

@@ -114,49 +114,46 @@
 		};
 		document.addEventListener("visibilitychange", visibility);
 		visibility();
-		const themedShell = (node) => node.nodeType !== 1 || node.matches?.("dialog.nsmax-mobile-nav, dialog.nspp-post-preview, dialog.nspp-image-preview, dialog.nsmax-ruling-dialog, dialog.nsmax-lucky-dialog, .nsmax-scroll-shield, .nsmax-mention, .nsmax-toast, .nsmax-person-pop, .nsmax-floor-hover, #nsmax-nav-progress, body > svg[aria-hidden=true]");
-		const textOnly = (record) => [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 3);
-		const iconSwapOnly = (record) => record.addedNodes.length + record.removedNodes.length > 0 && [...record.addedNodes, ...record.removedNodes].every((node) => node.nodeType === 1 && node.classList?.contains("nsmax-icon"));
-		let batchCause = "";
-		const hasMeaningfulRecords = (records) => {
-			const themed = document.documentElement.hasAttribute("data-nsmax-theme");
-			return records.some((record) => {
-				if (!record.addedNodes.length && !record.removedNodes.length) return false;
-				const target = record.target instanceof Element ? record.target : record.target.parentElement;
-				if (themed && target?.closest(".topic-carousel-wrapper")) return false;
-				if (target === document.body && [...record.addedNodes, ...record.removedNodes].every(themedShell)) return false;
-				if (textOnly(record) && target?.closest(".nsmax-author-col, button.nspp-action, time, .info-last-comment-time")) return false;
-				if (iconSwapOnly(record)) return false;
-				// 通知页换成新版消息中心以后，站点原版的私信页还在里面藏着，每 10 秒自己取一次消息、重画一遍：
-				// 藏着的部分怎么变都不用整页整理（以前私信开着时每 10 秒整页整理一轮）
-				// （只在主题开着时：藏起原版页面的样式在主题里，主题关着时原版页面看得见，照常整理）
-				if (themed && target?.closest(".nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs)")) return false;
-				// .xterm：NodeSeek 把 ANSI 代码块渲染成的终端，内部节点频繁重画，和脚本的整理无关；
-				// 悬停预览卡片、看大图灯箱、语法高亮着色、快捷弹窗等内部变动均由各自模块负责，不触发全页整轮扫描
-				if (target?.matches?.("code.hljs") || target?.closest?.("code.hljs")) return false;
-				const meaningful = !target?.closest(".xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover, .nspp-post-preview, .nspp-image-preview, .viewer-container, dialog.nsmax-mobile-nav, .nsmax-mention, .nsmax-ruling-dialog, .nsmax-lucky-dialog");
-				// 记下第一条引起整理的变动在哪（nsmax:batch 标记的 detail 里，排查真站上晚到的那一轮是谁引起的）
-				if (meaningful && !batchCause) batchCause = (target ? target.localName + (target.id ? "#" + target.id : "") + (typeof target.className === "string" && target.className ? "." + target.className.trim().split(/\s+/).slice(0, 2).join(".") : "") : "?") + ` +${record.addedNodes.length}/-${record.removedNodes.length}`;
-				return meaningful;
-			});
-		};
-		// 自动翻页接上来的行（和换上来的页码条）自己的变动
-		const appendedOnly = (record) => {
-			const target = record.target instanceof Element ? record.target : record.target.parentElement;
-			for (let node = target; node && node !== document.body; node = node.parentElement) if (nsmaxAppendedNodes.has(node)) return true;
-			return record.addedNodes.length > 0 && !record.removedNodes.length && Array.from(record.addedNodes).every((node) => nsmaxAppendedNodes.has(node));
-		};
-		const noteRecords = (records) => {
-			if (!hasMeaningfulRecords(records)) return false;
-			dirty = true;
-			if (!urgent && !records.every((record) => appendedOnly(record) || !hasMeaningfulRecords([record]))) urgent = true;
+		// 这些组件由脚本自己管理。除了内部变化，挂到 body 和从 body 移除也不需要整理整页。
+		// 设置真正改变时由 nsmaxTriggerFlush 主动通知，@ 候选框只为量光标位置临时插入一个盒子。
+		const themedShell = (node) => node.nodeType !== 1 || node.matches("#nspp-settings, .nsmax-pop, dialog.nspp-confirm-dialog, [data-nsmax-shield], .nsmax-caret-mirror, dialog.nsmax-mobile-nav, dialog.nspp-post-preview, dialog.nspp-image-preview, dialog.nsmax-ruling-dialog, dialog.nsmax-lucky-dialog, .nsmax-scroll-shield, .nsmax-mention, .nsmax-toast, .nsmax-person-pop, .nsmax-floor-hover, #nsmax-nav-progress, body > svg[aria-hidden=true]");
+		const textNode = (node) => node.nodeType === 3;
+		const iconNode = (node) => node.nodeType === 1 && node.classList.contains("nsmax-icon");
+		const allMatch = (nodes, matches) => {
+			for (let i = 0; i < nodes.length; i++) if (!matches(nodes[i])) return false;
 			return true;
 		};
+		const only = (record, matches) => allMatch(record.addedNodes, matches) && allMatch(record.removedNodes, matches);
+		let batchCause = "";
+		// 终端、高亮、弹窗和异步面板的内部更新由各自模块负责。主题开着时，隐藏的轮播和站点原版私信也不用管。
+		const ignored = "code.hljs, .xterm, #nspp-tools, #nspp-settings, .CodeMirror, .markHtml-wrapper, .exp-container, .nsmax-sb-account, .nspp-messages, .nsmax-editor-preview, .nsmax-pop, .nsmax-person-pop, .nsmax-recent-panel, .nspp-monitor, .nspp-user-hover, .nspp-user-badges, .nspp-message-editor, .nspp-compose, .nsmax-hot-panel, .nsmax-post-stats, .nsmax-op-actions, .nsmax-author-col, .nsmax-poll-skeleton, .nsmax-my-replies, .nspp-notification-row, .nsmax-toast, .nsmax-floor-hover, .nspp-post-preview, .nspp-image-preview, .viewer-container, dialog.nsmax-mobile-nav, .nsmax-mention, .nsmax-ruling-dialog, .nsmax-lucky-dialog, dialog.nspp-confirm-dialog";
+		const ignoredThemed = ignored + ", .topic-carousel-wrapper, .nspp-messages-container[data-nspp-message-view=new] > :not(.nspp-messages, .nsmax-message-tabs)";
+		// 自动翻页接上来的行（和换上来的页码条）自己的变动
+		const appendedOnly = (record, target) => {
+			for (let node = target; node && node !== document.body; node = node.parentElement) if (nsmaxAppendedNodes.has(node)) return true;
+			return record.addedNodes.length > 0 && !record.removedNodes.length && allMatch(record.addedNodes, (node) => nsmaxAppendedNodes.has(node));
+		};
+		const noteRecords = (records) => {
+			if (!records.length) return false;
+			const skip = document.documentElement.hasAttribute("data-nsmax-theme") ? ignoredThemed : ignored;
+			// 只遍历一次。这一批里同一块面板连续重画时，只向上找一次；下一批重新判断，节点可能已经移到别处。
+			let ignoredTarget, changed = false;
+			for (const record of records) {
+				if (!record.addedNodes.length && !record.removedNodes.length) continue;
+				const target = record.target instanceof Element ? record.target : record.target.parentElement;
+				if (target === ignoredTarget) continue;
+				if (target === document.body && only(record, themedShell)) continue;
+				if (target?.closest(skip)) { ignoredTarget = target; continue; }
+				if (only(record, textNode) && target?.closest("button.nspp-action, time, .info-last-comment-time")) continue;
+				if (only(record, iconNode)) continue;
+				if (!batchCause) batchCause = (target ? target.localName + (target.id ? "#" + target.id : "") + (typeof target.className === "string" && target.className ? "." + target.className.trim().split(/\s+/).slice(0, 2).join(".") : "") : "?") + ` +${record.addedNodes.length}/-${record.removedNodes.length}`;
+				dirty = changed = true;
+				// 只接了新行时继续等滚动停稳。批里夹着别的站点改动则立即按正常节奏处理。
+				if (urgent || !appendedOnly(record, target)) { urgent = true; break; }
+			}
+			return changed;
+		};
 		const observer = new MutationObserver((records) => {
-			// 不用跟着把所有模块整理一遍的变动（2026-10-23）：
-			// - 首页顶上站点自己的置顶轮播：主题开着时整块藏着（各项整理也都跳过它），它每隔几秒换一条；
-			// - 脚本自己插进页面的空壳（弹窗、进度条、@ 提示框）和站点的图标精灵表：插进来时是空的，里面以后的变化照常整理；
-			// - 脚本自己的组件里只换了文字：作者栏读到资料后填等级和数字（一页十几个作者，每回来一个填一次）、按钮上的字
 			const waiting = timer && !urgent;
 			if (!noteRecords(records)) return;
 			// 资料页：整块主栏被替换（站点水合）时，先遮住这一帧，整理完再显示（每次加载最多遮一次）。
