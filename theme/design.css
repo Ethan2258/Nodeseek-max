@@ -7223,7 +7223,7 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
     height: 0 !important;
   }
   /* 双栏页的整个页脚和正文同宽。右侧要露出页面底色，不能只把链接挪开、让分隔线和页脚底色穿过右栏。 */
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] {
     box-sizing: border-box !important;
     width: calc(min(100%, var(--container)) - 32px - var(--sidebar-w) - var(--gap)) !important;
     min-width: 0 !important;
@@ -7232,7 +7232,7 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
     border: 0 !important;
     overflow: hidden !important;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
     max-width: none !important;
     background: var(--panel) !important;
     border: 1px solid var(--line) !important;
@@ -7245,22 +7245,22 @@ html[data-nsmax-theme] #nsk-body-left .content-item > .nsmax-floor-actions .floo
 }
 /* 1200px 起五组链接和站标排得下一行。1280×900 翻到底时给最后一条回复留出位置。 */
 @media (min-width: 1200px) and (max-width: 1360px) {
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
     column-gap: 16px !important;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-brand {
     margin-right: 20px !important;
   }
 }
 @media (min-width: 801px) and (max-width: 1199px) {
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-about {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-about {
     text-wrap: balance;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .nsmax-footer-brand {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .nsmax-footer-brand {
     grid-column: 1 / -1 !important;
     margin-right: 0 !important;
   }
-  html[data-nsmax-theme] body > footer[data-nsmax-with-side] .contain {
+  html[data-nsmax-theme]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side] .contain {
     padding-inline: 14px !important;
     grid-template-columns: repeat(5, minmax(min-content, 1fr)) !important;
     column-gap: clamp(8px, 10vw - 84px, 24px) !important;
@@ -16693,7 +16693,7 @@ html[data-nsmax-theme][data-nsmax-cv] body > footer:is(#nsmax-lv, *):is(#nsmax-b
   contain-intrinsic-size: auto 317.3px !important;
 }
 @media (min-width: 801px) and (max-width: 1199px) {
-  html[data-nsmax-theme][data-nsmax-cv] body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
+  html[data-nsmax-theme][data-nsmax-cv]:not([data-nsmax-touch]) body > footer[data-nsmax-with-side]:is(#nsmax-lv, *):is(#nsmax-b, *):is(#nsmax-c, *) {
     contain-intrinsic-size: auto 460.6px !important;
   }
 }
