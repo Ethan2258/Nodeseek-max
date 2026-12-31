@@ -1572,7 +1572,7 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    assert.deepEqual(errors,[]);
   }finally{await context.close();}
  });
- test(`${engine} 电脑端对比度走查（2026-11-22）：消息里的链接认得出（下划线）、个人介绍链接不是站点绿、占位字够深、消息搜索框聚焦看得见、Lv5 标够清楚`,async()=>{
+ test(`${engine} 对比度走查：手机主楼操作及数字、消息里的链接、个人介绍、占位字、消息搜索框和等级标`,async()=>{
   // 浅色主题 --link 是墨色，和正文同色：正文、签名靠 2px 黄色下划线区分；私信气泡、系统消息、个人介绍以前没有这道线，看不出能点
   const S="https://www.nodeseek.com",now=Date.now();
   const msg=(id,sender,content,ago)=>({id,sender_id:sender,receiver_id:1,content,is_markdown:1,viewed:1,created_at:new Date(now-ago).toISOString()});
@@ -1589,6 +1589,15 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    window.__rgb=s=>rgba(s).slice(0,3).join(",");};
   for(const dark of [false,true]){
    const theme={colorScheme:dark?"dark":"light",...desk};
+   {const {context,page,errors}=await open(browser,`${S}/post-1000-1`,{...phone(),colorScheme:theme.colorScheme,html:P.postPage({mobile:true,dark})});
+    try{
+     await ready(page);
+     await page.evaluate(lib);
+     const actions=await page.locator(".nsk-post .comment-menu.topic-actions>.menu-item").evaluateAll(items=>items.filter(e=>e.offsetHeight).map(e=>__contrast(e)));
+     assert.equal(actions.length,4);
+     assert.ok(actions.every(r=>r>=4.5),JSON.stringify({dark,actions}));
+     assert.deepEqual(errors,[]);
+    }finally{await context.close();}}
    {const {context,page,errors}=await open(browser,`${S}/notification#/message?mode=talk&to=5230`,{...theme,html:P.nativeTalkPage({dark}),api:{"/api/notification/message/with/5230":[{status:200,body:{success:true,talkTo:{member_id:5230,member_name:"系统通知"},msgArray:sys}}],"/api/notification/message/list":[{status:200,body:list}]}});
     try{
      await ready(page);
@@ -1725,23 +1734,56 @@ html[data-nsmax-theme]:is(#x,#y,#z,*):is(#x,#y,#z,*):is(#x,#y,#z,*), html[data-n
    }finally{await context.close();}
   }
  });
- test(`${engine} 电脑端第十三轮：短页面页脚铺到窗口底、资料卡按钮 28px、预览卡片正文顶上不空一截、登录 / 注册卡片离顶栏 20px、管理记录数字等宽、签到排行前三看得清`,async()=>{
+ test(`${engine} 右栏独立滚动时，页脚卡片、分隔线和底色都只占左栏，窗口变窄后恢复通栏`,async()=>{
+  for(const dark of [false,true]){
+   const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{...desk,html:P.postPage({dark}),colorScheme:dark?"dark":"light"});
+   try{
+    await ready(page);
+    await page.waitForSelector(".nsmax-hot-text");
+    for(const width of [2048,1280,880,801,800,1440]){
+     await page.setViewportSize({width,height:760});
+     await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:"instant"}));
+     await page.waitForTimeout(120);
+     const info=await page.evaluate(()=>{
+      const q=x=>document.querySelector(x),box=e=>e.getBoundingClientRect(),f=q("body > footer"),card=f.querySelector(".contain");
+      const left=box(q("#nsk-body-left")),side=box(q("#nsk-right-panel-container")),r=box(f),c=box(card),style=getComputedStyle(f);
+      return {visible:c.top<innerHeight,sideWidth:side.width,gap:side.left-r.right,offsets:[r.left-left.left,r.right-left.right,c.left-left.left,c.right-left.right],
+       shadow:style.boxShadow,line:style.borderTopWidth,cardLine:getComputedStyle(card).borderTopWidth,
+       full:Math.abs(r.width-document.documentElement.clientWidth)<2,over:document.documentElement.scrollWidth>innerWidth+1};
+     });
+     const label=JSON.stringify({width,dark,info});
+     assert.ok(info.visible&&!info.over,label);
+     if(width>=801){
+      assert.ok(info.offsets.every(n=>Math.abs(n)<1.5)&&near(info.gap,20,1.5),label);
+      assert.equal(info.shadow,"none",label);
+      assert.equal(info.line,"0px",label);
+      assert.equal(info.cardLine,"1px",label);
+     }else assert.ok(info.full&&info.sideWidth===0,label);
+    }
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ });
+ test(`${engine} 电脑端第十三轮：短页面页脚不多出滚动、资料卡按钮 28px、预览卡片正文顶上不空一截、登录 / 注册卡片离顶栏 20px、管理记录数字等宽、签到排行前三看得清`,async()=>{
   // 2026-11-22 第十三轮逐页走查（1440 / 1100px、浅色深色、微软雅黑 UI 度量）找到的几类问题，每类在所有同类页面上量
   if(engine!=="chromium")return;
   const lum=(c)=>{const f=(v)=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};const [r,g,b]=c.match(/[\d.]+/g).map(Number);return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);};
   const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);};
-  // 1. 内容少的页面：页脚下面以前露出一截灰色画布。页脚同色的投影铺到窗口底，可滚动高度不变（不多出空白）
+  // 短页面保持原有高度，单栏延伸页脚底色，双栏不把投影铺到侧栏下方。
   for(const [url,html,dark] of [["/credit",P.creditPage(),false],["/credit",P.creditPage({dark:true}),true],["/member?q=abc",P.findUserPage(),false],["/invite",P.invitePage(),true]]){
    const {context,page,errors}=await open(browser,"https://www.nodeseek.com"+url,{...desk,viewport:{width:1440,height:1000},html,colorScheme:dark?"dark":"light"});
    try{
     await ready(page);
     await page.waitForTimeout(300);
     const r=await page.evaluate(()=>{const f=document.querySelector("body > footer"),cs=getComputedStyle(f),b=f.getBoundingClientRect();const m=cs.boxShadow.match(/^(rgba?\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px (-?[\d.]+)px$/);
-     return{bottom:b.bottom,top:b.top,vh:innerHeight,bg:cs.backgroundColor,shadow:m&&{color:m[1],y:+m[3],spread:+m[5]},scroll:document.documentElement.scrollHeight};});
+     return{side:f.hasAttribute("data-nsmax-with-side"),bottom:b.bottom,top:b.top,vh:innerHeight,bg:cs.backgroundColor,shadow:m&&{color:m[1],y:+m[3],spread:+m[5]},scroll:document.documentElement.scrollHeight};});
     assert.ok(r.bottom<r.vh,`${url} 是短页面 ${JSON.stringify(r)}`);
-    assert.ok(r.shadow,`${url} 页脚下面有延伸 ${JSON.stringify(r)}`);
-    assert.equal(r.shadow.color,r.bg,`${url} 延伸部分和页脚同色`);
-    assert.ok(r.shadow.y-r.shadow.spread<=0&&r.bottom+r.shadow.y+r.shadow.spread>=r.vh,`${url} 从页脚铺到窗口底 ${JSON.stringify(r)}`);
+    if(r.side)assert.equal(r.shadow,null,`${url} 右栏下方不延伸页脚阴影`);
+    else{
+     assert.ok(r.shadow,`${url} 页脚下面有延伸 ${JSON.stringify(r)}`);
+     assert.equal(r.shadow.color,r.bg,`${url} 延伸部分和页脚同色`);
+     assert.ok(r.shadow.y-r.shadow.spread<=0&&r.bottom+r.shadow.y+r.shadow.spread>=r.vh,`${url} 从页脚铺到窗口底 ${JSON.stringify(r)}`);
+    }
     assert.ok(r.scroll<=r.vh,`${url} 不多出可滚动的空白 ${r.scroll}`);
     assert.deepEqual(errors,[]);
    }finally{await context.close();}

@@ -151,6 +151,7 @@
 	function nsmaxCaretPoint(ta) {
 		const style = getComputedStyle(ta);
 		const mirror = document.createElement("div");
+		mirror.className = "nsmax-caret-mirror";
 		for (const name of ["boxSizing", "width", "fontFamily", "fontSize", "fontWeight", "fontStyle", "lineHeight", "letterSpacing", "wordSpacing", "textIndent", "textTransform", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "borderTopStyle", "borderRightStyle", "borderBottomStyle", "borderLeftStyle", "tabSize"]) mirror.style[name] = style[name];
 		mirror.style.position = "absolute";
 		mirror.style.visibility = "hidden";
@@ -449,6 +450,9 @@
 			mount(ctx) {
 				const bound = new WeakSet();
 				const mod = (event) => (event.ctrlKey || event.metaKey) && !event.altKey;
+				// 有的输入法只在确认键上报 229，组字期间的 input / keydown 也不一定带 isComposing。
+				let composing = null;
+				const typing = (event) => event.isComposing || event.keyCode === 229 || composing === event.target;
 				// @ 提示框（整页一个，跟着当前输入框走）
 				const menu = document.createElement("div");
 				menu.className = "nsmax-mention";
@@ -464,8 +468,16 @@
 					menu.hidden = true;
 					menu.replaceChildren();
 				};
+				// 全选、触屏移动光标、脚本恢复草稿都可能不触发 input。旧菜单不能再改动新选区。
+				const validMention = () => {
+					if (!mention) return false;
+					const { ta, start, end, token } = mention;
+					if (ta.isConnected && ta.selectionStart === end && ta.selectionEnd === end && ta.value.slice(start, end) === token) return true;
+					closeMention();
+					return false;
+				};
 				const pick = (index) => {
-					if (!mention) return;
+					if (!validMention()) return;
 					const { ta, start, items } = mention;
 					const item = items[index];
 					closeMention();
@@ -479,7 +491,7 @@
 					menu.querySelectorAll(".nsmax-mention-item").forEach((row, i) => row.setAttribute("aria-selected", String(i === mention.active)));
 				};
 				const updateMention = (ta) => {
-					if (!ctx.get("mentions")) return closeMention();
+					if (composing === ta || !ctx.get("mentions")) return closeMention();
 					const pos = ta.selectionStart;
 					if (pos !== ta.selectionEnd) return closeMention();
 					const before = ta.value.slice(Math.max(0, pos - 30), pos);
@@ -489,7 +501,7 @@
 					const people = nsmaxMentionNames();
 					const items = [...people.filter((person) => person.name.toLowerCase().startsWith(query)), ...people.filter((person) => !person.name.toLowerCase().startsWith(query) && person.name.toLowerCase().includes(query))].slice(0, 8);
 					if (!items.length || items.length === 1 && items[0].name.toLowerCase() === query) return closeMention();
-					mention = { ta, start: pos - match[1].length - 1, items, active: 0 };
+					mention = { ta, start: pos - match[1].length - 1, end: pos, token: "@" + match[1], items, active: 0 };
 					menu.replaceChildren(...items.map((person, index) => {
 						const row = document.createElement("button");
 						row.type = "button";
@@ -508,6 +520,7 @@
 						row.append(name);
 						// 按下就选（不等 click）：输入框不失焦，选完光标还在原处
 						row.addEventListener("pointerdown", (event) => {
+							if (event.button !== 0) return;
 							event.preventDefault();
 							pick(index);
 						});
@@ -527,7 +540,7 @@
 				const enhance = (host, ta) => {
 					// @ 提示框打开时：上下键选、回车 / Tab 填进去、Esc 关掉（不关回复框）
 					ta.addEventListener("keydown", (event) => {
-						if (!mention || mention.ta !== ta || event.isComposing || event.keyCode === 229) return;
+						if (mention?.ta !== ta || typing(event) || event.defaultPrevented || !validMention()) return;
 						if (event.key === "ArrowDown" || event.key === "ArrowUp") highlight(mention.active + (event.key === "ArrowDown" ? 1 : -1));
 						else if ((event.key === "Enter" || event.key === "Tab") && !mod(event) && !event.shiftKey) pick(mention.active);
 						else if (event.key === "Escape") closeMention();
@@ -536,7 +549,7 @@
 						event.stopImmediatePropagation();
 					}, { capture: true, signal: ctx.signal });
 					ta.addEventListener("keydown", (event) => {
-						if (event.isComposing || event.keyCode === 229) return;
+						if (typing(event) || event.defaultPrevented) return;
 						const key = event.key.toLowerCase();
 						if (mod(event) && !event.shiftKey && ctx.get("shortcuts") && ["b", "i", "k", "e"].includes(key)) {
 							event.preventDefault();
@@ -606,13 +619,26 @@
 					if (!cm && !ta) return;
 					bound.add(host);
 					const read = () => cm ? cm.getValue() : ta.value;
+					const stopComposing = (event) => { if (event.target === composing) composing = null; };
+					// 同时覆盖普通输入框和 CodeMirror。失焦时也清掉标记，避免组字取消后快捷键一直失效。
+					const capture = { capture: true, signal: ctx.signal };
+					host.addEventListener("compositionstart", (event) => {
+						composing = event.target;
+						closeMention();
+					}, capture);
+					host.addEventListener("compositionend", stopComposing, capture);
+					host.addEventListener("blur", stopComposing, capture);
 					host.addEventListener("keydown", (event) => {
-						if (!ctx.get("submitKey") || !mod(event) || event.key !== "Enter" || event.isComposing || event.repeat) return;
+						if (event.key !== "Enter" || !mod(event) || event.defaultPrevented || event.repeat || typing(event)) return;
+						// 只有正文编辑区可以提交，标题、附件按钮等其他控件上的快捷键不算。
+						if (!ctx.get("submitKey") || event.target !== ta && !event.target.closest?.(".CodeMirror")) return;
 						const submit = host.querySelector("button.submit, .submit-row button[type=submit]");
-						if (!submit || submit.disabled || !read().trim()) return;
+						if (!submit || submit.disabled) return;
+						const text = read();
+						if (!text.trim()) return;
 						event.preventDefault();
 						// 只有站点填的「@某某 #楼号」、一个字还没写：不发（站点会发出一条只有 @ 的回复）
-						if (/^\s*(?:@\S+(?:\s+(?:#\d+|\[#\d+\]\([^)\s]*\)))?\s*)+$/.test(read())) return;
+						if (/^\s*(?:@\S+(?:\s+(?:#\d+|\[#\d+\]\([^)\s]*\)))?\s*)+$/.test(text)) return;
 						submit.click();
 					}, { signal: ctx.signal });
 					// 提交按钮上悬停提示快捷键（设置里开着「Ctrl + Enter 发送」时）

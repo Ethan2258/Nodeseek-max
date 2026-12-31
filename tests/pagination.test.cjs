@@ -17,6 +17,75 @@ for (const engine of (process.env.NSMAX_MOBILE_ENGINES || "chromium,webkit").spl
  let browser;
  test.before(async () => { browser = engine === "webkit" ? await webkit.launch() : await launch(); });
  test.after(async () => { await browser?.close(); });
+ test(`${engine} 预取还在等后台空位，点「加载下一页」就用同一个请求，慢响应时也只取一次`, async () => {
+  // 模拟另一个标签页已占满后台预取名额，站点没有限流。先滚一小段触发预取，仍然离页底很远。
+  const requests=[];
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{
+   seed,html:render(1,46),pages:{"/page-2":render(2,4),"/page-3":render(3,0)},
+   init:'localStorage.setItem("nsmax:bg-tat",String(Date.now()+30000))',
+   beforeNavigate:p=>p.on("request",r=>{if(new URL(r.url()).pathname==="/page-2")requests.push(r.url());})
+  });
+  try {
+   await ready(page);
+   await page.evaluate(()=>window.scrollTo({top:120,behavior:"instant"}));
+   await page.waitForTimeout(250);
+   assert.equal(requests.length,0);
+   await page.locator("button.nspp-action").evaluate(b=>b.click());
+   await page.waitForFunction(()=>document.querySelectorAll("ul.post-list>.post-list-item").length===50,null,{timeout:4500});
+   assert.equal(requests.length,1);
+   assert.deepEqual(errors,[]);
+  } finally {await context.close();}
+ });
+ test(`${engine} 手动翻页时遇到慢响应，切换前后台、空闲预取都不会重复请求`,async()=>{
+  let release;
+  const gate=new Promise(r=>{release=r});
+  let count=0;
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{
+   seed,html:render(1,42),pages:{"/page-3":render(3,0)},
+   init:'window.__background=true;Object.defineProperty(document,"hidden",{get:()=>window.__background})',
+   beforeNavigate:p=>p.route("**/page-2",async r=>{count++;await gate;await r.fulfill({status:200,contentType:"text/html",body:render(2,4)}).catch(()=>{});})
+  });
+  try {
+   await ready(page);
+   await page.locator("button.nspp-action").evaluate(b=>b.click());
+   await page.waitForTimeout(1500);
+   await page.evaluate(()=>{window.__background=false;document.dispatchEvent(new Event("visibilitychange"));});
+   await page.waitForTimeout(500);
+   assert.equal(count,1);
+   release();
+   await page.waitForFunction(()=>document.querySelectorAll("ul.post-list>.post-list-item").length===46,null,{timeout:5000});
+   assert.deepEqual(errors,[]);
+  } finally {release();await context.close();}
+ });
+ test(`${engine} 自动翻页等着慢预取时点暂停，按钮立即恢复，手动接一页后仍然暂停`,async()=>{
+  let release;
+  const gate=new Promise(r=>{release=r});
+  let asks=0;
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{
+   seed,html:render(1,35),pages:{"/page-3":render(3,3)},
+   beforeNavigate:p=>p.route("**/page-2",async r=>{if(++asks===1)await gate;await r.fulfill({status:200,contentType:"text/html",body:render(2,4)}).catch(()=>{});})
+  });
+  try {
+   await ready(page);
+   const requested=page.waitForRequest("**/page-2",{timeout:6500});
+   await page.evaluate(()=>window.scrollTo({top:120,behavior:"instant"}));
+   await requested;
+   await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:"instant"}));
+   await page.waitForSelector('button.nspp-action[aria-busy="true"]',{timeout:3000});
+   await page.locator('button[title="暂停自动翻页"]').evaluate(b=>b.click());
+   await page.waitForSelector('button.nspp-action:enabled:not([aria-busy])',{timeout:2000});
+   const more=page.locator("button.nspp-action");
+   assert.equal(await more.textContent(),"已暂停，点击加载下一页");
+   await more.evaluate(b=>b.click());
+   await page.waitForFunction(()=>document.querySelectorAll("ul.post-list>.post-list-item").length===39,null,{timeout:5000});
+   release();
+   await page.waitForTimeout(300);
+   assert.equal(await more.textContent(),"已暂停，点击加载下一页");
+   assert.equal(await page.locator("ul.post-list>.post-list-item").count(),39);
+   assert.equal(asks,2);
+   assert.deepEqual(errors,[]);
+  } finally {release();await context.close();}
+ });
  test(`${engine} 列表末页：成功返回空列表后只留真实两页，不显示错误或继续请求占位页`, async () => {
   const asked=[];
   const {context,page,errors} = await open(browser,"https://www.nodeseek.com/",{seed,html:render(1,6),pages:{"/page-2":render(2,1),"/page-3":render(3,0)},beforeNavigate:p=>p.on("request",r=>asked.push(new URL(r.url()).pathname))});

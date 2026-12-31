@@ -123,10 +123,17 @@ for (const engine of engines) test(`${engine} 打开带 #楼号 的帖子：滑�
 					assert.ok(Math.abs(from - 900 - to) <= 60, `${name}往上滑 900：${from} → ${to}`);
 					return to;
 				};
-				await away("打开");
+				const leftBeforeReload = await away("打开");
 				await page.reload({ waitUntil: "domcontentloaded" });
-				// Chrome 刷新时停在原来看的地方，Safari 总跳到 #楼号
-				if (engine === "chromium") await bring(page, "20", 72);
+				// Chrome 先恢复原来看的地方，手动回到 #20 以后再测滚轮。DOMContentLoaded 后立刻跳会和恢复动作撞在一起。
+				// 图片一直没下完时等不到 load，确认浏览器自己恢复的位置同样没有丢。Safari 刷新时总跳到 #楼号。
+				if (engine === "chromium") {
+					await ready(page);
+					await page.waitForTimeout(450);
+					const restored = await y();
+					assert.ok(Math.abs(restored - leftBeforeReload) <= 4, `刷新恢复位置：${leftBeforeReload} → ${restored}`);
+					await bring(page, "20", 72);
+				}
 				await away("刷新");
 				for (let i = 1; i < 4; i++) {
 					const left = await y();
@@ -139,6 +146,86 @@ for (const engine of engines) test(`${engine} 打开带 #楼号 的帖子：滑�
 					await page.mouse.wheel(0, i % 2 ? 300 : -200);
 					await page.waitForTimeout(500);
 				}
+				assert.deepEqual(errors, []);
+			} finally { await context.close(); }
+		}
+	} finally { await browser.close(); }
+});
+
+// 电脑经典布局左边那一栏作者从楼层顶上一直拉到底，上面的图变高时它不动：Chrome 拿它当定位点，就看不出正文挪了、不会补（2026-12-30，不装脚本没有这个问题）
+test("chromium 电脑上看帖子，上面的图晚到：正在看的那一段不动", async () => {
+	if (!engines.includes("chromium")) return;
+	const browser = await launch();
+	try {
+		const picture = (name) => `<p><img src="https://img.example.net/${name}.png" alt="图"></p>`;
+		const long = (name) => `<p>开头</p>${picture(name)}${Array.from({ length: 20 }, (_, i) => `<p data-part="${name}-${i}">第 ${i} 段：测速、线路、价格都写在这里，看看上面的图到了以后它动不动。</p>`).join("")}`;
+		// 主帖、第 4 层：开头一张图，后面二十段；第 7 层：一句话加一张图
+		const fill = (html, mark, body, keep = false) => {
+			const from = html.indexOf('<article class="post-content">', html.indexOf(mark)) + 30, to = html.indexOf("</article>", from);
+			return html.slice(0, keep ? to : from) + body + html.slice(to);
+		};
+		const html = fill(fill(fill(postWith(1, 1, 20), 'class="nsk-post"', long("main")), '<li class="content-item" id="4">', long("four")), '<li class="content-item" id="7">', picture("seven"), true);
+		const gates = {}, arrive = {};
+		for (const name of ["main", "four", "seven"]) gates[name] = new Promise((resolve) => { arrive[name] = resolve; });
+		const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1", {
+			html, viewport: { width: 1280, height: 900 },
+			beforeNavigate: (page) => page.context().route("https://img.example.net/**", async (route) => {
+				await gates[/([a-z]+)\.png/.exec(route.request().url())[1]];
+				await route.fulfill({ status: 200, contentType: "image/svg+xml", body: IMAGE }).catch(() => {});
+			})
+		});
+		try {
+			await ready(page);
+			await page.waitForTimeout(500);
+			for (const [name, selector, y] of [["main", '[data-part="main-8"]', 90], ["four", '[data-part="four-8"]', 90], ["seven", 'li[id="8"]', 100]]) {
+				const top = () => page.evaluate((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top), selector);
+				await page.evaluate(([selector, y]) => window.scrollBy({ top: document.querySelector(selector).getBoundingClientRect().top - y, behavior: "instant" }), [selector, y]);
+				await page.waitForTimeout(400);
+				const before = await top(), height = await page.evaluate(() => document.documentElement.scrollHeight);
+				arrive[name]();
+				await page.waitForFunction((name) => { const image = document.querySelector(`img[src*="/${name}.png"]`); return image.complete && image.naturalWidth; }, name);
+				await page.waitForTimeout(300);
+				assert.ok(await page.evaluate(() => document.documentElement.scrollHeight) - height > 150, `${name}：图到了，页面变高了`);
+				assert.ok(Math.abs(await top() - before) <= 2, `${name}：正在看的那一段 ${before} → ${await top()}px`);
+			}
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	} finally { await browser.close(); }
+});
+
+// 从 #楼号 打开时，中间跳过去的楼层没画过，先按估计的高度占着；返回、刷新时全部排好，上面的高度变了。这时要按离开时看的那一层恢复，不能按滚动距离
+test("chromium 从 #楼号 打开帖子，离开再返回、刷新：都停在离开时的地方", async () => {
+	if (!engines.includes("chromium")) return;
+	// 要用完整版 Chrome：精简版返回时自己会跳到 #楼号
+	const browser = await launch({ channel: "chromium" });
+	try {
+		// 停在 #20 不动（返回后没滚动又刷新，以前 16 次里有 5 次差 69px，所以试几遍）；屏幕顶上只露出第 21 层底部 12px；露出第 22 层（有图，比作者栏高）底部 12px；第 24 层正文中间
+		for (const spot of [null, null, null, null, [21, 12], [22, 12], [24, 130]]) {
+			const { context, page, errors } = await open(browser, "https://www.nodeseek.com/post-1000-1#20", {
+				html: postWith(1, 1, 34, { images: [2, 9, 11, 22, 24] }), pages: { "/page-2": listPage() }, viewport: { width: 1280, height: 900 },
+				beforeNavigate: (page) => page.context().route("https://img.example.net/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", headers: { "cache-control": "no-store" }, body: IMAGE }))
+			});
+			try {
+				await ready(page);
+				await page.waitForTimeout(900);
+				if (spot) {
+					await page.mouse.move(600, 450);
+					await page.mouse.wheel(0, 40);
+					await page.waitForTimeout(300);
+					await page.evaluate(([id, left]) => window.scrollBy({ top: document.getElementById(id).getBoundingClientRect().bottom - left, behavior: "instant" }), spot);
+					await page.waitForTimeout(500);
+				}
+				const id = String(spot ? spot[0] + 1 : 20), name = spot ? `第 ${spot[0]} 层露出 ${spot[1]}px` : "停在 #20";
+				assert.ok(await page.evaluate(() => !document.querySelector('li[id="11"] article').checkVisibility({ contentVisibilityAuto: true })), "跳过去的第 11 层还没画过");
+				const before = await topOf(page, id), left = await page.evaluate(() => scrollY);
+				await page.goto("https://www.nodeseek.com/page-2", { waitUntil: "domcontentloaded" });
+				await page.goBack({ waitUntil: "load" });
+				await page.waitForTimeout(500);
+				assert.ok(Math.abs(await page.evaluate(() => scrollY) - left) > 150, `${name}：返回后上面的高度变了，滚动距离也得跟着变`);
+				assert.ok(Math.abs(await topOf(page, id) - before) <= 2, `${name}，返回：第 ${id} 层 ${before} → ${await topOf(page, id)}px`);
+				await page.reload({ waitUntil: "load" });
+				await page.waitForTimeout(500);
+				assert.ok(Math.abs(await topOf(page, id) - before) <= 2, `${name}，刷新：第 ${id} 层 ${before} → ${await topOf(page, id)}px`);
 				assert.deepEqual(errors, []);
 			} finally { await context.close(); }
 		}

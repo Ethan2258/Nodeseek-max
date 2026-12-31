@@ -15,6 +15,28 @@ const settings = async page => {await page.getByRole("button",{name:"NodeSeek Ma
 // 同步 GM 的设置也经过跨标签页事务；以面板确认保存完成为准，再读持久化值或刷新。
 const saved = host => host.getByRole("button",{name:"刷新应用设置",exact:true}).waitFor();
 
+test("自动检查还在等待时点检查更新，共用这次结果，失败后允许重新检查",async()=>{
+ const script=fs.readFileSync(process.env.NSMAX_SCRIPT_PATH||path.join(ROOT,"nodeseek-max.user.js"),"utf8");
+ const mock=`{const request=window.GM_xmlhttpRequest;window.__checks=[];
+ window.GM_xmlhttpRequest=details=>{if(!details.url.includes("/nodeseek-max.meta.js"))return request(details);
+ window.__checks.push(details);return {abort(){}};};}`;
+ const {context,page,errors}=await open(browser,"https://www.nodeseek.com/",{html:listPage(),scriptSource:mock+script});
+ try{
+  await ready(page);
+  const host=await settings(page),check=host.getByRole("button",{name:"检查更新",exact:true});
+  await page.waitForFunction(()=>window.__checks.length===1,null,{timeout:5000});
+  await check.click();
+  await page.evaluate(()=>window.__checks[0].onerror());
+  await page.waitForFunction(()=>window.__checks.length>1||document.querySelector(".nsmax-toast")?.textContent.includes("无法连接更新源"),null,{timeout:3000});
+  assert.equal(await page.evaluate(()=>window.__checks.length),1);
+  await check.click();
+  await page.evaluate(()=>window.__checks[1].onload({status:200,responseText:"// ==UserScript==\n// @version 99.0.0\n// ==/UserScript=="}));
+  await page.getByRole("link",{name:"前往更新"}).waitFor({timeout:3000});
+  assert.equal(await page.evaluate(()=>window.__checks.length),2);
+  assert.deepEqual(errors,[]);
+ }finally{await context.close();}
+});
+
 test("设置真实生效：粉丝页悬停资料卡开关控制卡片和资料请求",async()=>{
  for(const enabled of [true,false]) {
   const {context,page,errors,calls}=await open(browser,"https://www.nodeseek.com/fans?type=fans",{html:fansPage(),seed:{[KEY]:{"sb-person-hover":{enabled}}}});

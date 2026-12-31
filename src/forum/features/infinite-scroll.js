@@ -52,7 +52,17 @@
 		const list = document.querySelector(selector);
 		if (!list) return early?.remove();
 		nsmaxTrackScrollTime();
-		let next = document.querySelector(comments ? ".post-bottom-pager a.pager-next" : ".nsk-pager a.pager-next")?.href;
+		const visited = new Set([location.href.split("#")[0]]);
+		// 只跟本站的下一页。锚点不改变服务器返回的页面，带不同楼号的同一页也只取一次。
+		const nextPage = (href, base) => {
+			if (!href?.trim()) return;
+			try {
+				const url = new URL(href, base);
+				url.hash = "";
+				if (url.origin === location.origin && !visited.has(url.href)) return url.href;
+			} catch {}
+		};
+		let next = nextPage(document.querySelector(comments ? ".post-bottom-pager a.pager-next" : ".nsk-pager a.pager-next")?.getAttribute("href"), location.href);
 		let busy = false, failed = false, paused = false;
 		// 帖子列表一直自动接下一页的话，页脚和底部页码永远滚不到（首页有上百页）：自动接 3 页后改成点按钮继续。评论不限。
 		const autoLimit = comments ? Infinity : 3;
@@ -64,12 +74,12 @@
 		const PREFETCH_MARGIN = 1200;
 		let prefetch = null;
 		const startPrefetch = () => {
-			if (!next || prefetch?.href === next || paused || replying() || ctx.signal.aborted || document.hidden || autoLoads >= autoLimit) return;
+			if (busy || failed || !next || prefetch?.href === next || paused || replying() || ctx.signal.aborted || document.hidden || autoLoads >= autoLimit) return;
 			const href = next;
-			const controller = new AbortController();
-			const promise = ctx.request(href, { responseType: "text", signal: nsmaxSignalAny([ctx.signal, controller.signal]), priority: "low" });
-			promise.catch(() => { if (prefetch?.href === href) prefetch = null; });
-			const queued = prefetch = { href, promise, controller };
+			const controller = new AbortController(), queue = {};
+			const promise = ctx.request(href, { responseType: "text", signal: controller.signal, priority: "low", queue });
+			const queued = prefetch = { href, promise, controller, queue };
+			promise.catch(() => { if (prefetch === queued) prefetch = null; });
 			// 取好以后，空下来时先解析好（一页列表 4 倍降速下约 30ms）：接的时候直接用，不和接第一批行挤在同一下里。
 			// 评论：顺手把那一页楼层作者的资料也读好，接上来时作者栏就是完整的；列表：空的就是末页
 			promise.then((html) => (typeof requestIdleCallback === "function" ? (fn) => requestIdleCallback(fn, { timeout: 1000 }) : setTimeout)(() => {
@@ -82,7 +92,6 @@
 				});
 			})).catch(() => {});
 		};
-		const visited = new Set([location.href.split("#")[0]]);
 		// 列表上每个标题链接是哪一篇：算过的记下来，接下一页时只算新的（以前每次把整个列表的地址重新解析一遍）
 		const linkKeys = new WeakMap();
 		const keyOf = (link) => {
@@ -153,8 +162,11 @@
 			renderPause();
 			if (paused) {
 				observer.disconnect();
-				loading?.abort();
-			} else if (next) observer.observe(button);
+				if (!byHand) loading?.abort();
+				prefetch?.controller.abort();
+				prefetch = null;
+			} else if (next && !replying()) observer.observe(button);
+			if (!busy && next && !failed) button.textContent = paused ? "已暂停，点击加载下一页" : "加载下一页";
 		}, { signal: ctx.signal });
 		// 原站会给出当前页后两页的占位链接；成功返回的空列表表示末页，网络错误仍走重试。
 		const finishList = href => {
@@ -174,22 +186,28 @@
 			if (url.origin !== location.origin) return;
 			busy = true;
 			byHand = manual;
-			loading = new AbortController();
+			// 预取转为翻页后共用同一个请求和取消开关。手动点击才提升排队优先级，仍遵守全局并发、间隔和站点冷却。
+			const queued = prefetch?.href === url.href ? prefetch : null;
+			if (queued) prefetch = null;
+			loading = queued?.controller || new AbortController();
 			button.disabled = true;
 			button.setAttribute("aria-busy", "true");
 			button.textContent = "正在加载…";
 			try {
 				let html;
 				// 预取过这一页就直接用（预取失败了再正常取一次）
-				if (prefetch?.href === url.href) try { html = await prefetch.promise; } catch {}
+				if (queued) {
+					if (manual) queued.queue.promote?.();
+					try { html = await queued.promise; } catch (error) {
+						if (ctx.signal.aborted || loading.signal.aborted || error?.rateLimited || error?.status) throw error;
+					}
+				}
 				if (html === undefined) html = await ctx.request(url.href, {
 					responseType: "text",
-					signal: nsmaxSignalAny([ctx.signal, loading.signal])
+					signal: loading.signal
 				});
 				if (ctx.signal.aborted || loading.signal.aborted || !manual && (replying() || paused)) return;
-				const cachedPage = prefetch?.href === url.href ? prefetch.page : null;
-				if (prefetch?.href === url.href) prefetch = null;
-				const page = cachedPage || new DOMParser().parseFromString(html, "text/html");
+				const page = queued?.page || new DOMParser().parseFromString(html, "text/html");
 				let data;
 				try {
 					const encoded = page.querySelector("#temp-script")?.textContent?.trim();
@@ -289,19 +307,23 @@
 					if (!comments) nsmaxAppendedNodes.add(targetPager);
 					const keep = comments ? nsmaxReadingPoint(list, replying()) : null;
 					targetPager.replaceChildren(...Array.from(pager.childNodes, child => document.importNode(child, true)));
-					for (const link of targetPager.querySelectorAll("a[href]")) link.href = new URL(link.getAttribute("href"), url).href;
+					for (const link of targetPager.querySelectorAll("a[href]")) {
+						try {
+							const address = new URL(link.getAttribute("href"), url);
+							if (address.origin === location.origin) link.href = address.href;
+							else link.removeAttribute("href");
+						} catch { link.removeAttribute("href"); }
+					}
 					// 换上来的页码当场收成「1 … 4 5 6 … 20」：以前等下一轮整页整理，手机上页码先折成几行再缩回一行，下面的内容跟着跳（实测 84–105px）
 					nsmaxTry("nsmaxTidyPagers", () => nsmaxTidyPagers(targetPager.parentElement || document));
 					keep?.();
 				}
 				const href = (pager || page).querySelector("a.pager-next")?.getAttribute("href");
-				next = href ? new URL(href, url).href : void 0;
-				if (next && visited.has(next)) next = void 0;
+				next = nextPage(href, url);
 				button.textContent = next ? autoLoads >= autoLimit ? "继续加载下一页" : "加载下一页" : "已加载全部内容";
 				pause.hidden = !next || autoLoads >= autoLimit;
-				startPrefetch();
 			} catch {
-				if (loading.signal.aborted) return;
+				if (ctx.signal.aborted || loading.signal.aborted) return;
 				failed = true;
 				button.textContent = "加载失败，点击重试";
 			} finally {
@@ -311,12 +333,15 @@
 				if (!next) button.setAttribute("data-nsmax-all-loaded", "");
 				else button.removeAttribute("data-nsmax-all-loaded");
 				button.removeAttribute("aria-busy");
-				if (paused && next) button.textContent = "已暂停，点击加载下一页";
-				if (loading.signal.aborted && next) button.textContent = paused ? "已暂停，点击加载下一页" : "加载下一页";
-				if (loading.signal.aborted && !ctx.signal.aborted && !paused && !replying() && next) {
+				const cancelled = loading.signal.aborted;
+				loading = null;
+				byHand = false;
+				if (!failed && next && (paused || cancelled)) button.textContent = paused ? "已暂停，点击加载下一页" : "加载下一页";
+				if (cancelled && !ctx.signal.aborted && !paused && !replying() && next) {
 					observer.unobserve(button);
 					observer.observe(button);
 				}
+				if (!cancelled) startPrefetch();
 			}
 		};
 		button.addEventListener("click", () => {

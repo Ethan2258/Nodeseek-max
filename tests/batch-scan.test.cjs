@@ -17,6 +17,64 @@ const counter=`(()=>{const c=window.__counts={};const add=k=>{if(window.__count)
  const qsa=Document.prototype.querySelectorAll;Document.prototype.querySelectorAll=function(s){add("qsa "+s);return qsa.call(this,s);};
  const qs=Document.prototype.querySelector;Document.prototype.querySelector=function(s){add("qs "+s);return qs.call(this,s);};
  const cl=Element.prototype.closest;Element.prototype.closest=function(s){add("closest "+s);return cl.call(this,s);};})();`;
+test("打开和关闭顶栏菜单、设置、新版本提示，输入 @ 名字时不重新整理整页",async()=>{
+ const browser=await launch();
+ try{
+  const newer=`{const at=window.GM_xmlhttpRequest;window.GM_xmlhttpRequest=details=>/\\.meta\\.js/.test(details.url)?(setTimeout(()=>details.onload({status:200,responseText:"// ==UserScript==\\n// @version 99.0.0\\n// ==/UserScript=="}),0),{abort(){}}):at(details);}`;
+  const source=require("node:fs").readFileSync(process.env.NSMAX_SCRIPT_PATH||require("node:path").join(__dirname,"../nodeseek-max.user.js"),"utf8");
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html:longPost(),seed,viewport:{width:1440,height:900},scriptSource:newer+source});
+  try{
+   await ready(page);
+   await page.waitForTimeout(800);
+   const since=await page.evaluate(()=>performance.getEntriesByName("nsmax:batch").length);
+   for(const name of ["深浅色","关键词屏蔽"]){
+    await page.getByRole("button",{name,exact:true}).click();
+    await page.waitForSelector(".nsmax-pop");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".nsmax-pop",{state:"detached"});
+   }
+   await page.getByRole("button",{name:"NodeSeek Max 设置",exact:true}).click();
+   const settings=page.locator("#nspp-settings"),box=page.locator("dialog.nspp-confirm-dialog");
+   if(!await box.count())await settings.getByRole("button",{name:"检查更新",exact:true}).click();
+   await box.getByRole("button",{name:"稍后提醒",exact:true}).click();
+   await box.waitFor({state:"detached"});
+   await page.keyboard.press("Escape");
+   await settings.locator("dialog").waitFor({state:"hidden"});
+   await page.locator(".md-editor textarea").first().click();
+   await page.keyboard.type("@buy");
+   await page.waitForSelector(".nsmax-mention:not([hidden]) .nsmax-mention-item");
+   assert.match(await page.locator(".nsmax-mention").innerText(),/buyer/);
+   await page.waitForTimeout(650);
+   assert.deepEqual(await page.evaluate(n=>performance.getEntriesByName("nsmax:batch").slice(n).map(e=>e.detail),since),[]);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});
+test("同一个面板连续更新只查一次归属，夹在同一批里的站点正文仍会被处理",async()=>{
+ const browser=await launch();
+ try{
+  const {context,page,errors}=await open(browser,"https://www.nodeseek.com/post-1000-1",{html:P.postPage(),seed});
+  try{
+   await ready(page);
+   const title=page.locator(".nsmax-hot-panel .nsmax-hot-text").first();
+   await title.waitFor();
+   const checks=await title.evaluate(async el=>{
+    const closest=el.closest;
+    let n=0;
+    el.closest=function(s){if(s.includes(".nsmax-hot-panel"))n++;return closest.call(this,s);};
+    try{
+     for(let i=0;i<200;i++)el.textContent="热榜第 "+i+" 次变动";
+     document.querySelector(".nsk-post .post-title").insertAdjacentHTML("beforeend","<small>只读</small>");
+     await Promise.resolve();
+     return n;
+    }finally{delete el.closest;}
+   });
+   assert.equal(checks,1);
+   await page.waitForSelector(".nsk-post .post-title small.nspp-readonly",{state:"attached",timeout:4000});
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+ }finally{await browser.close();}
+});
 test("帖子页多层楼：一轮整页整理里，看过的链接不再往上找框，没备注不查作者名，只读标签 / 代码块 / 资料卡不用试遍整页的选择器",async()=>{
  const browser=await launch();
  try{
