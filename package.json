@@ -48,7 +48,7 @@
 		"test:replies": "node --test --test-concurrency=1 tests/replies.test.cjs"
 	},
 	"devDependencies": {
-		"playwright": "1.66.0",
+		"playwright": "1.66.1",
 		"postcss": "8.5.35",
 		"postcss-selector-parser": "7.2.1",
 		"terser": "5.51.4"
